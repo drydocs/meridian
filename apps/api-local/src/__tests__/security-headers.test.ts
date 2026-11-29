@@ -23,7 +23,7 @@ afterEach(async () => {
 async function build(): Promise<FastifyInstance> {
   app = await buildApp({
     enableRateLimit: false,
-    allowedOrigin: DEFAULT_ALLOWED_ORIGIN,
+    allowedOrigins: [DEFAULT_ALLOWED_ORIGIN],
   });
   await app.ready();
   return app;

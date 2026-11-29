@@ -16,7 +16,31 @@ import {
 import { Ratelimit } from "@upstash/ratelimit";
 import { Redis } from "@upstash/redis";
 
-const ALLOWED_ORIGIN = process.env.ALLOWED_ORIGIN ?? DEFAULT_ALLOWED_ORIGIN;
+/**
+ * Parse and validate ALLOWED_ORIGIN environment variable.
+ * Accepts a comma-separated list, trims entries, and rejects wildcards.
+ * Returns an array of allowed origins or throws if validation fails.
+ */
+function parseAllowedOrigins(raw: string | undefined): string[] {
+  const value = raw ?? DEFAULT_ALLOWED_ORIGIN;
+  const origins = value.split(",").map((s) => s.trim()).filter(Boolean);
+  
+  if (origins.length === 0) {
+    throw new Error("ALLOWED_ORIGIN must contain at least one origin");
+  }
+  
+  for (const origin of origins) {
+    if (origin === "*" || origin.includes("*")) {
+      throw new Error(
+        `ALLOWED_ORIGIN cannot contain wildcards: "${origin}". Use explicit origins instead.`
+      );
+    }
+  }
+  
+  return origins;
+}
+
+const ALLOWED_ORIGINS = parseAllowedOrigins(process.env.ALLOWED_ORIGIN);
 
 export { MAX_BODY_BYTES };
 
@@ -225,13 +249,27 @@ export function sendResponse(
  * Set CORS and baseline security headers, and handle preflight. Returns true
  * when the request was a preflight OPTIONS and has been fully handled — the
  * caller should return immediately in that case.
+ * 
+ * Echoes an allowed origin from the allowlist or rejects with no CORS headers.
+ * Always includes Vary: Origin for cache correctness.
  */
 export function applyCors(req: VercelRequest, res: VercelResponse): boolean {
   applySecurityHeaders(res);
   res.setHeader(REQUEST_ID_HEADER, getRequestId(req));
-  res.setHeader("Access-Control-Allow-Origin", ALLOWED_ORIGIN);
-  res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
-  res.setHeader("Access-Control-Allow-Headers", "Content-Type, X-Request-ID");
+  
+  const requestOrigin = req.headers.origin;
+  const originValue = Array.isArray(requestOrigin) ? requestOrigin[0] : requestOrigin;
+  
+  // Echo the origin if it's in the allowlist
+  if (originValue && ALLOWED_ORIGINS.includes(originValue)) {
+    res.setHeader("Access-Control-Allow-Origin", originValue);
+    res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
+    res.setHeader("Access-Control-Allow-Headers", "Content-Type, X-Request-ID");
+  }
+  
+  // Always set Vary: Origin for proper cache behavior with multiple origins
+  res.setHeader("Vary", "Origin");
+  
   if (req.method === "OPTIONS") {
     res.status(204).end();
     return true;

@@ -140,20 +140,25 @@ afterEach(() => vi.useRealTimers());
 // applyCors -----------------------------------------------------------------------
 
 describe("applyCors", () => {
-  it("sets CORS headers on every request", () => {
+  it("sets CORS headers for allowed origin", () => {
     const res = fakeRes();
-    applyCors(fakeReq("GET"), res);
-    expect(res.headers["Access-Control-Allow-Origin"]).toBeDefined();
+    const req = fakeReq("GET", { origin: "https://usemeridian.vercel.app" });
+    applyCors(req, res);
+    expect(res.headers["Access-Control-Allow-Origin"]).toBe(
+      "https://usemeridian.vercel.app"
+    );
     expect(res.headers["Access-Control-Allow-Methods"]).toContain("POST");
     expect(res.headers["Access-Control-Allow-Headers"]).toContain(
       "X-Request-ID"
     );
+    expect(res.headers["Vary"]).toBe("Origin");
     expect(res.headers["X-Request-ID"]).toMatch(/^[0-9a-f-]{36}$/);
   });
 
   it("returns true and ends the response for OPTIONS preflight", () => {
     const res = fakeRes();
-    const handled = applyCors(fakeReq("OPTIONS"), res);
+    const req = fakeReq("OPTIONS", { origin: "https://usemeridian.vercel.app" });
+    const handled = applyCors(req, res);
     expect(handled).toBe(true);
     expect(res.statusCode).toBe(204);
     expect(res.ended).toBe(true);
@@ -161,14 +166,16 @@ describe("applyCors", () => {
 
   it("returns false and does not end the response for POST requests", () => {
     const res = fakeRes();
-    const handled = applyCors(fakeReq("POST"), res);
+    const req = fakeReq("POST", { origin: "https://usemeridian.vercel.app" });
+    const handled = applyCors(req, res);
     expect(handled).toBe(false);
     expect(res.ended).toBe(false);
   });
 
   it("sets baseline security headers on every request", () => {
     const res = fakeRes();
-    applyCors(fakeReq("GET"), res);
+    const req = fakeReq("GET", { origin: "https://usemeridian.vercel.app" });
+    applyCors(req, res);
     expect(res.headers["X-Content-Type-Options"]).toBe("nosniff");
     expect(res.headers["X-Frame-Options"]).toBe("DENY");
     expect(res.headers["Referrer-Policy"]).toBe(
