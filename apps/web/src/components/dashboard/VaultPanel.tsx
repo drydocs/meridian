@@ -112,9 +112,9 @@ export function VaultPanel() {
     recommendedPosition.deposited > 0;
   
   // All positions the user holds across all vaults.
-  const hasAnyPosition = positions.length > 0 && positions.some(
-    (p) => Number.isFinite(p.deposited) && p.deposited > 0
-  );
+  const hasAnyPosition =
+    positions.length > 0 &&
+    positions.some((p) => Number.isFinite(p.deposited) && p.deposited > 0);
 
   async function handleDeposit() {
     if (!amount || !bestVault) return;

@@ -9,7 +9,11 @@ interface PositionRowProps {
   vault: ApiVault | undefined;
   isWithdrawing: boolean;
   isSigning: boolean;
-  onWithdraw: (amount: string, vaultId: string, asset: string) => Promise<boolean>;
+  onWithdraw: (
+    amount: string,
+    vaultId: string,
+    asset: string
+  ) => Promise<boolean>;
   onCancel: () => void;
 }
 
@@ -81,10 +85,12 @@ export function PositionRow({
           </div>
           <div className="flex items-center gap-4 text-xs text-gray-400">
             <span>
-              {t("vaultPanel.yourPosition")}: {formatUsd(position.deposited, i18n.language)}
+              {t("vaultPanel.yourPosition")}:{" "}
+              {formatUsd(position.deposited, i18n.language)}
             </span>
             <span className="text-emerald-400">
-              +{formatUsd(position.earned, i18n.language)} {t("vaultPanel.earned")}
+              +{formatUsd(position.earned, i18n.language)}{" "}
+              {t("vaultPanel.earned")}
             </span>
           </div>
         </div>
@@ -127,7 +133,8 @@ export function PositionRow({
                 className="w-full rounded-lg border border-gray-700 bg-gray-900 px-4 py-2.5 text-paper placeholder:text-gray-600 focus:border-settled focus:outline-none focus:ring-2 focus:ring-settled/50 disabled:bg-gray-800 disabled:text-gray-500 disabled:cursor-not-allowed transition-colors duration-150"
               />
               <p className="mt-1.5 text-xs text-gray-500">
-                {t("vaultPanel.availableShares")}: {position.shares.toFixed(7)}
+                {t("vaultPanel.availableShares")}:{" "}
+                {position.shares.toFixed(7)}
               </p>
             </div>
 
@@ -138,7 +145,8 @@ export function PositionRow({
                   !withdrawAmount ||
                   isWithdrawing ||
                   isSigning ||
-                  Number(parseMoneyInput(withdrawAmount, i18n.language)) > position.shares
+                  Number(parseMoneyInput(withdrawAmount, i18n.language)) >
+                    position.shares
                 }
                 className="flex-1 rounded-lg bg-amber-700 hover:bg-amber-600 disabled:bg-gray-800 disabled:text-gray-500 text-white text-sm font-semibold py-2.5 transition-all duration-150 disabled:cursor-not-allowed focus-visible:ring-2 focus-visible:ring-amber-400 focus-visible:outline-none"
               >
