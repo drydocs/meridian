@@ -23,12 +23,15 @@ import { Redis } from "@upstash/redis";
  */
 function parseAllowedOrigins(raw: string | undefined): string[] {
   const value = raw ?? DEFAULT_ALLOWED_ORIGIN;
-  const origins = value.split(",").map((s) => s.trim()).filter(Boolean);
-  
+  const origins = value
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean);
+
   if (origins.length === 0) {
     throw new Error("ALLOWED_ORIGIN must contain at least one origin");
   }
-  
+
   for (const origin of origins) {
     if (origin === "*" || origin.includes("*")) {
       throw new Error(
@@ -36,7 +39,7 @@ function parseAllowedOrigins(raw: string | undefined): string[] {
       );
     }
   }
-  
+
   return origins;
 }
 
@@ -249,27 +252,29 @@ export function sendResponse(
  * Set CORS and baseline security headers, and handle preflight. Returns true
  * when the request was a preflight OPTIONS and has been fully handled — the
  * caller should return immediately in that case.
- * 
+ *
  * Echoes an allowed origin from the allowlist or rejects with no CORS headers.
  * Always includes Vary: Origin for cache correctness.
  */
 export function applyCors(req: VercelRequest, res: VercelResponse): boolean {
   applySecurityHeaders(res);
   res.setHeader(REQUEST_ID_HEADER, getRequestId(req));
-  
+
   const requestOrigin = req.headers.origin;
-  const originValue = Array.isArray(requestOrigin) ? requestOrigin[0] : requestOrigin;
-  
+  const originValue = Array.isArray(requestOrigin)
+    ? requestOrigin[0]
+    : requestOrigin;
+
   // Echo the origin if it's in the allowlist
   if (originValue && ALLOWED_ORIGINS.includes(originValue)) {
     res.setHeader("Access-Control-Allow-Origin", originValue);
     res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
     res.setHeader("Access-Control-Allow-Headers", "Content-Type, X-Request-ID");
   }
-  
+
   // Always set Vary: Origin for proper cache behavior with multiple origins
   res.setHeader("Vary", "Origin");
-  
+
   if (req.method === "OPTIONS") {
     res.status(204).end();
     return true;

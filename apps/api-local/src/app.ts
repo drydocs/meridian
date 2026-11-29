@@ -33,12 +33,15 @@ export interface BuildAppOptions {
  */
 function parseAllowedOrigins(raw: string | undefined): string[] {
   const value = raw ?? DEFAULT_ALLOWED_ORIGIN;
-  const origins = value.split(",").map((s) => s.trim()).filter(Boolean);
-  
+  const origins = value
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean);
+
   if (origins.length === 0) {
     throw new Error("ALLOWED_ORIGIN must contain at least one origin");
   }
-  
+
   for (const origin of origins) {
     if (origin === "*" || origin.includes("*")) {
       throw new Error(
@@ -46,7 +49,7 @@ function parseAllowedOrigins(raw: string | undefined): string[] {
       );
     }
   }
-  
+
   return origins;
 }
 
@@ -96,7 +99,7 @@ export async function buildApp(
       const allowedOrigins =
         options.allowedOrigins ??
         parseAllowedOrigins(process.env.ALLOWED_ORIGIN);
-      
+
       // No origin header (non-browser clients) or origin in allowlist
       if (!origin || allowedOrigins.includes(origin)) {
         callback(null, true);

@@ -171,7 +171,8 @@ describe("applyCors with multiple origins", () => {
   });
 
   it("filters out empty entries from comma-separated list", async () => {
-    process.env.ALLOWED_ORIGIN = "https://app.example.com,,https://preview.example.com";
+    process.env.ALLOWED_ORIGIN =
+      "https://app.example.com,,https://preview.example.com";
     const { applyCors } = await import("../_lib/middleware.js");
 
     const req1 = fakeReq("GET", { origin: "https://app.example.com" });

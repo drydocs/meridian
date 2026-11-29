@@ -157,7 +157,9 @@ describe("applyCors", () => {
 
   it("returns true and ends the response for OPTIONS preflight", () => {
     const res = fakeRes();
-    const req = fakeReq("OPTIONS", { origin: "https://usemeridian.vercel.app" });
+    const req = fakeReq("OPTIONS", {
+      origin: "https://usemeridian.vercel.app",
+    });
     const handled = applyCors(req, res);
     expect(handled).toBe(true);
     expect(res.statusCode).toBe(204);
