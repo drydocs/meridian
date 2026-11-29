@@ -58,7 +58,7 @@ describe("buildApp", () => {
   it("allows the origin passed in the options", async () => {
     const server = await build({
       enableRateLimit: false,
-      allowedOrigin: "https://options.example",
+      allowedOrigins: ["https://options.example"],
     });
 
     expect(await preflightOrigin(server, "https://options.example")).toBe(

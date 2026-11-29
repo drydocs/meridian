@@ -23,12 +23,43 @@ export interface BuildAppOptions {
   enableRateLimit?: boolean | undefined;
   rateLimitMax?: number | undefined;
   rateLimitTimeWindow?: string | undefined;
-  allowedOrigin?: string | undefined;
+  allowedOrigins?: string[] | undefined;
+}
+
+/**
+ * Parse and validate ALLOWED_ORIGIN environment variable.
+ * Accepts a comma-separated list, trims entries, and rejects wildcards.
+ * Returns an array of allowed origins or throws if validation fails.
+ */
+function parseAllowedOrigins(raw: string | undefined): string[] {
+  const value = raw ?? DEFAULT_ALLOWED_ORIGIN;
+  const origins = value
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean);
+
+  if (origins.length === 0) {
+    throw new Error("ALLOWED_ORIGIN must contain at least one origin");
+  }
+
+  for (const origin of origins) {
+    if (origin === "*" || origin.includes("*")) {
+      throw new Error(
+        `ALLOWED_ORIGIN cannot contain wildcards: "${origin}". Use explicit origins instead.`
+      );
+    }
+  }
+
+  return origins;
 }
 
 export async function buildApp(
   options: BuildAppOptions = {}
 ): Promise<FastifyInstance> {
+  // Parse and validate origins early to fail fast on wildcards
+  const allowedOrigins =
+    options.allowedOrigins ?? parseAllowedOrigins(process.env.ALLOWED_ORIGIN);
+
   const app = Fastify({
     logger: options.logger ?? false,
     bodyLimit: MAX_BODY_BYTES,
@@ -68,10 +99,14 @@ export async function buildApp(
   }
 
   await app.register(cors, {
-    origin:
-      options.allowedOrigin ??
-      process.env.ALLOWED_ORIGIN ??
-      DEFAULT_ALLOWED_ORIGIN,
+    origin: (origin, callback) => {
+      // No origin header (non-browser clients) or origin in allowlist
+      if (!origin || allowedOrigins.includes(origin)) {
+        callback(null, true);
+      } else {
+        callback(null, false);
+      }
+    },
     methods: ["GET", "POST", "OPTIONS"],
     allowedHeaders: ["Content-Type", REQUEST_ID_HEADER],
   });

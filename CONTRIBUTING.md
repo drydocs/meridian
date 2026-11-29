@@ -144,7 +144,7 @@ When upgrading the repository toolchain (e.g. migrating to a newer Node.js LTS o
    | Variable                | Required for | Description                                                                                                      |
    | ----------------------- | ------------ | ---------------------------------------------------------------------------------------------------------------- |
    | `PORT`                  | API          | Port for the Fastify API server. Default `3001`.                                                                 |
-   | `ALLOWED_ORIGIN`        | API          | CORS allowed origin. Default `https://usemeridian.vercel.app`.                                                   |
+   | `ALLOWED_ORIGIN`        | API          | CORS allowed origins. Accepts a single origin or comma-separated list. Default `https://usemeridian.vercel.app`. |
    | `STELLAR_NETWORK`       | API, SDK     | Target network: `testnet` or `mainnet`. Default `mainnet`; `.env.example` sets `testnet` for local dev.          |
    | `DEFINDEX_VAULT_ID`     | API          | DeFindex vault contract address (C-address). Leave empty to disable DeFindex; only Blend positions are returned. |
    | `VITE_API_URL`          | Web          | URL the web app uses to reach the API. Default `http://localhost:3001`.                                          |
