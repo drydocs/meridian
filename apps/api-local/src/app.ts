@@ -56,6 +56,10 @@ function parseAllowedOrigins(raw: string | undefined): string[] {
 export async function buildApp(
   options: BuildAppOptions = {}
 ): Promise<FastifyInstance> {
+  // Parse and validate origins early to fail fast on wildcards
+  const allowedOrigins =
+    options.allowedOrigins ?? parseAllowedOrigins(process.env.ALLOWED_ORIGIN);
+
   const app = Fastify({
     logger: options.logger ?? false,
     bodyLimit: MAX_BODY_BYTES,
@@ -96,10 +100,6 @@ export async function buildApp(
 
   await app.register(cors, {
     origin: (origin, callback) => {
-      const allowedOrigins =
-        options.allowedOrigins ??
-        parseAllowedOrigins(process.env.ALLOWED_ORIGIN);
-
       // No origin header (non-browser clients) or origin in allowlist
       if (!origin || allowedOrigins.includes(origin)) {
         callback(null, true);
