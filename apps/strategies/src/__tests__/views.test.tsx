@@ -20,25 +20,23 @@ const emptyComparisonProps = {
 describe.each([
   [
     "HistoryView",
-    HistoryView,
+    () => <HistoryView {...emptyHistoryProps} />,
     "view-history",
     "empty-history",
     "Run History",
     "No past runs recorded",
-    emptyHistoryProps,
   ],
   [
     "ComparisonView",
-    ComparisonView,
+    () => <ComparisonView {...emptyComparisonProps} />,
     "view-comparison",
     "empty-comparison",
     "Comparison",
     "No runs to compare",
-    emptyComparisonProps,
   ],
-])("%s", (_name, View, viewId, emptyId, title, emptyTitle, props) => {
+])("%s", (_name, renderView, viewId, emptyId, title, emptyTitle) => {
   it("renders its heading and empty state", () => {
-    render(<View {...props} />);
+    render(renderView());
     expect(screen.getByTestId(viewId)).toBeTruthy();
     expect(screen.getByRole("heading", { level: 2, name: title })).toBeTruthy();
     expect(screen.getByTestId(emptyId)).toBeTruthy();
