@@ -1,7 +1,59 @@
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
-import { STRATEGY_ENGINE } from "@meridian/strategies";
+import {
+  FixedPointDecimal,
+  STRATEGY_ENGINE,
+  buildRegimeScenario,
+} from "@meridian/strategies";
+import type { BacktestSnapshot } from "@meridian/strategies";
 import App from "../App";
+import { createRunRecord, saveRunHistory } from "../lib/run-history";
+import type { ScenarioRun } from "../lib/scenario-run";
+
+function makeRun(value: string): ScenarioRun {
+  const decimal = FixedPointDecimal.fromString(value);
+  const initialCash = FixedPointDecimal.fromString("100");
+  const snapshots: BacktestSnapshot[] = [
+    {
+      index: 0,
+      timestamp: Date.UTC(2025, 0, 1),
+      cash: initialCash,
+      positions: [],
+      value: initialCash,
+    },
+    {
+      index: 1,
+      timestamp: Date.UTC(2025, 0, 2),
+      cash: decimal,
+      positions: [],
+      value: decimal,
+    },
+  ];
+  return {
+    scenario: buildRegimeScenario("trending"),
+    market: {
+      regime: "trending",
+      startPrice: "1",
+      drift: "0",
+      volatility: "0",
+      cashRateAnnual: "0.05",
+    },
+    result: {
+      strategyName: "buy-and-hold",
+      initialCash,
+      snapshots,
+      finalValue: decimal,
+      strategyEquity: decimal,
+      totalInterest: FixedPointDecimal.fromString("0"),
+      totalFunding: FixedPointDecimal.fromString("0"),
+      totalFees: FixedPointDecimal.fromString("0"),
+    },
+  };
+}
+
+beforeEach(() => {
+  localStorage.clear();
+});
 
 describe("App shell", () => {
   it("renders the header and engine version", () => {
@@ -53,5 +105,38 @@ describe("App shell", () => {
     render(<App />);
     const nav = screen.getByRole("navigation", { name: "Strategy views" });
     expect(nav.querySelectorAll("button")).toHaveLength(3);
+  });
+
+  it("deletes a saved run and then clears the remaining history", () => {
+    const run = makeRun("110");
+    const first = createRunRecord(run, new Date("2026-01-01T00:00:00Z"));
+    const second = createRunRecord(run, new Date("2026-01-02T00:00:00Z"));
+    saveRunHistory([first, second]);
+
+    render(<App />);
+    fireEvent.click(screen.getByTestId("nav-history"));
+    expect(screen.getAllByTestId("history-run")).toHaveLength(2);
+
+    fireEvent.click(screen.getByTestId(`delete-run-${first.id}`));
+    expect(screen.getAllByTestId("history-run")).toHaveLength(1);
+
+    fireEvent.click(screen.getByTestId("clear-history"));
+    expect(screen.getByTestId("empty-history")).toBeTruthy();
+  });
+
+  it("opens a saved run and toggles comparison selection", () => {
+    const run = makeRun("110");
+    const record = createRunRecord(run, new Date("2026-01-01T00:00:00Z"));
+    saveRunHistory([record]);
+
+    render(<App />);
+    fireEvent.click(screen.getByTestId("nav-history"));
+    fireEvent.click(screen.getByTestId(`compare-run-${record.id}`));
+    fireEvent.click(screen.getByTestId("nav-comparison"));
+    expect(screen.getByTestId("view-comparison")).toBeTruthy();
+
+    fireEvent.click(screen.getByTestId("nav-history"));
+    fireEvent.click(screen.getByTestId(`open-run-${record.id}`));
+    expect(screen.getByTestId("view-single-run")).toBeTruthy();
   });
 });
