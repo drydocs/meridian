@@ -11,6 +11,7 @@ import { PositionSummary } from "./PositionSummary";
 import { PositionPnlCard } from "./PositionPnlCard";
 import { DepositTab } from "./DepositTab";
 import { WithdrawTab } from "./WithdrawTab";
+import { PositionRow } from "./PositionRow";
 import { RiskDisclosureModal } from "../onboarding/RiskDisclosureModal";
 import { useTranslation } from "react-i18next";
 import { PROTOCOL_LABEL } from "../../lib/protocolLabels";
@@ -101,15 +102,19 @@ export function VaultPanel() {
   // Route to the server's recommendation: the highest-APY vault Meridian can
   // actually deposit into (excludes display-only protocols and risky pools).
   const bestVault = vaults?.find((v) => v.id === data?.recommendedVaultId);
-  // Deposits and withdrawals both target the recommended vault. A position
-  // in some other vault must not be shown or withdrawn here: its share price
-  // does not match bestVault, so the withdraw tab would display the wrong
-  // balance and the contract would revert.
-  const position = bestVault
+  // Deposits target the recommended vault.
+  const recommendedPosition = bestVault
     ? positions.find((p) => p.vaultId === bestVault.id)
     : undefined;
-  const hasPosition =
-    position && Number.isFinite(position.deposited) && position.deposited > 0;
+  const hasRecommendedPosition =
+    recommendedPosition &&
+    Number.isFinite(recommendedPosition.deposited) &&
+    recommendedPosition.deposited > 0;
+  
+  // All positions the user holds across all vaults.
+  const hasAnyPosition = positions.length > 0 && positions.some(
+    (p) => Number.isFinite(p.deposited) && p.deposited > 0
+  );
 
   async function handleDeposit() {
     if (!amount || !bestVault) return;
@@ -141,13 +146,13 @@ export function VaultPanel() {
   }
 
   async function handleWithdraw() {
-    if (!amount || !bestVault || !position) return;
-    if (position.vaultId !== bestVault.id) return;
+    if (!amount || !bestVault || !recommendedPosition) return;
+    if (recommendedPosition.vaultId !== bestVault.id) return;
     const canonicalAmount = parseMoneyInput(amount, i18n.language);
     if (
       canonicalAmount === null ||
       canonicalAmount === "" ||
-      Number(canonicalAmount) > position.shares
+      Number(canonicalAmount) > recommendedPosition.shares
     ) {
       return;
     }
@@ -161,6 +166,18 @@ export function VaultPanel() {
       setAmount("");
       refetchBalance();
     }
+  }
+
+  async function handlePositionWithdraw(
+    amount: string,
+    vaultId: string,
+    asset: string
+  ): Promise<boolean> {
+    const ok = await withdraw(amount, vaultId, asset, undefined);
+    if (ok) {
+      refetchBalance();
+    }
+    return ok;
   }
 
   function handleTabChange(next: Tab) {
@@ -177,8 +194,13 @@ export function VaultPanel() {
         undefined,
         hasAcceptedRiskDisclosure()
       );
-    } else if (position && activity.vaultId === bestVault?.id) {
-      await withdraw(activity.amount, activity.vaultId, activity.asset);
+    } else {
+      const activityPosition = positions.find(
+        (p) => p.vaultId === activity.vaultId
+      );
+      if (activityPosition) {
+        await withdraw(activity.amount, activity.vaultId, activity.asset);
+      }
     }
   }
 
@@ -254,17 +276,17 @@ export function VaultPanel() {
       </div>
 
       {/* Position summary */}
-      {connected && hasPosition && position && (
-        <PositionSummary position={position} />
+      {connected && hasRecommendedPosition && recommendedPosition && (
+        <PositionSummary position={recommendedPosition} />
       )}
 
       {/* Position PnL & yield breakdown */}
-      {connected && hasPosition && position && (
-        <PositionPnlCard position={position} />
+      {connected && hasRecommendedPosition && recommendedPosition && (
+        <PositionPnlCard position={recommendedPosition} />
       )}
 
       {/* Yield history: position value over time, by protocol */}
-      {connected && hasPosition && position && (
+      {connected && hasAnyPosition && (
         <Suspense
           fallback={
             <div className="mx-7 my-5 h-48 rounded-xl border border-gray-800 bg-gray-900/50 animate-pulse" />
@@ -422,8 +444,8 @@ export function VaultPanel() {
                 onAmountChange={setAmount}
                 onAmountKeyDown={onAmountKeyDown}
                 bestVault={bestVault}
-                position={position}
-                hasPosition={!!hasPosition}
+                position={recommendedPosition}
+                hasPosition={!!hasRecommendedPosition}
                 isDepositing={isDepositing}
                 isSigning={isSigning}
                 onCancel={cancelPending}
@@ -438,8 +460,8 @@ export function VaultPanel() {
                 onAmountChange={setAmount}
                 onAmountKeyDown={onAmountKeyDown}
                 bestVault={bestVault}
-                position={position}
-                hasPosition={!!hasPosition}
+                position={recommendedPosition}
+                hasPosition={!!hasRecommendedPosition}
                 isWithdrawing={isWithdrawing}
                 isSigning={isSigning}
                 onCancel={cancelPending}
@@ -455,6 +477,36 @@ export function VaultPanel() {
           />
         )}
       </div>
+
+      {/* All positions with individual withdraw actions */}
+      {connected && hasAnyPosition && (
+        <div className="border-t border-gray-800/50">
+          <div className="px-7 py-4 bg-gray-900/30">
+            <h3 className="text-sm font-semibold text-paper">
+              {t("vaultPanel.yourPositions")}
+            </h3>
+            <p className="text-xs text-gray-400 mt-0.5">
+              {t("vaultPanel.allPositionsDesc")}
+            </p>
+          </div>
+          {positions
+            .filter((p) => Number.isFinite(p.deposited) && p.deposited > 0)
+            .map((position) => {
+              const vault = vaults?.find((v) => v.id === position.vaultId);
+              return (
+                <PositionRow
+                  key={position.vaultId}
+                  position={position}
+                  vault={vault}
+                  isWithdrawing={isWithdrawing}
+                  isSigning={isSigning}
+                  onWithdraw={handlePositionWithdraw}
+                  onCancel={cancelPending}
+                />
+              );
+            })}
+        </div>
+      )}
 
       {/* Local activity history */}
       {connected && (
