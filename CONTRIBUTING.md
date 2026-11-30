@@ -488,6 +488,14 @@ When introducing a new error code or status mapping in `packages/api-core`:
 3. If introducing a new user-fixable Soroban contract error mapping, add it to `USER_FIXABLE_CONTRACT_ERRORS` in `packages/api-core/src/tx.ts` and document it in the Contract Simulation Errors table.
 4. Run `pnpm --filter @meridian/docs test` to verify the catalog is complete.
 
+### Updating the OpenAPI schema
+
+[`docs/openapi.yaml`](docs/openapi.yaml) is the OpenAPI 3.1 description of every public `/api/v1` route. Update it in the same pull request whenever a route, status code, request body, or response body changes:
+
+1. Add or edit the path under `paths`, with the status codes the handler can return and the request and response schemas. List every key the handler always returns under `required` in the response schema.
+2. Reuse the shared entries under `components` instead of repeating schemas, and keep every `$ref` pointing at an entry that exists.
+3. Run `pnpm --filter @meridian/api test`. `api/__tests__/openapi.test.ts` checks the document structure, resolves every internal reference, and fails when a route under `api/v1` is missing from the document or the document lists a route that does not exist. The conformance suite in `api/__tests__/conformance.test.ts` fails when a handler returns a status code or omits a required key that the document does not describe.
+
 ### Docs checks
 
 The **Docs Lint & Links** CI job runs when a pull request (or a push to `main`) touches Markdown, `apps/docs`, or the checker configs. It runs `pnpm lint:md` and `pnpm check:links`, which are strict: a broken relative link, root-relative VitePress link, or heading anchor fails the job. External links are checked with `pnpm check:links:external`, which only warns on pull requests. Install the link checker locally with `brew install lychee` (or `cargo install lychee`).

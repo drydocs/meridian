@@ -57,6 +57,7 @@ jobs:
               - "packages/api-core/**"
               - "packages/strategies/**"
               - "packages/sdk/**"
+              - "docs/openapi.yaml"
               - "!**/*.md"
             e2e:
               - *workspace

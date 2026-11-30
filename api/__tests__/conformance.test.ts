@@ -11,6 +11,7 @@ import type { VercelRequest, VercelResponse } from "@vercel/node";
 import { buildApp } from "@meridian/api-local/app";
 import type { FastifyInstance } from "fastify";
 import { resetRateLimitForTesting } from "../_lib/middleware.js";
+import { assertDocumentedResponse, loadSpec } from "./openapi-spec";
 
 // Deterministic test fixtures for Soroban RPC, ledger data, and vault states
 const FIXTURE_PUBLIC_KEY =
@@ -112,6 +113,8 @@ vi.mock("@meridian/stellar-sdk-helpers", async (importOriginal) => {
     })),
     submitTx: vi.fn(async () => ({
       hash: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+      status: "SUCCESS",
+      ledger: 1000,
     })),
     assertRequiredTrustlines: vi.fn().mockResolvedValue(undefined),
     fetchCoordinatorState: vi.fn(async () => FIXTURE_COORDINATOR_STATE),
@@ -319,6 +322,7 @@ async function dispatchVercel(
 }
 
 describe("Cross-Implementation API Conformance Suite (#1298)", () => {
+  const openApiSpec = loadSpec();
   let fastifyApp: FastifyInstance;
 
   beforeAll(async () => {
@@ -456,7 +460,13 @@ describe("Cross-Implementation API Conformance Suite (#1298)", () => {
       }
     }
 
-    // 6. Assert body parity
+    // 6. Assert the response is one docs/openapi.yaml documents, with its
+    // required body keys
+    for (const surface of [vercel, fastify]) {
+      assertDocumentedResponse(openApiSpec, req, surface);
+    }
+
+    // 7. Assert body parity
     const normVercel = normalizeBody(vercel.body);
     const normFastify = normalizeBody(fastify.body);
     expect(

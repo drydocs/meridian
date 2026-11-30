@@ -36,7 +36,7 @@ The codes, their causes and the recommended client action for each are listed in
 
 ## Endpoints
 
-The machine-readable OpenAPI specification lives at [`docs/openapi.yaml`](https://github.com/drydocs/meridian/blob/main/docs/openapi.yaml).
+The machine-readable OpenAPI specification lives at [`docs/openapi.yaml`](https://github.com/drydocs/meridian/blob/main/docs/openapi.yaml). It is an OpenAPI 3.1 document covering every public `/api/v1` route, and CI fails when a handler and the document disagree. The "Updating the OpenAPI schema" section of `CONTRIBUTING.md` explains how to change it.
 
 ### `GET /api/v1/config`
 
