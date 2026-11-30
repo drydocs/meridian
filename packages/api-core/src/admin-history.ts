@@ -1,5 +1,8 @@
 import type { RouteResult } from "./types";
-import { getAdminActionHistory } from "@meridian/stellar-sdk-helpers";
+import {
+  InvalidAdminHistoryCursorError,
+  getAdminActionHistoryPage,
+} from "@meridian/stellar-sdk-helpers";
 import { APP_NETWORK } from "@meridian/shared";
 import { KNOWN_POOLS } from "@meridian/stellar-sdk-helpers";
 import { deadlineResult, withUpstreamDeadline } from "./deadline";
@@ -13,7 +16,8 @@ const ADMIN_HISTORY_MAX_PAGES = 5;
 const ADMIN_HISTORY_TIMEOUT_MS = 8_000;
 
 export async function handleGetAdminHistory(
-  vaultId: string
+  vaultId: string,
+  cursor?: string
 ): Promise<RouteResult> {
   try {
     const pools =
@@ -29,12 +33,13 @@ export async function handleGetAdminHistory(
       };
     }
 
-    const actions = await withUpstreamDeadline(
+    const { actions, nextCursor } = await withUpstreamDeadline(
       () =>
-        getAdminActionHistory(APP_NETWORK, contractId, {
+        getAdminActionHistoryPage(APP_NETWORK, contractId, {
           limit: 50,
           maxPages: ADMIN_HISTORY_MAX_PAGES,
           scanTimeoutMs: ADMIN_HISTORY_TIMEOUT_MS,
+          ...(cursor !== undefined && { cursor }),
         }),
       "admin history"
     );
@@ -45,10 +50,14 @@ export async function handleGetAdminHistory(
         vaultId,
         contractId,
         actions,
+        nextCursor,
         updatedAt: new Date().toISOString(),
       },
     };
   } catch (err) {
+    if (err instanceof InvalidAdminHistoryCursorError) {
+      return { status: 400, body: { error: err.message, vaultId } };
+    }
     return {
       ...deadlineResult(err, "Failed to fetch admin history"),
     };

@@ -146,7 +146,40 @@ describe("GET /api/v1/admin/history", () => {
     });
     expect(res.statusCode).toBe(200);
     expect(res.json()).toEqual({ vaultId: "meridian-usdc", actions });
-    expect(handleGetAdminHistory).toHaveBeenCalledWith("meridian-usdc");
+    expect(handleGetAdminHistory).toHaveBeenCalledWith(
+      "meridian-usdc",
+      undefined
+    );
+  });
+
+  it("forwards the cursor query parameter to the handler", async () => {
+    const app = buildApp();
+    vi.mocked(handleGetAdminHistory).mockResolvedValue({
+      status: 200,
+      body: { vaultId: "meridian-usdc", actions: [], nextCursor: null },
+    });
+
+    await app.inject({
+      method: "GET",
+      url: "/api/v1/admin/history?vaultId=meridian-usdc&cursor=abc",
+    });
+    expect(handleGetAdminHistory).toHaveBeenCalledWith("meridian-usdc", "abc");
+  });
+
+  it("rejects a repeated cursor parameter without calling the handler", async () => {
+    const app = buildApp();
+    vi.mocked(handleGetAdminHistory).mockClear();
+
+    const res = await app.inject({
+      method: "GET",
+      url: "/api/v1/admin/history?vaultId=meridian-usdc&cursor=a&cursor=b",
+    });
+    expect(res.statusCode).toBe(400);
+    expect(res.json()).toEqual({
+      error: "Invalid cursor",
+      vaultId: "meridian-usdc",
+    });
+    expect(handleGetAdminHistory).not.toHaveBeenCalled();
   });
 
   it("returns 400 without calling the handler when vaultId is missing", async () => {

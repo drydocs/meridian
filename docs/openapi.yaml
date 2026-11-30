@@ -717,6 +717,12 @@ paths:
           required: true
           schema:
             type: string
+        - name: cursor
+          in: query
+          required: false
+          description: Opaque cursor from the previous response's nextCursor. Omit it for the first page.
+          schema:
+            type: string
       responses:
         "200":
           description: Admin actions recorded on-chain for the vault
@@ -1194,6 +1200,7 @@ components:
         - vaultId
         - contractId
         - actions
+        - nextCursor
         - updatedAt
       properties:
         vaultId:
@@ -1207,6 +1214,11 @@ components:
         updatedAt:
           type: string
           format: date-time
+        nextCursor:
+          type:
+            - string
+            - "null"
+          description: Opaque cursor for the next page, or null when the scan is exhausted.
     HealthResponse:
       type: object
       required:

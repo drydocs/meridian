@@ -3,6 +3,8 @@ import {
   decodeScVal,
   summarizeAction,
   getAdminActionHistory,
+  getAdminActionHistoryPage,
+  InvalidAdminHistoryCursorError,
   getRpcAdminHistory,
 } from "./admin-history";
 import { Address, rpc, xdr } from "@stellar/stellar-sdk";
@@ -463,7 +465,14 @@ describe("getAdminActionHistory", () => {
   it("sends an abort signal on every page when scanTimeoutMs is set", async () => {
     vi.mocked(fetch).mockResolvedValue(
       operationsPage(
-        [],
+        [
+          {
+            id: "op-other",
+            transaction_hash: "HASH",
+            created_at: "2026-08-27T20:00:00Z",
+            source_account: "GADMIN",
+          },
+        ],
         "https://horizon-testnet.stellar.org/operations?cursor=NEXT"
       ) as never
     );
@@ -503,6 +512,130 @@ describe("getAdminActionHistory", () => {
     await expect(
       getAdminActionHistory(network, VAULT_ID, { scanTimeoutMs: 20 })
     ).rejects.toMatchObject({ name: "TimeoutError" });
+  });
+});
+
+describe("getAdminActionHistoryPage cursors", () => {
+  const adminRecord = (n: number) => ({
+    id: `op${n}`,
+    paging_token: `${1000 + n}`,
+    transaction_hash: `HASH${n}`,
+    created_at: "2026-08-27T20:00:00Z",
+    source_account: "GADMIN",
+    parameters: [
+      { type: "Address", value: VAULT_ADDRESS_B64 },
+      { type: "Sym", value: SET_PAUSED_SYM_B64 },
+    ],
+  });
+  const unrelatedRecord = (n: number) => ({
+    ...adminRecord(n),
+    parameters: [{ type: "Address", value: OTHER_CONTRACT_B64 }],
+  });
+  const cursorOf = (token: string) =>
+    Buffer.from(JSON.stringify({ p: token }), "utf8").toString("base64url");
+
+  beforeEach(() => {
+    vi.stubGlobal("fetch", vi.fn());
+  });
+
+  it("returns a cursor at the last examined operation when the limit lands mid-page", async () => {
+    vi.mocked(fetch).mockResolvedValueOnce(
+      operationsPage([
+        adminRecord(1),
+        unrelatedRecord(2),
+        adminRecord(3),
+        adminRecord(4),
+      ]) as never
+    );
+
+    const page = await getAdminActionHistoryPage(network, VAULT_ID, {
+      limit: 2,
+    });
+
+    expect(page.actions.map((a) => a.id)).toEqual(["op1", "op3"]);
+    expect(page.nextCursor).toBe(cursorOf("1003"));
+  });
+
+  it("continues after the cursor without repeating or skipping an action", async () => {
+    vi.mocked(fetch)
+      .mockResolvedValueOnce(
+        operationsPage([
+          adminRecord(1),
+          adminRecord(2),
+          adminRecord(3),
+        ]) as never
+      )
+      .mockResolvedValueOnce(
+        operationsPage([adminRecord(3), adminRecord(4)]) as never
+      );
+
+    const first = await getAdminActionHistoryPage(network, VAULT_ID, {
+      limit: 2,
+    });
+    const second = await getAdminActionHistoryPage(network, VAULT_ID, {
+      limit: 2,
+      cursor: first.nextCursor,
+    });
+
+    const requested = new URL(vi.mocked(fetch).mock.calls[1]![0] as string);
+    expect(requested.searchParams.get("cursor")).toBe("1002");
+    expect(first.actions.map((a) => a.id)).toEqual(["op1", "op2"]);
+    expect(second.actions.map((a) => a.id)).toEqual(["op3", "op4"]);
+  });
+
+  it("returns a cursor when the page budget runs out before the limit", async () => {
+    vi.mocked(fetch).mockResolvedValueOnce(
+      operationsPage(
+        [unrelatedRecord(1), unrelatedRecord(2)],
+        "https://horizon-testnet.stellar.org/operations?cursor=NEXT"
+      ) as never
+    );
+
+    const page = await getAdminActionHistoryPage(network, VAULT_ID, {
+      maxPages: 1,
+    });
+
+    expect(page.actions).toEqual([]);
+    expect(page.nextCursor).toBe(cursorOf("1002"));
+  });
+
+  it("returns no cursor once Horizon runs out of operations", async () => {
+    vi.mocked(fetch)
+      .mockResolvedValueOnce(
+        operationsPage(
+          [adminRecord(1)],
+          "https://horizon-testnet.stellar.org/operations?cursor=NEXT"
+        ) as never
+      )
+      .mockResolvedValueOnce(operationsPage([]) as never);
+
+    const page = await getAdminActionHistoryPage(network, VAULT_ID);
+
+    expect(page.actions).toHaveLength(1);
+    expect(page.nextCursor).toBeNull();
+  });
+
+  it("returns no cursor when the last page has no next link", async () => {
+    vi.mocked(fetch).mockResolvedValueOnce(
+      operationsPage([adminRecord(1)]) as never
+    );
+
+    const page = await getAdminActionHistoryPage(network, VAULT_ID);
+
+    expect(page.nextCursor).toBeNull();
+  });
+
+  it.each([
+    "not base64 json",
+    Buffer.from("[]").toString("base64url"),
+    Buffer.from("null").toString("base64url"),
+    Buffer.from(JSON.stringify({ p: 12 })).toString("base64url"),
+    Buffer.from(JSON.stringify({ p: "../etc" })).toString("base64url"),
+  ])("rejects the malformed cursor %s before any request", async (cursor) => {
+    await expect(
+      getAdminActionHistoryPage(network, VAULT_ID, { cursor })
+    ).rejects.toBeInstanceOf(InvalidAdminHistoryCursorError);
+    expect(fetch).not.toHaveBeenCalled();
   });
 });
 
