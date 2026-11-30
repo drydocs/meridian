@@ -26,13 +26,23 @@ vi.mock("@meridian/stellar-sdk-helpers", async (importOriginal) => {
   };
 });
 
+// The session check has its own test file; stub it here so these tests stay
+// on the handler contract.
+vi.mock("./admin-auth", () => ({
+  verifyAdmin: vi.fn(async () => null),
+}));
+
 import { STELLAR_NETWORKS } from "@meridian/shared";
 import {
   getAdminActionHistoryPage,
   KNOWN_POOLS,
 } from "@meridian/stellar-sdk-helpers";
 import { InvalidAdminHistoryCursorError } from "@meridian/stellar-sdk-helpers";
-import { handleGetAdminHistory } from "./admin-history";
+import {
+  handleGetAdminHistory,
+  handleGetProtectedAdminHistory,
+} from "./admin-history";
+import { verifyAdmin } from "./admin-auth";
 
 function useNetwork(name: "mainnet" | "testnet") {
   Object.assign(appNetwork, STELLAR_NETWORKS[name]);
@@ -162,5 +172,60 @@ describe("handleGetAdminHistory cursor pagination", () => {
       error: "Invalid cursor",
       vaultId: "meridian-usdc",
     });
+  });
+});
+
+describe("handleGetProtectedAdminHistory", () => {
+  it("returns the auth error without reading history", async () => {
+    vi.mocked(verifyAdmin).mockResolvedValueOnce({
+      status: 401,
+      body: { error: "Admin authentication required" },
+    });
+
+    const result = await handleGetProtectedAdminHistory(
+      "meridian-usdc",
+      undefined
+    );
+
+    expect(result.status).toBe(401);
+    expect(getAdminActionHistoryPage).not.toHaveBeenCalled();
+  });
+
+  it("checks the session against the vault contract and returns the history page", async () => {
+    const result = await handleGetProtectedAdminHistory(
+      "meridian-usdc",
+      "Bearer token",
+      "cursor-1"
+    );
+
+    expect(verifyAdmin).toHaveBeenCalledWith(
+      KNOWN_POOLS.mainnet["meridian-usdc"]!.contractId,
+      "Bearer token"
+    );
+    expect(result.status).toBe(200);
+    expect(getAdminActionHistoryPage).toHaveBeenCalledWith(
+      expect.anything(),
+      KNOWN_POOLS.mainnet["meridian-usdc"]!.contractId,
+      expect.objectContaining({ cursor: "cursor-1" })
+    );
+  });
+
+  it("returns 404 for an unknown vault before checking the session", async () => {
+    const result = await handleGetProtectedAdminHistory(
+      "unknown-vault",
+      "Bearer token"
+    );
+
+    expect(result.status).toBe(404);
+    expect(verifyAdmin).not.toHaveBeenCalled();
+  });
+});
+
+describe("handleGetAdminHistory is public", () => {
+  it("does not check an admin session", async () => {
+    const result = await handleGetAdminHistory("meridian-usdc");
+
+    expect(result.status).toBe(200);
+    expect(verifyAdmin).not.toHaveBeenCalled();
   });
 });

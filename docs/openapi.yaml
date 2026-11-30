@@ -51,13 +51,20 @@ paths:
         - Vaults
       responses:
         "200":
-          description: List of vaults and recommended vault ID
+          description: The vault list, or the state or history view
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/VaultListResponse"
+                oneOf:
+                  - $ref: "#/components/schemas/VaultListResponse"
+                  - $ref: "#/components/schemas/VaultStateResponse"
+                  - $ref: "#/components/schemas/AdminHistoryResponse"
         "304":
           description: Not modified (matching If-None-Match)
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
         "405":
           $ref: "#/components/responses/MethodNotAllowedGet"
         "429":
@@ -66,6 +73,31 @@ paths:
           $ref: "#/components/responses/InternalError"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
+      description: >-
+        Returns the vault list. `view=state` returns the coordinator vault's operational state and
+        `view=history` returns its admin action history; both are public on-chain data.
+      parameters:
+        - name: view
+          in: query
+          required: false
+          description: Omit for the vault list.
+          schema:
+            type: string
+            enum:
+              - state
+              - history
+        - name: vaultId
+          in: query
+          required: false
+          description: Required when view is history.
+          schema:
+            type: string
+        - name: cursor
+          in: query
+          required: false
+          description: With view=history, the previous response's nextCursor.
+          schema:
+            type: string
   /api/v1/vaults/{vaultId}:
     get:
       operationId: getVaultById
@@ -702,10 +734,78 @@ paths:
                 $ref: "#/components/schemas/KeeperRunResponse"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
+  /api/v1/admin/challenge:
+    post:
+      operationId: createAdminChallenge
+      summary: Start an admin sign-in
+      description: >-
+        Issues a one-time challenge for the wallet to sign. Admin sign-in is a challenge, sign and
+        verify exchange; no password or API key is involved.
+      tags:
+        - Admin
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AdminChallengeRequest"
+      responses:
+        "200":
+          description: Challenge issued
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminChallengeResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "405":
+          $ref: "#/components/responses/MethodNotAllowedPost"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /api/v1/admin/verify:
+    post:
+      operationId: verifyAdminChallenge
+      summary: Finish an admin sign-in
+      description: >-
+        Checks the signature, consumes the challenge, confirms the address is the current vault
+        admin and returns a short-lived session token.
+      tags:
+        - Admin
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AdminVerifyRequest"
+      responses:
+        "200":
+          description: Session issued
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminVerifyResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          description: Invalid, expired or already used challenge or signature
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "405":
+          $ref: "#/components/responses/MethodNotAllowedPost"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
   /api/v1/admin/vault-state:
     get:
       operationId: getVaultState
-      summary: Get read-only coordinator vault operational state
+      summary: Get coordinator vault operational state (admin session)
       tags:
         - Admin
       responses:
@@ -715,6 +815,10 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/VaultStateResponse"
+        "401":
+          $ref: "#/components/responses/AdminUnauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
         "405":
@@ -725,6 +829,9 @@ paths:
           $ref: "#/components/responses/InternalError"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
+      security:
+        - adminSession: []
+      description: Behind the admin session. The same state is public at GET /api/v1/vaults?view=state.
   /api/v1/admin/history:
     get:
       operationId: getAdminHistory
@@ -752,6 +859,10 @@ paths:
                 $ref: "#/components/schemas/AdminHistoryResponse"
         "400":
           $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/AdminUnauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
         "405":
@@ -762,6 +873,11 @@ paths:
           $ref: "#/components/responses/InternalError"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
+      security:
+        - adminSession: []
+      description: >-
+        The admin action history behind the admin session. The same page is public at GET
+        /api/v1/vaults?view=history.
   /api/v1/health/live:
     get:
       operationId: getLiveness
@@ -1283,6 +1399,52 @@ components:
           description: >-
             Simulated return amount in stroops: shares minted for a deposit, USDC paid out for a
             withdrawal.
+    AdminChallengeRequest:
+      type: object
+      required:
+        - address
+      properties:
+        address:
+          type: string
+          description: Stellar public key (G...).
+    AdminChallengeResponse:
+      type: object
+      required:
+        - challenge
+        - expiresAt
+      properties:
+        challenge:
+          type: string
+          description: One-time text the wallet signs as a SEP-53 message.
+        expiresAt:
+          type: integer
+          description: Unix seconds. The challenge expires after 5 minutes.
+    AdminVerifyRequest:
+      type: object
+      required:
+        - address
+        - challenge
+        - signature
+      properties:
+        address:
+          type: string
+        challenge:
+          type: string
+        signature:
+          type: string
+          description: Base64 Ed25519 signature of the SEP-53 digest of the challenge.
+    AdminVerifyResponse:
+      type: object
+      required:
+        - token
+        - expiresAt
+      properties:
+        token:
+          type: string
+          description: "Session token for the Authorization: Bearer header."
+        expiresAt:
+          type: integer
+          description: Unix seconds. The session lasts 15 minutes.
   responses:
     BadRequest:
       description: Invalid request
@@ -1356,11 +1518,29 @@ components:
         application/json:
           schema:
             $ref: "#/components/schemas/ErrorResponse"
+    AdminUnauthorized:
+      description: Missing, malformed or expired admin session token
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    Forbidden:
+      description: The wallet is not the current vault admin
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
   securitySchemes:
     cronBearer:
       type: http
       scheme: bearer
       description: The CRON_SECRET bearer token used by scheduled keeper invocations.
+    adminSession:
+      type: http
+      scheme: bearer
+      description: >-
+        Admin session token from POST /api/v1/admin/verify. It lasts 15 minutes and is checked
+        against the live vault admin on every request.
   parameters:
     IdempotencyKey:
       name: Idempotency-Key
