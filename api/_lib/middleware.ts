@@ -2,7 +2,7 @@ import { createHash, timingSafeEqual } from "node:crypto";
 import { isIP } from "node:net";
 import { Buffer } from "node:buffer";
 import type { VercelRequest, VercelResponse } from "@vercel/node";
-import { DEFAULT_ALLOWED_ORIGIN, MAX_BODY_BYTES } from "@meridian/shared";
+import { MAX_BODY_BYTES, parseAllowedOrigins } from "@meridian/shared";
 import {
   createRequestId,
   responseBody,
@@ -22,7 +22,7 @@ import {
 } from "@meridian/api-core";
 import { Redis } from "@upstash/redis";
 
-const ALLOWED_ORIGIN = process.env.ALLOWED_ORIGIN ?? DEFAULT_ALLOWED_ORIGIN;
+const ALLOWED_ORIGINS = parseAllowedOrigins(process.env.ALLOWED_ORIGIN);
 
 export { MAX_BODY_BYTES };
 
@@ -236,7 +236,13 @@ export function sendResponse(
 export function applyCors(req: VercelRequest, res: VercelResponse): boolean {
   applySecurityHeaders(res);
   res.setHeader(REQUEST_ID_HEADER, getRequestId(req));
-  res.setHeader("Access-Control-Allow-Origin", ALLOWED_ORIGIN);
+  // Echo the request origin only when it is on the allow list; other origins
+  // get no Access-Control-Allow-Origin header and the browser blocks them.
+  const origin = req.headers.origin;
+  if (typeof origin === "string" && ALLOWED_ORIGINS.includes(origin)) {
+    res.setHeader("Access-Control-Allow-Origin", origin);
+  }
+  res.setHeader("Vary", "Origin");
   res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
   res.setHeader(
     "Access-Control-Allow-Headers",

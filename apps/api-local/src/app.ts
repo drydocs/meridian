@@ -1,7 +1,7 @@
 import Fastify, { type FastifyInstance } from "fastify";
 import cors from "@fastify/cors";
 import type Redis from "ioredis";
-import { DEFAULT_ALLOWED_ORIGIN, MAX_BODY_BYTES } from "@meridian/shared";
+import { MAX_BODY_BYTES, parseAllowedOrigins } from "@meridian/shared";
 import {
   createRequestId,
   REQUEST_ID_HEADER,
@@ -78,10 +78,9 @@ export async function buildApp(
   }
 
   await app.register(cors, {
-    origin:
-      options.allowedOrigin ??
-      process.env.ALLOWED_ORIGIN ??
-      DEFAULT_ALLOWED_ORIGIN,
+    origin: parseAllowedOrigins(
+      options.allowedOrigin ?? process.env.ALLOWED_ORIGIN
+    ),
     methods: ["GET", "POST", "OPTIONS"],
     allowedHeaders: ["Content-Type", REQUEST_ID_HEADER, "Idempotency-Key"],
   });
