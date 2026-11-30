@@ -11,6 +11,7 @@ import type { VercelRequest, VercelResponse } from "@vercel/node";
 import { buildApp } from "@meridian/api-local/app";
 import type { FastifyInstance } from "fastify";
 import { resetRateLimitForTesting } from "../_lib/middleware.js";
+import { assertDocumentedResponse, loadSpec } from "./openapi-spec";
 
 // Deterministic test fixtures for Soroban RPC, ledger data, and vault states
 const FIXTURE_PUBLIC_KEY =
@@ -94,10 +95,12 @@ vi.mock("@meridian/stellar-sdk-helpers", async (importOriginal) => {
     buildDepositTx: vi.fn(async () => ({
       xdr: "AAAA_CONFORMANCE_DEPOSIT_XDR",
       fee: "100",
+      simulationResult: "95000000",
     })),
     buildWithdrawTx: vi.fn(async () => ({
       xdr: "AAAA_CONFORMANCE_WITHDRAW_XDR",
       fee: "100",
+      simulationResult: "49500000",
     })),
     // Prices the slippage floor when a build request omits its minimum.
     quoteVaultAction: vi.fn(async ({ action }: { action: string }) => ({
@@ -112,10 +115,15 @@ vi.mock("@meridian/stellar-sdk-helpers", async (importOriginal) => {
     })),
     submitTx: vi.fn(async () => ({
       hash: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+      status: "SUCCESS",
+      ledger: 1000,
     })),
     assertRequiredTrustlines: vi.fn().mockResolvedValue(undefined),
     fetchCoordinatorState: vi.fn(async () => FIXTURE_COORDINATOR_STATE),
-    getAdminActionHistory: vi.fn(async () => FIXTURE_ADMIN_ACTIONS),
+    getAdminActionHistoryPage: vi.fn(async () => ({
+      actions: FIXTURE_ADMIN_ACTIONS,
+      nextCursor: null,
+    })),
     loadKeeperHeartbeatStore: vi.fn(() => ({})),
     getKeeperHeartbeat: vi.fn(async () => 1700000000000),
     isKeeperHealthy: vi.fn(() => true),
@@ -181,7 +189,10 @@ function normalizeBody(body: unknown): unknown {
     if (key === "statusCode" && (body as Record<string, unknown>)["error"]) {
       continue;
     }
-    if (
+    // Each request gets its own ID, so only its presence is compared.
+    if (key === "requestId" && typeof value === "string") {
+      normalized[key] = "[REQUEST_ID]";
+    } else if (
       (key === "updatedAt" || key === "checkedAt") &&
       typeof value === "string" &&
       !isNaN(Date.parse(value))
@@ -196,14 +207,16 @@ function normalizeBody(body: unknown): unknown {
 
 function parseUrl(rawUrl: string): {
   pathname: string;
-  query: Record<string, string>;
+  query: Record<string, string | string[]>;
 } {
   const [pathname, search] = rawUrl.split("?");
-  const query: Record<string, string> = {};
+  const query: Record<string, string | string[]> = {};
   if (search) {
     const sp = new URLSearchParams(search);
     for (const [k, v] of sp.entries()) {
-      query[k] = v;
+      // Vercel hands a repeated parameter to the handler as an array.
+      const previous = query[k];
+      query[k] = previous === undefined ? v : [...[previous].flat(), v];
     }
   }
   return { pathname: pathname ?? "", query };
@@ -224,6 +237,10 @@ async function dispatchVercel(
     },
     json(data: unknown) {
       responseBody = data;
+      return this as VercelResponse;
+    },
+    send(data: unknown) {
+      responseBody = typeof data === "string" ? JSON.parse(data) : data;
       return this as VercelResponse;
     },
     setHeader(name: string, value: string) {
@@ -312,6 +329,7 @@ async function dispatchVercel(
 }
 
 describe("Cross-Implementation API Conformance Suite (#1298)", () => {
+  const openApiSpec = loadSpec();
   let fastifyApp: FastifyInstance;
 
   beforeAll(async () => {
@@ -449,7 +467,13 @@ describe("Cross-Implementation API Conformance Suite (#1298)", () => {
       }
     }
 
-    // 6. Assert body parity
+    // 6. Assert the response is one docs/openapi.yaml documents, with its
+    // required body keys
+    for (const surface of [vercel, fastify]) {
+      assertDocumentedResponse(openApiSpec, req, surface);
+    }
+
+    // 7. Assert body parity
     const normVercel = normalizeBody(vercel.body);
     const normFastify = normalizeBody(fastify.body);
     expect(
@@ -716,6 +740,24 @@ describe("Cross-Implementation API Conformance Suite (#1298)", () => {
         expect(vercel.status).toBe(400);
         expect(fastify.status).toBe(400);
       });
+
+      it("success: returns the next cursor slot on every page", async () => {
+        const { vercel } = await assertConformance({
+          method: "GET",
+          url: "/api/v1/admin/history?vaultId=meridian-usdc&cursor=abc",
+        });
+        expect(vercel.status).toBe(200);
+        expect(vercel.body).toHaveProperty("nextCursor", null);
+      });
+
+      it("error: returns 400 when the cursor parameter is repeated", async () => {
+        const { vercel, fastify } = await assertConformance({
+          method: "GET",
+          url: "/api/v1/admin/history?vaultId=meridian-usdc&cursor=a&cursor=b",
+        });
+        expect(vercel.status).toBe(400);
+        expect(fastify.status).toBe(400);
+      });
     });
   });
 
@@ -751,8 +793,12 @@ describe("Cross-Implementation API Conformance Suite (#1298)", () => {
       const first = await assertConformance(req);
       const second = await assertConformance(req);
 
-      expect(first.vercel.body).toEqual(second.vercel.body);
-      expect(first.fastify.body).toEqual(second.fastify.body);
+      expect(normalizeBody(first.vercel.body)).toEqual(
+        normalizeBody(second.vercel.body)
+      );
+      expect(normalizeBody(first.fastify.body)).toEqual(
+        normalizeBody(second.fastify.body)
+      );
     });
   });
 
@@ -794,12 +840,15 @@ describe("Cross-Implementation API Conformance Suite (#1298)", () => {
 
       expect(vercel.status).toBe(429);
       expect(fastify.status).toBe(429);
-      expect(normalizeBody(vercel.body)).toEqual({
-        error: "Too many requests. Try again in a minute.",
-      });
-      expect(normalizeBody(fastify.body)).toEqual({
-        error: "Too many requests. Try again in a minute.",
-      });
+      const rateLimited = {
+        error: {
+          code: "RATE_LIMITED",
+          message: "Too many requests. Try again in a minute.",
+          requestId: "[REQUEST_ID]",
+        },
+      };
+      expect(normalizeBody(vercel.body)).toEqual(rateLimited);
+      expect(normalizeBody(fastify.body)).toEqual(rateLimited);
       expect(vercel.headers["retry-after"]).toBe("60");
       expect(fastify.headers["retry-after"]).toBe("60");
     });

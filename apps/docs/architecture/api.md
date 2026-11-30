@@ -7,9 +7,52 @@ Meridian has two API implementations that share the same interface:
 | Vercel serverless functions | Production        | `api/v1/`         |
 | Fastify server              | Local development | `apps/api-local/` |
 
+## Request IDs and errors
+
+Every response includes an `X-Request-ID` header. Clients may send a
+well-formed value in the same header; otherwise the API generates a UUID. The
+ID is included in structured server logs so operators can match a client
+failure to its request.
+
+Responses with status `400` or higher use one stable envelope in both API
+implementations:
+
+```json
+{
+  "error": {
+    "code": "VALIDATION_ERROR",
+    "message": "walletAddress: Invalid input",
+    "requestId": "support-2026.11:abc"
+  }
+}
+```
+
+`code` is stable for the HTTP failure class (or an existing explicit code),
+`message` is safe for the caller, and `requestId` is the value from the
+response header. Resource-specific fields remain alongside the envelope for
+backward-compatible access.
+
+The codes, their causes and the recommended client action for each are listed in the [API Error Reference](./api-errors.md).
+
+## Idempotency
+
+The transaction routes `POST /api/v1/tx/deposit`, `withdraw`, `add-trustline`, `set-paused`, and `submit` accept an optional `Idempotency-Key` header, so a client can retry after a timeout without building or submitting twice. The key is 1 to 255 letters, digits, or `. _ : -`; use a fresh random value for each logical operation.
+
+| Situation                                                      | Response                                                     |
+| -------------------------------------------------------------- | ------------------------------------------------------------ |
+| First request with a key                                       | Runs normally and stores a successful response for 24 hours  |
+| Repeat with the same key and body                              | The stored response, without building or submitting again    |
+| Same key, different body                                       | `409`                                                        |
+| Same key while the first request is still running              | `409`                                                        |
+| First request failed (any non-2xx response)                    | The key is released, so a retry with the same key runs again |
+| Key does not match the allowed pattern                         | `400`                                                        |
+| Redis unavailable, or not configured on a deployed environment | `503`; the request does not run                              |
+
+Keys are scoped per route and per network. Requests without the header behave as before. The store is Upstash Redis on deployed environments; local development without Upstash credentials uses an in-memory store that is lost on restart.
+
 ## Endpoints
 
-The machine-readable OpenAPI specification lives at [`docs/openapi.yaml`](https://github.com/drydocs/meridian/blob/main/docs/openapi.yaml).
+The machine-readable OpenAPI specification lives at [`docs/openapi.yaml`](https://github.com/drydocs/meridian/blob/main/docs/openapi.yaml). It is an OpenAPI 3.1 document covering every public `/api/v1` route, and CI fails when a handler and the document disagree. The "Updating the OpenAPI schema" section of `CONTRIBUTING.md` explains how to change it.
 
 ### `GET /api/v1/config`
 
@@ -74,6 +117,8 @@ Returns all available vaults with live APY and TVL.
 ```
 
 APY data is sourced from DeFiLlama's `/pools` endpoint filtered to Stellar stablecoins. Pools are matched against a curated registry (`known-pools.ts`) that maps DeFiLlama pool UUIDs to protocol metadata. `recommendedVaultId` is the vault with the highest APY, or `null` if none qualifies.
+
+When DeFiLlama and Soroban RPC both fail, the response serves the last shared vault list (kept for one hour) with `"stale": true` and `cacheAgeSeconds`, so clients can show the outage instead of an empty list. After three consecutive total failures a circuit breaker skips live fetches for 30 seconds, and a failed probe after that window reopens it immediately. With no cached copy, the route answers with an error instead of an empty list.
 
 ### `GET /api/v1/vaults/:vaultId`
 
@@ -170,11 +215,12 @@ Builds an unsigned Soroban deposit transaction.
 ```json
 {
   "xdr": "AAAAAgAAAAA...",
-  "fee": "12345"
+  "fee": "12345",
+  "simulationResult": "995000000"
 }
 ```
 
-The `xdr` field is a base64-encoded unsigned `TransactionEnvelope`. The `fee` is the assembled transaction's total fee in stroops, including the inclusion fee. The client must forward the XDR to the wallet for signing before submitting.
+The `xdr` field is a base64-encoded unsigned `TransactionEnvelope`. The `fee` is the assembled transaction's total fee in stroops, including the inclusion fee. `simulationResult` is the contract call's simulated return amount in stroops (shares minted for a deposit, USDC paid out for a withdrawal), from the same simulation used to assemble the XDR and fee. The client must show the simulation result before forwarding the XDR to the wallet for signing.
 
 ### `POST /api/v1/tx/withdraw`
 
@@ -190,7 +236,7 @@ Builds an unsigned Soroban withdraw transaction.
 }
 ```
 
-**Response:** same shape as deposit: `{ xdr, fee }`.
+**Response:** same shape as deposit: `{ xdr, fee, simulationResult }`.
 
 For both deposit and withdraw, an omitted `min_shares_out` or `min_usdc_out` is no longer treated as zero. The API prices the action with the same simulation as `POST /api/v1/tx/quote` and applies the quote's `recommendedMinimum` (the expected output less the default slippage), so the transaction is protected without the client choosing a floor.
 
@@ -240,6 +286,22 @@ Builds an unsigned transaction that adds a trustline for each classic Stellar as
 
 ```json
 { "xdr": "AAAAAgAAAAA..." }
+```
+
+### `POST /api/v1/tx/set-paused`
+
+Builds an unsigned transaction that calls the vault's `set_paused` function, for the admin dashboard's pause and unpause controls. The route does not check who is asking. The vault contract accepts the call only from its admin account, so `walletAddress` must be the vault admin and a different account gets a transaction that fails.
+
+**Request**
+
+```json
+{ "walletAddress": "G...", "vaultId": "meridian-usdc", "paused": true }
+```
+
+**Response**
+
+```json
+{ "xdr": "AAAAAgAAAAA...", "fee": "100" }
 ```
 
 ### `POST /api/v1/tx/submit`

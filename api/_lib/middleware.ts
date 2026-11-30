@@ -1,22 +1,156 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import { isIP } from "node:net";
+import { Buffer } from "node:buffer";
 import type { VercelRequest, VercelResponse } from "@vercel/node";
-import { DEFAULT_ALLOWED_ORIGIN } from "@meridian/shared";
+import { MAX_BODY_BYTES, parseAllowedOrigins } from "@meridian/shared";
 import {
+  createRequestId,
+  responseBody,
+  REQUEST_ID_HEADER,
   CONFIG_CACHE_CONTROL,
-  MAINNET_VAULT_CACHE_CONTROL,
-  TESTNET_VAULT_CACHE_CONTROL,
   HISTORY_CACHE_CONTROL,
+  InMemoryRateLimitStore,
+  MAINNET_VAULT_CACHE_CONTROL,
+  RedisRateLimitStore,
+  TESTNET_VAULT_CACHE_CONTROL,
+  enforceRateLimit,
+  resolveRateLimitPolicy,
+  verifiedWalletFromRequest,
   vaultReadCacheControl,
+  type RateLimitRoute,
+  type RateLimitStore,
 } from "@meridian/api-core";
-import { Ratelimit } from "@upstash/ratelimit";
 import { Redis } from "@upstash/redis";
 
-const ALLOWED_ORIGIN = process.env.ALLOWED_ORIGIN ?? DEFAULT_ALLOWED_ORIGIN;
+const ALLOWED_ORIGINS = parseAllowedOrigins(process.env.ALLOWED_ORIGIN);
 
-const LIMIT = 100;
-const WINDOW = "60 s";
-const WINDOW_MS = 60_000;
+export { MAX_BODY_BYTES };
+
+export const PAYLOAD_TOO_LARGE_ERROR = {
+  error: "Payload too large",
+  code: "PAYLOAD_TOO_LARGE",
+} as const;
+
+export function sendPayloadTooLarge(
+  req: VercelRequest,
+  res: VercelResponse
+): boolean {
+  sendResponse(req, res, 413, PAYLOAD_TOO_LARGE_ERROR);
+  return true;
+}
+
+export interface ReadJsonBodyResult {
+  ok: boolean;
+  body?: unknown;
+}
+
+function contentLength(req: VercelRequest): number | undefined {
+  const raw = req.headers["content-length"];
+  const value = Array.isArray(raw) ? raw[0] : raw;
+  if (typeof value !== "string" && typeof value !== "number") return undefined;
+  if (typeof value === "number") {
+    return Number.isSafeInteger(value) ? value : undefined;
+  }
+  const trimmed = value.trim();
+  if (!/^\d+$/.test(trimmed)) return undefined;
+  const parsed = Number(trimmed);
+  return Number.isSafeInteger(parsed) ? parsed : undefined;
+}
+
+function byteLength(value: unknown): number {
+  if (typeof value === "string") return Buffer.byteLength(value, "utf8");
+  if (value === undefined) return 0;
+  try {
+    return Buffer.byteLength(JSON.stringify(value), "utf8");
+  } catch {
+    return MAX_BODY_BYTES + 1;
+  }
+}
+
+/**
+ * Reads and parses a JSON request body with a hard 10 KB ceiling.
+ * Content-Length is used only as an early rejection hint; the bytes actually
+ * received are always counted and checked before JSON parsing.
+ */
+export async function readJsonBody(
+  req: VercelRequest,
+  res: VercelResponse
+): Promise<ReadJsonBodyResult> {
+  const declaredLength = contentLength(req);
+  if (declaredLength !== undefined && declaredLength > MAX_BODY_BYTES) {
+    sendPayloadTooLarge(req, res);
+    return { ok: false };
+  }
+
+  const iterable = req as VercelRequest & {
+    [Symbol.asyncIterator]?: () => AsyncIterator<Uint8Array | string>;
+  };
+
+  if (typeof iterable[Symbol.asyncIterator] === "function") {
+    const chunks: Buffer[] = [];
+    let total = 0;
+    let payloadTooLarge = false;
+    const stream = iterable as unknown as AsyncIterable<Uint8Array | string>;
+
+    try {
+      for await (const chunk of stream) {
+        const bytes =
+          typeof chunk === "string"
+            ? Buffer.from(chunk, "utf8")
+            : Buffer.from(chunk);
+        total += bytes.byteLength;
+        if (total > MAX_BODY_BYTES) {
+          payloadTooLarge = true;
+          if (
+            typeof (req as { destroy?: (error?: Error) => void }).destroy ===
+            "function"
+          ) {
+            (req as { destroy: (error?: Error) => void }).destroy();
+          }
+          sendPayloadTooLarge(req, res);
+          return { ok: false };
+        }
+        chunks.push(bytes);
+      }
+    } catch {
+      if (payloadTooLarge) return { ok: false };
+      sendResponse(req, res, 400, { error: "Malformed JSON" });
+      return { ok: false };
+    }
+
+    if (total > 0) {
+      const raw = Buffer.concat(chunks).toString("utf8");
+      try {
+        return { ok: true, body: JSON.parse(raw) };
+      } catch {
+        sendResponse(req, res, 400, { error: "Malformed JSON" });
+        return { ok: false };
+      }
+    }
+  }
+
+  // Vercel may expose an already-parsed body without a readable stream. Check
+  // the actual serialized size rather than trusting req.headers blindly.
+  if (req.body !== undefined) {
+    if (byteLength(req.body) > MAX_BODY_BYTES) {
+      sendPayloadTooLarge(req, res);
+      return { ok: false };
+    }
+    if (typeof req.body === "string") {
+      try {
+        return { ok: true, body: JSON.parse(req.body) };
+      } catch {
+        sendResponse(req, res, 400, { error: "Malformed JSON" });
+        return { ok: false };
+      }
+    }
+    return { ok: true, body: req.body };
+  }
+
+  return { ok: true, body: undefined };
+}
+
+const REQUEST_ID_PROPERTY = "__meridianRequestId";
 
 // Vercel's Upstash integration provisions credentials under either store-prefixed or standard names
 const UPSTASH_URL =
@@ -36,18 +170,22 @@ export function isDistributedRateLimitingConfigured(): boolean {
   return UPSTASH_CONFIGURED;
 }
 
-const ratelimit = UPSTASH_CONFIGURED
-  ? new Ratelimit({
-      redis: new Redis({ url: UPSTASH_URL!, token: UPSTASH_TOKEN! }),
-      limiter: Ratelimit.slidingWindow(LIMIT, WINDOW),
-    })
+const redis = UPSTASH_CONFIGURED
+  ? new Redis({ url: UPSTASH_URL!, token: UPSTASH_TOKEN! })
   : null;
 
-const counts = new Map<string, { n: number; resetAt: number }>();
+// The Upstash REST client satisfies the counter store's eval signature as is,
+// so both deployments run the one fixed-window store in api-core instead of
+// Upstash's separate sliding-window implementation.
+const distributedStore: RateLimitStore | null = redis
+  ? new RedisRateLimitStore(redis)
+  : null;
+
+const memoryStore = new InMemoryRateLimitStore();
 
 /** Clears all in-memory rate-limit buckets. Exposed for tests only. */
 export function resetRateLimitForTesting(): void {
-  counts.clear();
+  memoryStore.reset();
 }
 
 /**
@@ -66,6 +204,30 @@ function applySecurityHeaders(res: VercelResponse): void {
   res.setHeader("Content-Security-Policy", "default-src 'none'");
 }
 
+function incomingRequestId(req: VercelRequest): unknown {
+  const value = req.headers[REQUEST_ID_HEADER.toLowerCase()];
+  return Array.isArray(value) ? value[0] : value;
+}
+
+export function getRequestId(req: VercelRequest): string {
+  const request = req as VercelRequest & { [REQUEST_ID_PROPERTY]?: string };
+  if (request[REQUEST_ID_PROPERTY]) return request[REQUEST_ID_PROPERTY];
+  const requestId = createRequestId(incomingRequestId(req));
+  request[REQUEST_ID_PROPERTY] = requestId;
+  return requestId;
+}
+
+export function sendResponse(
+  req: VercelRequest,
+  res: VercelResponse,
+  status: number,
+  body: unknown
+): VercelResponse {
+  const requestId = getRequestId(req);
+  res.setHeader(REQUEST_ID_HEADER, requestId);
+  return res.status(status).json(responseBody(status, body, requestId));
+}
+
 /**
  * Set CORS and baseline security headers, and handle preflight. Returns true
  * when the request was a preflight OPTIONS and has been fully handled — the
@@ -73,9 +235,19 @@ function applySecurityHeaders(res: VercelResponse): void {
  */
 export function applyCors(req: VercelRequest, res: VercelResponse): boolean {
   applySecurityHeaders(res);
-  res.setHeader("Access-Control-Allow-Origin", ALLOWED_ORIGIN);
+  res.setHeader(REQUEST_ID_HEADER, getRequestId(req));
+  // Echo the request origin only when it is on the allow list; other origins
+  // get no Access-Control-Allow-Origin header and the browser blocks them.
+  const origin = req.headers.origin;
+  if (typeof origin === "string" && ALLOWED_ORIGINS.includes(origin)) {
+    res.setHeader("Access-Control-Allow-Origin", origin);
+  }
+  res.setHeader("Vary", "Origin");
   res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
-  res.setHeader("Access-Control-Allow-Headers", "Content-Type");
+  res.setHeader(
+    "Access-Control-Allow-Headers",
+    "Content-Type, X-Request-ID, Idempotency-Key"
+  );
   if (req.method === "OPTIONS") {
     res.status(204).end();
     return true;
@@ -94,7 +266,7 @@ export function requireGetMethod(
 ): boolean {
   if (req.method === "GET") return false;
   res.setHeader("Allow", "GET");
-  res.status(405).json({ error: "Method not allowed" });
+  sendResponse(req, res, 405, { error: "Method not allowed" });
   return true;
 }
 
@@ -132,11 +304,14 @@ function clientIp(req: VercelRequest): string {
  * in-memory limiter: preview deployments have their own public URL, so they
  * serve real traffic to these routes just like production.
  */
-export function enforceStrictRateLimit(res: VercelResponse): boolean {
+export function enforceStrictRateLimit(
+  req: VercelRequest,
+  res: VercelResponse
+): boolean {
   const isLocalDev = process.env.VERCEL_ENV === undefined;
 
   if (!isLocalDev && !isDistributedRateLimitingConfigured()) {
-    res.status(503).json({
+    sendResponse(req, res, 503, {
       error:
         "Service Unavailable: Distributed rate limiting is required on deployed environments for this route.",
       code: "RATE_LIMIT_BACKEND_UNAVAILABLE",
@@ -148,6 +323,9 @@ export function enforceStrictRateLimit(res: VercelResponse): boolean {
 }
 
 export interface RateLimitOptions {
+  /** Policy to enforce. Defaults to the read policy. */
+  route?: RateLimitRoute;
+  /** Overrides the policy's distributed-store requirement. */
   strict?: boolean;
   /**
    * Namespaces the rate-limit counter. Routes that pass a bucket spend their
@@ -159,73 +337,51 @@ export interface RateLimitOptions {
 
 /**
  * Check rate limit for the incoming request.
- * - If strict: true (fund-moving/keeper endpoints), returns 503 if Upstash is unconfigured on any deployment (only local dev without VERCEL_ENV falls back).
- * - For non-strict routes (read-only), falls back to the in-memory rate limiter.
- * - Pass `bucket` to give a route its own counter instead of the shared per-IP one.
- * Writes a 429 or 503 response and returns false when blocked.
+ * - The route selects the policy: reads, transaction builds, transaction
+ *   submits, keepers, and admin routes each get their own budget.
+ * - Transaction submits also key on the wallet, but only when the XDR carries
+ *   a signature from that wallet; rotating IPs does not reset a wallet's
+ *   budget, and naming someone else's address does not spend it.
+ * - `strict` (or a strict policy) returns 503 when Upstash is unconfigured on
+ *   any deployment; only local dev without VERCEL_ENV falls back to memory.
+ * - Pass `bucket` to give a route its own counter instead of the shared per-IP
+ *   one.
+ * Writes standard RateLimit headers, and a 429 or 503 response, returning
+ * false when blocked.
  */
 export async function checkRateLimit(
   req: VercelRequest,
   res: VercelResponse,
   options: RateLimitOptions = {}
 ): Promise<boolean> {
-  const { strict = false, bucket } = options;
+  const route = options.route ?? "read";
+  const policy = resolveRateLimitPolicy(route);
+  const strict = options.strict ?? policy.strict;
 
-  if (strict && !enforceStrictRateLimit(res)) {
+  if (strict && !enforceStrictRateLimit(req, res)) {
     return false;
   }
 
-  const ip = clientIp(req);
-  const key = bucket ? `${bucket}:${ip}` : ip;
-
-  if (ratelimit) {
-    const { success, limit, remaining, reset } = await ratelimit.limit(key);
-    res.setHeader("x-ratelimit-limit", String(limit));
-    res.setHeader("x-ratelimit-remaining", String(remaining));
-    res.setHeader(
-      "x-ratelimit-reset",
-      String(Math.max(1, Math.ceil((reset - Date.now()) / 1000)))
-    );
-    if (!success) {
-      res.setHeader("retry-after", "60");
-      res
-        .status(429)
-        .json({ error: "Too many requests. Try again in a minute." });
-      return false;
+  const decision = await enforceRateLimit(
+    distributedStore ?? memoryStore,
+    route,
+    {
+      ip: clientIp(req),
+      wallet: verifiedWalletFromRequest(req.body),
+      bucket: options.bucket,
     }
-    return true;
+  );
+
+  for (const [name, value] of Object.entries(decision.headers)) {
+    res.setHeader(name, value);
   }
 
-  // In-memory fallback
-  const now = Date.now();
-  const entry = counts.get(key);
-  if (!entry || now > entry.resetAt) {
-    counts.set(key, { n: 1, resetAt: now + WINDOW_MS });
-    res.setHeader("x-ratelimit-limit", String(LIMIT));
-    res.setHeader("x-ratelimit-remaining", String(LIMIT - 1));
-    res.setHeader("x-ratelimit-reset", "60");
-    return true;
-  }
-  if (entry.n >= LIMIT) {
-    res.setHeader("x-ratelimit-limit", String(LIMIT));
-    res.setHeader("x-ratelimit-remaining", "0");
-    res.setHeader(
-      "x-ratelimit-reset",
-      String(Math.max(1, Math.ceil((entry.resetAt - now) / 1000)))
-    );
-    res.setHeader("retry-after", "60");
-    res
-      .status(429)
-      .json({ error: "Too many requests. Try again in a minute." });
+  if (!decision.allowed) {
+    sendResponse(req, res, 429, {
+      error: "Too many requests. Try again in a minute.",
+    });
     return false;
   }
-  entry.n++;
-  res.setHeader("x-ratelimit-limit", String(LIMIT));
-  res.setHeader("x-ratelimit-remaining", String(LIMIT - entry.n));
-  res.setHeader(
-    "x-ratelimit-reset",
-    String(Math.max(1, Math.ceil((entry.resetAt - now) / 1000)))
-  );
   return true;
 }
 

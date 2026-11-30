@@ -50,6 +50,22 @@ export class ApiRequestError extends Error {
   }
 }
 
+/** True when an HTTP client error should fail immediately without retrying. */
+export function isClientError(error: unknown): boolean {
+  if (!(error instanceof ApiRequestError)) return false;
+  const status = error.context.status;
+  return status !== null && status >= 400 && status < 500;
+}
+
+/** True when an API failure indicates that the request could not reach a server. */
+export function isNetworkError(error: unknown): boolean {
+  if (error instanceof ApiRequestError) return error.context.status === null;
+  return (
+    error instanceof TypeError ||
+    (error instanceof DOMException && error.name === "TimeoutError")
+  );
+}
+
 function apiPath(path: string): string {
   try {
     return scrubSensitiveText(
@@ -154,17 +170,32 @@ export const api = {
     min_shares_out?: string;
     riskAcknowledged: true;
   }) =>
-    apiFetch<{ xdr: string; fee: string }>("/api/v1/tx/deposit", {
-      method: "POST",
-      body: JSON.stringify(body),
-    }),
+    apiFetch<{ xdr: string; fee: string; simulationResult: string }>(
+      "/api/v1/tx/deposit",
+      {
+        method: "POST",
+        body: JSON.stringify(body),
+      }
+    ),
   buildWithdraw: (body: {
     walletAddress: string;
     vaultId: string;
     shares: string;
     min_usdc_out?: string;
   }) =>
-    apiFetch<{ xdr: string; fee: string }>("/api/v1/tx/withdraw", {
+    apiFetch<{ xdr: string; fee: string; simulationResult: string }>(
+      "/api/v1/tx/withdraw",
+      {
+        method: "POST",
+        body: JSON.stringify(body),
+      }
+    ),
+  buildSetPaused: (body: {
+    walletAddress: string;
+    vaultId: string;
+    paused: boolean;
+  }) =>
+    apiFetch<{ xdr: string; fee: string }>("/api/v1/tx/set-paused", {
       method: "POST",
       body: JSON.stringify(body),
     }),

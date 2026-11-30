@@ -58,6 +58,7 @@ import {
   SubmissionLease,
   type KeeperStateStore,
 } from "./keeper-state";
+import { runKeeperDoctor, type KeeperDoctorReport } from "./keeper-doctor";
 
 const DEFAULT_MAX_ATTEMPTS = 3;
 const DEFAULT_BASE_DELAY_MS = 1_000;
@@ -166,7 +167,7 @@ interface CandidateRate {
   rate: number;
 }
 
-interface FindBestCandidateResult {
+export interface FindBestCandidateResult {
   best: BestCandidate | null;
   currentRate: number | null;
   candidateRates: Map<string, CandidateRate>;
@@ -223,6 +224,9 @@ export interface MigrationKeeperResult {
   migrations: MigrationSuccess[];
   skipped: MigrationSkip[];
   failures: KeeperFailure[];
+  blocked?: boolean;
+  blockedReasons?: string[];
+  preflight?: KeeperDoctorReport;
 }
 
 type SimulateFn = typeof simulateView;
@@ -270,6 +274,10 @@ export interface MigrationKeeperDeps {
   // Cross-invocation submission tracking (#515). Defaults to whatever the
   // environment provides (Upstash Redis when configured); injected in tests.
   stateStore?: KeeperStateStore;
+  preflight?: () => Promise<KeeperDoctorReport>;
+  /** Runs the real doctor preflight. Callers opt in; it is never inferred. */
+  runPreflight?: boolean;
+  skipPreflight?: boolean;
   logger?: KeeperLogger;
   sleep?: (ms: number) => Promise<void>;
   deadlineAt?: number;
@@ -371,6 +379,50 @@ export function loadMigrationKeeperConfig(
     ),
     maxSlippageBps,
     submissionTtlMs: parseSubmissionTtlMs(env),
+    candidateAdapters: parseCandidateAdapters(env),
+  };
+}
+
+export type MigrationPlanConfig = Pick<
+  MigrationKeeperConfig,
+  | "network"
+  | "maxAttempts"
+  | "baseDelayMs"
+  | "rpcTimeoutMs"
+  | "minImprovementBps"
+  | "candidateAdapters"
+>;
+
+/**
+ * Planning config deliberately has no secretKey: the dry-run endpoint must
+ * work when MERIDIAN_MIGRATION_KEEPER_SECRET_KEY is unset, and it never signs
+ * or submits anything.
+ */
+export function loadMigrationPlanConfig(
+  env: Record<string, string | undefined>
+): MigrationPlanConfig {
+  return {
+    network: APP_NETWORK,
+    maxAttempts: parsePositiveInt(
+      env.MERIDIAN_KEEPER_MAX_ATTEMPTS,
+      DEFAULT_MAX_ATTEMPTS,
+      "MERIDIAN_KEEPER_MAX_ATTEMPTS"
+    ),
+    baseDelayMs: parsePositiveInt(
+      env.MERIDIAN_KEEPER_RETRY_BASE_DELAY_MS,
+      DEFAULT_BASE_DELAY_MS,
+      "MERIDIAN_KEEPER_RETRY_BASE_DELAY_MS"
+    ),
+    rpcTimeoutMs: parsePositiveInt(
+      env.MERIDIAN_KEEPER_RPC_TIMEOUT_MS,
+      DEFAULT_RPC_TIMEOUT_MS,
+      "MERIDIAN_KEEPER_RPC_TIMEOUT_MS"
+    ),
+    minImprovementBps: parseNonNegativeInt(
+      env.MERIDIAN_MIGRATION_MIN_IMPROVEMENT_BPS,
+      DEFAULT_MIN_IMPROVEMENT_BPS,
+      "MERIDIAN_MIGRATION_MIN_IMPROVEMENT_BPS"
+    ),
     candidateAdapters: parseCandidateAdapters(env),
   };
 }
@@ -534,7 +586,7 @@ export async function discoverMigrationVaults(
   return { vaults, failures };
 }
 
-interface BestCandidate {
+export interface BestCandidate {
   protocol: string;
   adapterId: string;
   improvementBps: number;
@@ -546,7 +598,7 @@ interface BestCandidate {
 // adapter that failed, not the vault's current one, and preserves the
 // underlying attempts/transient classification so retryOutcome() still
 // reports it correctly one level up.
-class CandidateEvaluationError extends Error {
+export class CandidateEvaluationError extends Error {
   readonly attempts: number;
   readonly transient: boolean;
 
@@ -563,9 +615,12 @@ class CandidateEvaluationError extends Error {
   }
 }
 
-async function findBestCandidate(
+export async function findBestCandidate(
   vault: DiscoveredVault,
-  config: MigrationKeeperConfig,
+  config: Pick<
+    MigrationKeeperConfig,
+    "maxAttempts" | "baseDelayMs" | "minImprovementBps" | "candidateAdapters"
+  >,
   rateSource: RateSourceFn,
   resolveCandidatePool: (adapterId: string) => Promise<string>,
   logger: KeeperLogger,
@@ -846,6 +901,52 @@ export async function runMigrationKeeper(
   const startedAt = new Date().toISOString();
   const deadlineAt = deps.deadlineAt ?? Date.now() + FUNCTION_BUDGET_MS;
   const server = getRpcServer(config.network.rpcUrl, config.rpcTimeoutMs);
+
+  const shouldRunPreflight =
+    !deps.skipPreflight &&
+    (deps.preflight !== undefined || deps.runPreflight === true);
+  if (shouldRunPreflight) {
+    const preflight = deps.preflight
+      ? await deps.preflight()
+      : await runKeeperDoctor({
+          keeper: "migration",
+          network: config.network,
+          secretKey: config.secretKey,
+          strategyConfig: {
+            maxAttempts: config.maxAttempts,
+            baseDelayMs: config.baseDelayMs,
+            rpcTimeoutMs: config.rpcTimeoutMs,
+            minImprovementBps: config.minImprovementBps,
+            maxSlippageBps: config.maxSlippageBps,
+            submissionTtlMs: config.submissionTtlMs,
+            candidateAdapters: config.candidateAdapters,
+          },
+          rpcTimeoutMs: config.rpcTimeoutMs,
+          server,
+          ...(deps.stateStore && { stateStore: deps.stateStore }),
+          logger,
+        });
+    if (!preflight.ok) {
+      logger.warn("[migration-keeper] preflight failed; blocking run", {
+        network: config.network.network,
+        status: preflight.status,
+        blockedReasons: preflight.blockedReasons,
+      });
+      return {
+        network: config.network.network,
+        startedAt,
+        finishedAt: new Date().toISOString(),
+        discoveredVaults: 0,
+        migrations: [],
+        skipped: [],
+        failures: [],
+        blocked: true,
+        blockedReasons: preflight.blockedReasons,
+        preflight,
+      };
+    }
+  }
+
   // Shared, not per-run, state: this is the only thing that survives a
   // killed invocation, so it's what stops the next cron tick from sending a
   // second migrate_adapter while the first is still landing (#515).

@@ -3,6 +3,7 @@ import {
   DepositRequestSchema,
   WithdrawRequestSchema,
   TrustlineRequestSchema,
+  SetPausedRequestSchema,
   SubmitRequestSchema,
   QuoteRequestSchema,
   DEFAULT_SLIPPAGE_BPS,
@@ -13,15 +14,18 @@ import {
   buildDepositTx,
   buildWithdrawTx,
   buildAddTrustlineTx,
+  buildSetPausedTx,
   submitTx,
   ContractSimulationError,
   assertRequiredTrustlines,
+  InvalidTransactionError,
   MissingTrustlineError,
   quoteVaultAction,
   TransactionOutcomeUnknownError,
 } from "@meridian/stellar-sdk-helpers";
 import { UpstreamDeadlineError } from "@meridian/shared";
 import { trackPositionHistoryUser } from "./position-tracking";
+import { runIdempotently, type IdempotencyOptions } from "./idempotency";
 import type { RouteResult } from "./types";
 import {
   deadlineResult,
@@ -40,6 +44,7 @@ const USER_FIXABLE_CONTRACT_ERRORS: Record<number, string> = {
   7: "Insufficient shares for this withdrawal.",
   15: "Withdrawal returned less USDC than your minimum. Adjust slippage and retry.",
   18: "Slippage tolerance exceeded. Adjust slippage and retry.",
+  41: "Insufficient liquidity in the underlying yield protocol for this withdrawal. Try a smaller amount or retry later.",
 };
 
 /**
@@ -87,9 +92,7 @@ function txFailureResult(err: unknown, fallback: string): RouteResult {
     : txErrorResult(err, fallback);
 }
 
-export async function handleDepositRequest(
-  body: unknown
-): Promise<RouteResult> {
+async function depositRequest(body: unknown): Promise<RouteResult> {
   const parsed = DepositRequestSchema.safeParse(body);
   if (!parsed.success) {
     return { status: 400, body: { error: formatZodError(parsed.error) } };
@@ -129,9 +132,7 @@ export async function handleDepositRequest(
   }
 }
 
-export async function handleWithdrawRequest(
-  body: unknown
-): Promise<RouteResult> {
+async function withdrawRequest(body: unknown): Promise<RouteResult> {
   const parsed = WithdrawRequestSchema.safeParse(body);
   if (!parsed.success) {
     return { status: 400, body: { error: formatZodError(parsed.error) } };
@@ -171,9 +172,7 @@ export async function handleWithdrawRequest(
   }
 }
 
-export async function handleAddTrustlineRequest(
-  body: unknown
-): Promise<RouteResult> {
+async function addTrustlineRequest(body: unknown): Promise<RouteResult> {
   const parsed = TrustlineRequestSchema.safeParse(body);
   if (!parsed.success) {
     return { status: 400, body: { error: formatZodError(parsed.error) } };
@@ -190,7 +189,31 @@ export async function handleAddTrustlineRequest(
   }
 }
 
-export async function handleSubmitRequest(body: unknown): Promise<RouteResult> {
+/**
+ * Builds the unsigned `set_paused` transaction for the admin dashboard. The
+ * route does not decide who may pause: the vault contract rejects the call
+ * unless the source account is its admin, so a non-admin gets a transaction
+ * that fails simulation or submission.
+ */
+async function setPausedRequest(body: unknown): Promise<RouteResult> {
+  const parsed = SetPausedRequestSchema.safeParse(body);
+  if (!parsed.success) {
+    return { status: 400, body: { error: formatZodError(parsed.error) } };
+  }
+
+  try {
+    const { walletAddress, vaultId, paused } = parsed.data;
+    const result = await withUpstreamDeadline(
+      () => buildSetPausedTx(vaultId, walletAddress, paused, APP_NETWORK),
+      "pause transaction"
+    );
+    return { status: 200, body: result };
+  } catch (err) {
+    return txFailureResult(err, "Failed to build pause transaction");
+  }
+}
+
+async function submitRequest(body: unknown): Promise<RouteResult> {
   const parsed = SubmitRequestSchema.safeParse(body);
   if (!parsed.success) {
     return { status: 400, body: { error: formatZodError(parsed.error) } };
@@ -214,6 +237,9 @@ export async function handleSubmitRequest(body: unknown): Promise<RouteResult> {
     }
     return { status: 200, body: result };
   } catch (err) {
+    if (err instanceof InvalidTransactionError) {
+      return { status: 400, body: { error: err.message }, error: err };
+    }
     if (err instanceof TransactionOutcomeUnknownError) {
       return {
         status: 202,
@@ -260,4 +286,49 @@ export async function handleQuoteRequest(body: unknown): Promise<RouteResult> {
     }
     return txFailureResult(err, "Failed to simulate transaction quote");
   }
+}
+
+// The five routes below accept an `Idempotency-Key` (see idempotency.ts), so a
+// retry after a timeout replays the first response instead of building or
+// submitting again. `quote` is a read-only estimate and is not keyed.
+
+export function handleDepositRequest(
+  body: unknown,
+  options: IdempotencyOptions = {}
+): Promise<RouteResult> {
+  return runIdempotently("deposit", body, options, () => depositRequest(body));
+}
+
+export function handleWithdrawRequest(
+  body: unknown,
+  options: IdempotencyOptions = {}
+): Promise<RouteResult> {
+  return runIdempotently("withdraw", body, options, () =>
+    withdrawRequest(body)
+  );
+}
+
+export function handleAddTrustlineRequest(
+  body: unknown,
+  options: IdempotencyOptions = {}
+): Promise<RouteResult> {
+  return runIdempotently("add-trustline", body, options, () =>
+    addTrustlineRequest(body)
+  );
+}
+
+export function handleSetPausedRequest(
+  body: unknown,
+  options: IdempotencyOptions = {}
+): Promise<RouteResult> {
+  return runIdempotently("set-paused", body, options, () =>
+    setPausedRequest(body)
+  );
+}
+
+export function handleSubmitRequest(
+  body: unknown,
+  options: IdempotencyOptions = {}
+): Promise<RouteResult> {
+  return runIdempotently("submit", body, options, () => submitRequest(body));
 }

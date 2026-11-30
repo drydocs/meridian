@@ -11,7 +11,11 @@ interface WithdrawTabProps {
   amount: string;
   onAmountChange: (value: string) => void;
   onAmountKeyDown: (e: React.KeyboardEvent<HTMLInputElement>) => void;
-  bestVault: ApiVault | undefined;
+  // The vault this position belongs to. Undefined when the vault list does
+  // not include it, in which case the withdraw is disabled.
+  vault: ApiVault | undefined;
+  // Distinguishes the controls when several positions render at once.
+  idSuffix?: string;
   position: ApiPosition | undefined;
   hasPosition: boolean;
   isWithdrawing: boolean;
@@ -25,7 +29,8 @@ export function WithdrawTab({
   amount,
   onAmountChange,
   onAmountKeyDown,
-  bestVault,
+  vault,
+  idSuffix,
   position,
   hasPosition,
   isWithdrawing,
@@ -47,6 +52,8 @@ export function WithdrawTab({
             ? "exceedsPosition"
             : null;
   const showError = amountError !== null;
+  const suffix = idSuffix ? `-${idSuffix}` : "";
+  const errorId = `withdraw-amount-error${suffix}`;
 
   return (
     <div className="space-y-4">
@@ -55,18 +62,18 @@ export function WithdrawTab({
       ) : (
         <>
           <div>
-            <div className="flex items-center justify-between mb-2">
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
               <span className="text-xs font-medium text-gray-400">
                 {t("vaultPanel.amount")}
               </span>
               <button
-                data-testid="vault-withdraw-max"
+                data-testid={`vault-withdraw-max${suffix}`}
                 onClick={() =>
                   onAmountChange(
                     formatMoneyInput(position!.shares.toFixed(7), i18n.language)
                   )
                 }
-                className="text-xs text-settled hover:text-emerald-400 rounded px-1 transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-emerald-400 focus-visible:outline-none"
+                className="inline-flex min-h-11 min-w-11 items-center justify-center rounded px-2 text-xs text-settled hover:text-emerald-400 transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-emerald-400 focus-visible:outline-none"
               >
                 {t("vaultPanel.max")}:{" "}
                 {formatNumber(position!.shares, i18n.language, {
@@ -81,12 +88,12 @@ export function WithdrawTab({
               onChange={onAmountChange}
               onKeyDown={onAmountKeyDown}
               invalid={showError}
-              describedBy={showError ? "withdraw-amount-error" : undefined}
+              describedBy={showError ? errorId : undefined}
             />
             {showError && (
               <p
-                id="withdraw-amount-error"
-                data-testid="withdraw-amount-error"
+                id={errorId}
+                data-testid={errorId}
                 role="alert"
                 className="mt-2 text-xs text-red-400"
               >
@@ -95,10 +102,10 @@ export function WithdrawTab({
             )}
           </div>
           <button
-            data-testid="vault-withdraw-submit"
+            data-testid={`vault-withdraw-submit${suffix}`}
             onClick={onSubmit}
             disabled={
-              !amount || !bestVault || isWithdrawing || amountError !== null
+              !amount || !vault || isWithdrawing || amountError !== null
             }
             className="w-full rounded-xl bg-emerald-700 hover:bg-emerald-600 disabled:bg-gray-800 disabled:text-gray-500 text-white text-sm font-semibold py-3.5 transition-all duration-150 disabled:cursor-not-allowed focus-visible:ring-2 focus-visible:ring-emerald-400 focus-visible:outline-none"
           >
@@ -107,9 +114,9 @@ export function WithdrawTab({
           {isSigning && onCancel && (
             <button
               type="button"
-              data-testid="vault-withdraw-cancel"
+              data-testid={`vault-withdraw-cancel${suffix}`}
               onClick={onCancel}
-              className="w-full rounded-xl border border-gray-700 text-gray-400 hover:border-gray-600 hover:text-paper text-sm font-medium py-2.5 transition-colors duration-150"
+              className="w-full rounded-xl border border-gray-700 text-gray-400 hover:border-gray-600 hover:text-paper text-sm font-medium min-h-11 py-2.5 transition-colors duration-150"
             >
               {t("common.cancel")}
             </button>

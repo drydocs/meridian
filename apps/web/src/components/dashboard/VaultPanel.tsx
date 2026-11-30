@@ -3,6 +3,7 @@ import { useVaults } from "../../hooks/useVaults";
 import { usePositions } from "../../hooks/usePositions";
 import { useVaultActions } from "../../hooks/useVaultActions";
 import { useWalletStore } from "../../store/wallet";
+import { useTransactionReviewStore } from "../../store/transactionReview";
 import { useWalletConnect } from "../../hooks/useWalletConnect";
 import { useRiskDisclosure } from "../../hooks/useRiskDisclosure";
 import { useUsdcBalance } from "../../hooks/useUsdcBalance";
@@ -15,8 +16,23 @@ import { RiskDisclosureModal } from "../onboarding/RiskDisclosureModal";
 import { useTranslation } from "react-i18next";
 import { PROTOCOL_LABEL } from "../../lib/protocolLabels";
 import { formatApy, formatCompactUsd, parseMoneyInput } from "../../lib/format";
+import { DataFreshness } from "../ui/DataFreshness";
 import { ActivityHistory } from "./ActivityHistory";
 import type { LocalActivity } from "../../store/activity";
+
+// The review only opens when a deposit or withdrawal is built, so its code
+// stays out of the initial bundle.
+const TransactionSimulationDialog = lazy(() =>
+  import("./TransactionSimulationDialog").then((m) => ({
+    default: m.TransactionSimulationDialog,
+  }))
+);
+
+const VaultListEmptyState = lazy(() =>
+  import("./VaultListEmptyState").then((m) => ({
+    default: m.VaultListEmptyState,
+  }))
+);
 
 const YieldHistoryChart = lazy(() =>
   import("./YieldHistoryChart").then((m) => ({
@@ -27,7 +43,14 @@ const YieldHistoryChart = lazy(() =>
 type Tab = "deposit" | "withdraw";
 
 export function VaultPanel() {
-  const { data, isLoading: vaultsLoading } = useVaults();
+  const {
+    data,
+    isLoading: vaultsLoading,
+    dataUpdatedAt: vaultsUpdatedAt,
+    isStale: vaultsStale,
+    isError: vaultsError,
+    refetch: refetchVaults,
+  } = useVaults();
   const vaults = data?.vaults;
   const { t, i18n } = useTranslation();
   const { connected, publicKey } = useWalletStore();
@@ -48,6 +71,8 @@ export function VaultPanel() {
   } = useWalletConnect();
   const {
     data: positions = [],
+    dataUpdatedAt: positionsUpdatedAt,
+    isStale: positionsStale,
     isError: positionsError,
     refetch: refetchPositions,
   } = usePositions(publicKey);
@@ -59,9 +84,14 @@ export function VaultPanel() {
     isSigning,
     cancelPending,
   } = useVaultActions();
+  const reviewOpen = useTransactionReviewStore((s) => s.request !== null);
 
   const [tab, setTab] = useState<Tab>("deposit");
   const [amount, setAmount] = useState("");
+  // One withdraw amount per vault, so each position row is independent.
+  const [withdrawAmounts, setWithdrawAmounts] = useState<
+    Record<string, string>
+  >({});
   // Deposit-time gate. useWalletConnect's gate only fires from the connect
   // button, so a wallet already connected elsewhere (e.g. via AdminLogin,
   // which skips the disclosure) would otherwise reach this deposit button
@@ -90,15 +120,17 @@ export function VaultPanel() {
   // Route to the server's recommendation: the highest-APY vault Meridian can
   // actually deposit into (excludes display-only protocols and risky pools).
   const bestVault = vaults?.find((v) => v.id === data?.recommendedVaultId);
-  // Deposits and withdrawals both target the recommended vault. A position
-  // in some other vault must not be shown or withdrawn here: its share price
-  // does not match bestVault, so the withdraw tab would display the wrong
-  // balance and the contract would revert.
+  // Deposits target the recommended vault.
   const position = bestVault
     ? positions.find((p) => p.vaultId === bestVault.id)
     : undefined;
   const hasPosition =
     position && Number.isFinite(position.deposited) && position.deposited > 0;
+  // Every position the wallet holds is shown and withdrawable, whichever vault
+  // is recommended. Each withdraw is priced against that position's own vault.
+  const heldPositions = positions.filter(
+    (p) => Number.isFinite(p.deposited) && p.deposited > 0
+  );
 
   async function handleDeposit() {
     if (!amount || !bestVault) return;
@@ -129,25 +161,26 @@ export function VaultPanel() {
     }
   }
 
-  async function handleWithdraw() {
-    if (!amount || !bestVault || !position) return;
-    if (position.vaultId !== bestVault.id) return;
-    const canonicalAmount = parseMoneyInput(amount, i18n.language);
+  async function handleWithdraw(held: (typeof positions)[number]) {
+    const vault = vaults?.find((v) => v.id === held.vaultId);
+    const rawAmount = withdrawAmounts[held.vaultId] ?? "";
+    if (!rawAmount || !vault) return;
+    const canonicalAmount = parseMoneyInput(rawAmount, i18n.language);
     if (
       canonicalAmount === null ||
       canonicalAmount === "" ||
-      Number(canonicalAmount) > position.shares
+      Number(canonicalAmount) > held.shares
     ) {
       return;
     }
     const ok = await withdraw(
       canonicalAmount,
-      bestVault.id,
-      bestVault.asset,
+      vault.id,
+      vault.asset,
       undefined
     );
     if (ok) {
-      setAmount("");
+      setWithdrawAmounts((prev) => ({ ...prev, [held.vaultId]: "" }));
       refetchBalance();
     }
   }
@@ -155,6 +188,7 @@ export function VaultPanel() {
   function handleTabChange(next: Tab) {
     setTab(next);
     setAmount("");
+    setWithdrawAmounts({});
   }
 
   async function retryActivity(activity: LocalActivity) {
@@ -166,7 +200,7 @@ export function VaultPanel() {
         undefined,
         hasAcceptedRiskDisclosure()
       );
-    } else if (position && activity.vaultId === bestVault?.id) {
+    } else if (heldPositions.some((p) => p.vaultId === activity.vaultId)) {
       await withdraw(activity.amount, activity.vaultId, activity.asset);
     }
   }
@@ -174,34 +208,9 @@ export function VaultPanel() {
   return (
     <div className="rounded-2xl border border-gray-800 bg-deep overflow-hidden shadow-xl shadow-black/40">
       {/* Hero — identity + stats */}
-      <div className="px-7 pt-7 pb-6">
+      <div className="px-4 pt-5 pb-5 sm:px-7 sm:pt-7 sm:pb-6">
         {/* Identity row */}
-        <div className="flex items-center justify-between mb-8">
-          <div className="flex items-center gap-3">
-            {/* USDC logo */}
-            <svg
-              className="w-10 h-10 shrink-0"
-              viewBox="0 0 2000 2000"
-              xmlns="http://www.w3.org/2000/svg"
-            >
-              <path
-                d="M1000 2000c554.17 0 1000-445.83 1000-1000S1554.17 0 1000 0 0 445.83 0 1000s445.83 1000 1000 1000z"
-                fill="#2775ca"
-              />
-              <path
-                d="M1275 1158.33c0-145.83-87.5-195.83-262.5-216.66-125-16.67-150-50-150-108.34s41.67-95.83 125-95.83c75 0 116.67 25 137.5 87.5 4.17 12.5 16.67 20.83 29.17 20.83h66.66c16.67 0 29.17-12.5 29.17-29.16v-4.17c-16.67-91.67-91.67-162.5-187.5-170.83v-100c0-16.67-12.5-29.17-33.33-33.34h-62.5c-16.67 0-29.17 12.5-33.34 33.34v95.83c-125 16.67-204.16 100-204.16 204.17 0 137.5 83.33 191.66 258.33 212.5 116.67 20.83 154.17 45.83 154.17 112.5s-58.34 112.5-137.5 112.5c-108.34 0-145.84-45.84-158.34-108.34-4.16-16.66-16.66-25-29.16-25h-70.84c-16.66 0-29.16 12.5-29.16 29.17v4.17c16.66 104.16 83.33 179.16 220.83 200v100c0 16.66 12.5 29.16 33.33 33.33h62.5c16.67 0 29.17-12.5 33.34-33.33v-100c125-20.84 208.33-108.34 208.33-220.84z"
-                fill="#fff"
-              />
-              <path
-                d="M787.5 1595.83c-325-116.66-491.67-479.16-370.83-800 62.5-175 200-308.33 370.83-370.83 16.67-8.33 25-20.83 25-41.67V325c0-16.67-8.33-29.17-25-33.33-4.17 0-12.5 0-16.67 4.16-395.83 125-612.5 545.84-487.5 941.67 75 233.33 254.17 412.5 487.5 487.5 16.67 8.33 33.34 0 37.5-16.67 4.17-4.16 4.17-8.33 4.17-16.66v-58.34c0-12.5-12.5-29.16-25-37.5zM1229.17 295.83c-16.67-8.33-33.34 0-37.5 16.67-4.17 4.17-4.17 8.33-4.17 16.67v58.33c0 16.67 12.5 33.33 25 41.67 325 116.66 491.67 479.16 370.83 800-62.5 175-200 308.33-370.83 370.83-16.67 8.33-25 20.83-25 41.67V1700c0 16.67 8.33 29.17 25 33.33 4.17 0 12.5 0 16.67-4.16 395.83-125 612.5-545.84 487.5-941.67-75-237.5-258.34-416.67-487.5-491.67z"
-                fill="#fff"
-              />
-            </svg>
-            <div>
-              <p className="text-xs text-gray-400">Meridian</p>
-              <p className="text-sm font-semibold text-paper">USDC Vault</p>
-            </div>
-          </div>
+        <div className="flex items-center justify-between mb-5 sm:mb-8">
           <div className="text-right">
             <p className="text-xs text-gray-400 mb-0.5">
               {t("vaultPanel.network")}
@@ -210,9 +219,12 @@ export function VaultPanel() {
           </div>
         </div>
 
-        {/* Stats row */}
+        {/* Stats row or empty state */}
         {vaultsLoading ? (
-          <div className="flex justify-between">
+          <div
+            className="flex justify-between"
+            data-testid="vault-loading-skeleton"
+          >
             {Array.from({ length: 3 }).map((_, i) => (
               <div key={i} className="space-y-2">
                 <div className="h-3 w-10 bg-gray-800 rounded animate-pulse" />
@@ -220,6 +232,13 @@ export function VaultPanel() {
               </div>
             ))}
           </div>
+        ) : vaultsError ? (
+          <VaultListEmptyState
+            kind="failure"
+            onRetry={() => void refetchVaults()}
+          />
+        ) : !vaults || vaults.length === 0 ? (
+          <VaultListEmptyState kind="no-vaults" />
         ) : bestVault ? (
           <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
             <div>
@@ -227,17 +246,24 @@ export function VaultPanel() {
                 {t("vaultPanel.apy")}
               </p>
               <div className="flex items-baseline gap-0.5">
-                <span className="text-5xl font-black text-emerald-400 tabular-nums tracking-tight">
+                <span className="text-4xl font-black text-emerald-400 tabular-nums tracking-tight sm:text-5xl">
                   {formatApy(bestVault.apy, i18n.language)}
                 </span>
-                <span className="text-xl font-bold text-emerald-600">%</span>
+                <span className="text-lg font-bold text-emerald-600 sm:text-xl">
+                  %
+                </span>
               </div>
+              <DataFreshness
+                updatedAt={vaultsUpdatedAt}
+                isStale={vaultsStale}
+                className="mt-1"
+              />
             </div>
             <div className="pb-1 sm:text-center">
               <p className="text-xs text-gray-400 mb-1.5">
                 {t("vaultPanel.tvl")}
               </p>
-              <p className="text-lg font-bold text-paper">
+              <p className="text-base font-bold text-paper sm:text-lg">
                 {formatCompactUsd(bestVault.tvl, i18n.language)}
               </p>
             </div>
@@ -245,7 +271,7 @@ export function VaultPanel() {
               <p className="text-xs text-gray-400 mb-1.5">
                 {t("vaultPanel.route")}
               </p>
-              <p className="text-lg font-bold text-paper">
+              <p className="text-base font-bold text-paper sm:text-lg">
                 {PROTOCOL_LABEL[bestVault.protocol] ?? bestVault.protocol}
               </p>
             </div>
@@ -257,21 +283,46 @@ export function VaultPanel() {
         )}
       </div>
 
-      {/* Position summary */}
-      {connected && hasPosition && position && (
-        <PositionSummary position={position} />
-      )}
-
-      {/* Position PnL & yield breakdown */}
-      {connected && hasPosition && position && (
-        <PositionPnlCard position={position} />
-      )}
+      {/* One summary and PnL card per position, each under its own vault */}
+      {connected &&
+        heldPositions.map((held) => {
+          const heldVault = vaults?.find((v) => v.id === held.vaultId);
+          return (
+            <section
+              key={held.vaultId}
+              data-testid={`position-${held.vaultId}`}
+              aria-label={heldVault?.label ?? held.vaultId}
+            >
+              <div className="mx-4 mt-5 flex flex-wrap items-center gap-2 sm:mx-7">
+                <p className="text-sm font-semibold text-paper">
+                  {heldVault?.label ?? held.vaultId}
+                </p>
+                {heldVault && (
+                  <span className="text-xs text-gray-400">
+                    {PROTOCOL_LABEL[heldVault.protocol] ?? heldVault.protocol}
+                  </span>
+                )}
+                {held.vaultId === bestVault?.id && (
+                  <span className="inline-flex items-center rounded-full border border-emerald-500/20 bg-emerald-500/10 px-2 py-0.5 text-xs font-medium text-emerald-400">
+                    {t("vaultPanel.recommended")}
+                  </span>
+                )}
+              </div>
+              <PositionSummary
+                position={held}
+                lastUpdated={positionsUpdatedAt}
+                isStale={positionsStale}
+              />
+              <PositionPnlCard position={held} />
+            </section>
+          );
+        })}
 
       {/* Yield history: position value over time, by protocol */}
-      {connected && hasPosition && position && (
+      {connected && heldPositions.length > 0 && (
         <Suspense
           fallback={
-            <div className="mx-7 my-5 h-48 rounded-xl border border-gray-800 bg-gray-900/50 animate-pulse" />
+            <div className="mx-4 my-5 h-48 rounded-xl border border-gray-800 bg-gray-900/50 animate-pulse sm:mx-7" />
           }
         >
           <YieldHistoryChart publicKey={publicKey} />
@@ -281,13 +332,13 @@ export function VaultPanel() {
       {/* Position load error — deposit/withdraw stay usable, only the
           position summary is affected. */}
       {connected && positionsError && (
-        <div className="mx-7 my-5 rounded-xl border border-amber-800/70 bg-amber-950/20 px-4 py-3.5 flex items-center justify-between gap-3">
+        <div className="mx-4 my-5 rounded-xl border border-amber-800/70 bg-amber-950/20 px-4 py-3.5 flex flex-wrap items-center justify-between gap-3 sm:mx-7">
           <p className="text-sm text-amber-400">
             {t("vaultPanel.positionsError")}
           </p>
           <button
             onClick={() => void refetchPositions()}
-            className="shrink-0 rounded-lg border border-amber-800/70 px-3 py-1.5 text-xs font-medium text-amber-300 hover:border-amber-700 hover:text-amber-200 transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-amber-500 focus-visible:outline-none"
+            className="inline-flex min-h-11 shrink-0 items-center rounded-lg border border-amber-800/70 px-3 py-1.5 text-xs font-medium text-amber-300 hover:border-amber-700 hover:text-amber-200 transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-amber-500 focus-visible:outline-none"
           >
             {t("common.retry")}
           </button>
@@ -333,7 +384,7 @@ export function VaultPanel() {
       )}
 
       {/* Action area */}
-      <div className="px-7 py-6">
+      <div className="px-4 py-5 sm:px-7 sm:py-6">
         {!connected ? (
           <div className="space-y-4">
             {showRiskDisclosure && (
@@ -372,7 +423,7 @@ export function VaultPanel() {
                     type="button"
                     data-testid="vault-connect-cancel"
                     onClick={cancelConnect}
-                    className="w-full rounded-xl border border-gray-700 text-gray-400 hover:border-gray-600 hover:text-paper text-sm font-medium py-2.5 transition-colors duration-150"
+                    className="w-full rounded-xl border border-gray-700 text-gray-400 hover:border-gray-600 hover:text-paper text-sm font-medium min-h-11 py-2.5 transition-colors duration-150"
                   >
                     {t("common.cancel")}
                   </button>
@@ -394,7 +445,7 @@ export function VaultPanel() {
                         type="button"
                         data-testid="vault-connect-retry"
                         onClick={retryConnect}
-                        className="rounded-lg bg-amber-700/60 px-3 py-1.5 font-medium text-amber-100 hover:bg-amber-700 transition-colors duration-150"
+                        className="inline-flex min-h-11 items-center rounded-lg bg-amber-700/60 px-3 py-1.5 font-medium text-amber-100 hover:bg-amber-700 transition-colors duration-150"
                       >
                         {t("common.retry")}
                       </button>
@@ -402,7 +453,7 @@ export function VaultPanel() {
                         type="button"
                         data-testid="vault-connect-dismiss"
                         onClick={cancelConnect}
-                        className="rounded-lg border border-amber-800/70 px-3 py-1.5 text-amber-300 hover:border-amber-700 hover:text-amber-200 transition-colors duration-150"
+                        className="inline-flex min-h-11 items-center rounded-lg border border-amber-800/70 px-3 py-1.5 text-amber-300 hover:border-amber-700 hover:text-amber-200 transition-colors duration-150"
                       >
                         {t("common.cancel")}
                       </button>
@@ -421,34 +472,66 @@ export function VaultPanel() {
             className="outline-none"
           >
             {tab === "deposit" ? (
-              <DepositTab
-                amount={amount}
-                onAmountChange={setAmount}
-                onAmountKeyDown={onAmountKeyDown}
-                bestVault={bestVault}
-                position={position}
-                hasPosition={!!hasPosition}
-                isDepositing={isDepositing}
-                isSigning={isSigning}
-                onCancel={cancelPending}
-                onSubmit={handleDeposit}
-                availableBalance={availableBalance}
-                isBalanceError={balanceError}
-                onRetryBalance={refetchBalance}
-              />
+              <>
+                {bestVault && (
+                  <p
+                    data-testid="deposit-target"
+                    className="mb-4 rounded-lg border border-emerald-500/20 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-300"
+                  >
+                    {t("vaultPanel.depositTarget")} {bestVault.label}
+                  </p>
+                )}
+                <DepositTab
+                  amount={amount}
+                  onAmountChange={setAmount}
+                  onAmountKeyDown={onAmountKeyDown}
+                  bestVault={bestVault}
+                  position={position}
+                  hasPosition={!!hasPosition}
+                  isDepositing={isDepositing}
+                  isSigning={isSigning}
+                  onCancel={cancelPending}
+                  onSubmit={handleDeposit}
+                  availableBalance={availableBalance}
+                  isBalanceError={balanceError}
+                  onRetryBalance={refetchBalance}
+                />
+              </>
+            ) : heldPositions.length === 0 ? (
+              <p className="text-sm text-gray-400 py-2">
+                {t("vaultPanel.position")}
+              </p>
             ) : (
-              <WithdrawTab
-                amount={amount}
-                onAmountChange={setAmount}
-                onAmountKeyDown={onAmountKeyDown}
-                bestVault={bestVault}
-                position={position}
-                hasPosition={!!hasPosition}
-                isWithdrawing={isWithdrawing}
-                isSigning={isSigning}
-                onCancel={cancelPending}
-                onSubmit={handleWithdraw}
-              />
+              <div className="space-y-6">
+                {heldPositions.map((held) => {
+                  const heldVault = vaults?.find((v) => v.id === held.vaultId);
+                  return (
+                    <div key={held.vaultId} className="space-y-3">
+                      <p className="text-sm font-semibold text-paper">
+                        {heldVault?.label ?? held.vaultId}
+                      </p>
+                      <WithdrawTab
+                        idSuffix={held.vaultId}
+                        amount={withdrawAmounts[held.vaultId] ?? ""}
+                        onAmountChange={(value) =>
+                          setWithdrawAmounts((prev) => ({
+                            ...prev,
+                            [held.vaultId]: value,
+                          }))
+                        }
+                        onAmountKeyDown={onAmountKeyDown}
+                        vault={heldVault}
+                        position={held}
+                        hasPosition
+                        isWithdrawing={isWithdrawing}
+                        isSigning={isSigning}
+                        onCancel={cancelPending}
+                        onSubmit={() => void handleWithdraw(held)}
+                      />
+                    </div>
+                  );
+                })}
+              </div>
             )}
           </div>
         )}
@@ -457,6 +540,11 @@ export function VaultPanel() {
             onAccept={() => void depositRiskDisclosure.accept()}
             onCancel={depositRiskDisclosure.cancel}
           />
+        )}
+        {reviewOpen && (
+          <Suspense fallback={null}>
+            <TransactionSimulationDialog />
+          </Suspense>
         )}
       </div>
 

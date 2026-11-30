@@ -6,22 +6,28 @@ import {
 } from "@meridian/api-core";
 
 export const adminRoute: FastifyPluginAsync = async (app) => {
-  app.get("/vault-state", async (_req, reply) => {
+  app.get("/vault-state", async (req, reply) => {
     const result = await handleGetVaultState();
     if (result.error) {
-      app.log.error(result.error, "[admin] failed to read vault state");
+      req.log.error(result.error, "[admin] failed to read vault state");
     }
     reply.header("Cache-Control", "no-store");
     return reply.code(result.status).send(result.body);
   });
 
   app.get("/history", async (req, reply) => {
-    const { vaultId } = req.query as { vaultId?: string };
+    const { vaultId, cursor } = req.query as {
+      vaultId?: string;
+      cursor?: string | string[];
+    };
     if (!vaultId) return reply.code(400).send({ error: "vaultId is required" });
+    if (Array.isArray(cursor)) {
+      return reply.code(400).send({ error: "Invalid cursor", vaultId });
+    }
 
-    const result = await handleGetAdminHistory(vaultId);
+    const result = await handleGetAdminHistory(vaultId, cursor);
     if (result.error) {
-      app.log.error(result.error, "[admin] failed to read admin history");
+      req.log.error(result.error, "[admin] failed to read admin history");
     }
     if (result.status === 200) {
       reply.header("Cache-Control", HISTORY_CACHE_CONTROL);

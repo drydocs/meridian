@@ -1,0 +1,148 @@
+import { useEffect } from "react";
+import { useTranslation } from "react-i18next";
+import { useTransactionReviewStore } from "../../store/transactionReview";
+
+const STROOPS_PER_UNIT = 10_000_000;
+
+function formatStroops(value: string, locale: string): string {
+  const amount = Number(value) / STROOPS_PER_UNIT;
+  return Number.isFinite(amount)
+    ? amount.toLocaleString(locale === "fr" ? "fr-FR" : "en-US", {
+        maximumFractionDigits: 7,
+      })
+    : value;
+}
+
+/**
+ * Shows the simulated result of a deposit or withdrawal before the wallet is
+ * asked to sign it. Mounted once by the vault panel; it renders only while a
+ * review is open in `useTransactionReviewStore`.
+ */
+export function TransactionSimulationDialog() {
+  const { t, i18n } = useTranslation();
+  const { request, status, built, error, retry, confirm, cancel } =
+    useTransactionReviewStore();
+
+  useEffect(() => {
+    if (!request) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") cancel();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [request, cancel]);
+
+  if (!request) return null;
+
+  const isDeposit = request.operation === "deposit";
+  const resultUnit = isDeposit ? "mUSDC" : request.asset;
+  const row = (label: string, value: string) => (
+    <div className="flex justify-between gap-4">
+      <dt className="text-gray-400">{label}</dt>
+      <dd className="text-right text-paper">{value}</dd>
+    </div>
+  );
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4"
+      data-testid="transaction-simulation-backdrop"
+    >
+      <section
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="transaction-simulation-title"
+        data-testid="transaction-simulation-dialog"
+        className="w-full max-w-md rounded-2xl border border-gray-700 bg-deep p-6 shadow-2xl"
+      >
+        <h2
+          id="transaction-simulation-title"
+          className="text-lg font-semibold text-paper"
+        >
+          {t("vaultPanel.simulation.title")}
+        </h2>
+
+        {status === "preparing" ? (
+          <p role="status" className="mt-4 text-sm text-gray-400">
+            {t("vaultPanel.simulation.loading")}
+          </p>
+        ) : null}
+
+        {status === "failed" ? (
+          <div className="mt-4 space-y-3">
+            <p role="alert" className="text-sm text-red-400">
+              {t("vaultPanel.simulation.failed")}
+            </p>
+            {error ? <p className="text-sm text-gray-400">{error}</p> : null}
+          </div>
+        ) : null}
+
+        {status === "ready" && built ? (
+          <dl className="mt-5 space-y-3 text-sm">
+            {row(
+              t("vaultPanel.simulation.operation"),
+              t(
+                isDeposit
+                  ? "vaultPanel.simulation.deposit"
+                  : "vaultPanel.simulation.withdraw"
+              )
+            )}
+            {row(
+              t("vaultPanel.simulation.amount"),
+              `${request.amount} ${isDeposit ? request.asset : "mUSDC"}`
+            )}
+            {row(
+              t(
+                isDeposit
+                  ? "vaultPanel.simulation.expectedShares"
+                  : "vaultPanel.simulation.expectedPayout"
+              ),
+              `${formatStroops(built.simulationResult, i18n.language)} ${resultUnit}`
+            )}
+            {row(
+              t("vaultPanel.simulation.fee"),
+              `${formatStroops(built.fee, i18n.language)} XLM`
+            )}
+            {row(
+              t("vaultPanel.simulation.minimumReceived"),
+              request.minimumReceived === undefined
+                ? "-"
+                : `${request.minimumReceived} ${resultUnit}`
+            )}
+          </dl>
+        ) : null}
+
+        <div className="mt-6 flex justify-end gap-3">
+          <button
+            type="button"
+            data-testid="simulation-cancel"
+            onClick={cancel}
+            className="rounded-lg border border-gray-700 px-4 py-2 text-sm text-gray-300 hover:bg-gray-800"
+          >
+            {t("vaultPanel.simulation.cancel")}
+          </button>
+          {status === "failed" ? (
+            <button
+              type="button"
+              data-testid="simulation-retry"
+              onClick={retry}
+              className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-500"
+            >
+              {t("common.retry")}
+            </button>
+          ) : null}
+          {status === "ready" ? (
+            <button
+              type="button"
+              data-testid="simulation-confirm"
+              onClick={confirm}
+              className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-500"
+            >
+              {t("vaultPanel.simulation.confirm")}
+            </button>
+          ) : null}
+        </div>
+      </section>
+    </div>
+  );
+}

@@ -16,6 +16,7 @@ import {
   waitForTransaction,
   simErrorMessage,
   prepareSorobanTx,
+  prepareSorobanTxWithResult,
   ContractSimulationError,
   TransactionOutcomeUnknownError,
   VAULT_CONTRACT_ERROR_MESSAGES,
@@ -153,6 +154,7 @@ const VAULT_CONTRACT_ERRORS: ReadonlyArray<readonly [string, number]> = [
   ["AdapterCreditedNothing", 23],
   ["DivisionByZero", 24],
   ["DepositValueMismatch", 30],
+  ["AdapterLiquidityInsufficient", 41],
 ];
 
 // The shape of `sim.error` for a contract error: the HostError line, then the
@@ -177,6 +179,7 @@ describe("simErrorMessage snapshots", () => {
     expect(surfaced).toMatchInlineSnapshot(`
       {
         "AdapterCreditedNothing": "The adapter did not credit any shares for this deposit.",
+        "AdapterLiquidityInsufficient": "Insufficient liquidity in the underlying yield protocol for this withdrawal. Try a smaller amount or retry later.",
         "AdapterReportedNoAssets": "The adapter reported no assets while shares are still outstanding.",
         "AdapterSwapUnsafe": "HostError: Error(Contract, #10)",
         "AlreadyInitialized": "This contract is already initialized.",
@@ -248,6 +251,36 @@ describe("simErrorMessage snapshots", () => {
 
 describe("prepareSorobanTx contract errors", () => {
   afterEach(() => vi.restoreAllMocks());
+
+  it("returns the simulated contract result as stroops with the prepared fee", async () => {
+    const caller = "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5";
+    vi.spyOn(rpc.Server.prototype, "getAccount").mockResolvedValue(
+      new Account(caller, "0")
+    );
+    vi.spyOn(rpc.Server.prototype, "simulateTransaction").mockResolvedValue({
+      id: "1",
+      latestLedger: 1,
+      minResourceFee: "500",
+      events: [],
+      transactionData: new SorobanDataBuilder().setResourceFee("500"),
+      result: {
+        auth: [],
+        retval: nativeToScVal(12_345_678n, { type: "i128" }),
+      },
+      _parsed: true,
+    });
+
+    await expect(
+      prepareSorobanTxWithResult(
+        TESTNET,
+        caller,
+        new Contract(CONTRACT_ADDRESSES.testnet.vault).call("deposit")
+      )
+    ).resolves.toMatchObject({
+      fee: "600",
+      simulationResult: "12345678",
+    });
+  });
 
   it("returns the assembled transaction fee, including its inclusion fee", async () => {
     const caller = "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5";

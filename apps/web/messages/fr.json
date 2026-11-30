@@ -38,7 +38,15 @@
     "tvl": "TVL",
     "route": "Route",
     "noLiveRateData": "Aucune donnée de rendement disponible.",
+    "emptyState": {
+      "noVaultsTitle": "Aucun coffre disponible",
+      "noVaultsDescription": "Il n'y a actuellement aucun coffre actif sur ce réseau. Veuillez réessayer plus tard.",
+      "failureTitle": "Échec du chargement des coffres",
+      "failureDescription": "Impossible de récupérer les données des coffres. Vérifiez votre connexion et réessayez."
+    },
     "yourPosition": "Votre position",
+    "recommended": "Recommandé",
+    "depositTarget": "Dépôt vers",
     "earned": "Gains",
     "connectUSDC": "Connectez votre portefeuille pour déposer des USDC et commencer à générer du rendement automatiquement.",
     "amount": "Montant",
@@ -47,6 +55,21 @@
     "max": "Max",
     "position": "Aucune position dans ce coffre.",
     "waiting": "En attente de signature...",
+    "simulation": {
+      "title": "Vérifier la transaction",
+      "loading": "Simulation de cette transaction...",
+      "failed": "Impossible de simuler cette transaction. Aucune signature du portefeuille n'a été demandée.",
+      "operation": "Opération",
+      "deposit": "Dépôt",
+      "withdraw": "Retrait",
+      "amount": "Montant",
+      "expectedShares": "Parts attendues",
+      "expectedPayout": "Paiement attendu",
+      "fee": "Frais réseau",
+      "minimumReceived": "Minimum reçu",
+      "cancel": "Annuler",
+      "confirm": "Continuer vers le portefeuille"
+    },
     "positionsError": "Impossible de charger votre position. Les dépôts et retraits fonctionnent toujours.",
     "balanceError": "Impossible de charger votre solde.",
     "retryBalance": "Réessayer de charger le solde",
@@ -104,6 +127,7 @@
     "withdrew": "Retiré",
     "deposited": "Déposé",
     "syncDelayed": "Mise à jour de votre solde en cours...",
+    "reviewCancelled": "Revue de la transaction annulée.",
     "vaultStateUnavailable": "Impossible de lire le prix actuel du coffre. Veuillez réessayer.",
     "fundingWallet": "Financement du portefeuille testnet avec des USDC de test Blend...",
     "walletFunded": "Portefeuille testnet financé",
@@ -149,7 +173,18 @@
       "status": "Statut",
       "active": "Actif",
       "paused": "En pause",
-      "loadError": "Impossible de charger l'état du coffre."
+      "loadError": "Impossible de charger l'état du coffre.",
+      "pause": "Mettre le coffre en pause",
+      "unpause": "Reprendre le coffre",
+      "confirmPausePrompt": "La pause arrête les nouveaux dépôts jusqu'à la reprise du coffre.",
+      "confirmUnpausePrompt": "La reprise permet aux dépôts de recommencer.",
+      "typeToConfirm": "Saisissez {{text}} pour confirmer.",
+      "buildingTx": "Préparation de la transaction...",
+      "signingTx": "En attente de la signature de votre portefeuille...",
+      "success": "L'état du coffre a été mis à jour.",
+      "viewTx": "Voir la transaction",
+      "close": "Fermer",
+      "pauseFailed": "La transaction de pause a échoué. Réessayez."
     }
   },
 
@@ -182,6 +217,7 @@
     "depositsPaused": "Les dépôts sont suspendus. Veuillez réessayer plus tard.",
     "insufficientShares": "Vous n'avez pas assez de parts pour ce retrait.",
     "withdrawalSlippage": "Le retrait a renvoyé moins que votre minimum. Ajustez la tolérance de glissement et réessayez.",
+    "adapterLiquidityInsufficient": "Le protocole de rendement sous-jacent ne dispose pas d'assez de liquidités disponibles pour ce retrait actuellement. Essayez un montant plus petit ou réessayez plus tard.",
     "slippageExceeded": "Tolérance de glissement dépassée. Ajustez la tolérance et réessayez.",
     "missingUsdcTrustline": "Votre portefeuille ne dispose pas de la ligne de confiance USDC. Ajoutez-la et réessayez.",
     "missingTrustline": "Votre portefeuille n'a pas une ou plusieurs lignes de confiance requises. Ajoutez-les et réessayez.",
@@ -203,10 +239,15 @@
 
   "errorBoundary": {
     "title": "Une erreur s'est produite. Veuillez recharger la page.",
-    "reload": "Recharger"
+    "reload": "Recharger",
+    "retry": "Réessayer",
+    "home": "Accueil"
   },
 
   "status": {
+    "stale": "Données obsolètes",
+    "lastUpdated": "Mis à jour",
+    "offlineBanner": "Vous êtes hors ligne. Certaines données peuvent être obsolètes.",
     "title": "État du contrat",
     "subtitle": "Vérifiez ce qui est réellement déployé et en contrôle de ce coffre, sans lire le code source ni interroger le RPC directement.",
     "network": "Réseau",
@@ -245,6 +286,15 @@
       "pending": "En attente",
       "confirmed": "Confirmé",
       "failed": "Échec"
+    }
+  },
+
+  "a11y": {
+    "titles": {
+      "dashboard": "Tableau de bord — Meridian",
+      "status": "Statut du protocole — Meridian",
+      "admin": "Tableau de bord admin — Meridian",
+      "notFound": "Page introuvable — Meridian"
     }
   }
 }

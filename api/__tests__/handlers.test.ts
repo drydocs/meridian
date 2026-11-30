@@ -129,6 +129,12 @@ vi.mock("@meridian/stellar-sdk-helpers", async (importOriginal) => {
       get: vi.fn(async () => null),
       set: vi.fn(async () => {}),
     })),
+    loadAlertStateStore: vi.fn(() => ({
+      getCursor: vi.fn(async () => null),
+      advanceCursor: vi.fn(async () => true),
+      isDelivered: vi.fn(async () => false),
+      markDelivered: vi.fn(async () => {}),
+    })),
     recordKeeperHeartbeat: vi.fn(async () => {}),
     getKeeperHeartbeat: vi.fn(async () => null),
     isKeeperHealthy: vi.fn(() => false),
@@ -172,6 +178,7 @@ vi.mock("@meridian/stellar-sdk-helpers", async (importOriginal) => {
         passphrase: "Test SDF Network ; September 2015",
       },
       webhookUrl: "https://hooks.example.com/webhook",
+      webhookSecret: "test-secret",
       maxAttempts: 3,
       baseDelayMs: 1,
       rpcTimeoutMs: 100,
@@ -201,6 +208,23 @@ vi.mock("@meridian/stellar-sdk-helpers", async (importOriginal) => {
       skipped: 0,
       failures: [],
     })),
+    runKeeperDoctor: vi.fn(async () => ({
+      keeper: "migration",
+      network: "testnet",
+      checkedAt: "2026-11-20T00:00:00.000Z",
+      status: "pass",
+      ok: true,
+      signerPublicKey:
+        "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5",
+      checks: [
+        {
+          id: "signer_derivation",
+          status: "pass",
+          summary: "Derived signer public key from configured secret key",
+        },
+      ],
+      blockedReasons: [],
+    })),
   };
 });
 
@@ -218,6 +242,7 @@ import {
 import {
   buildDepositTx,
   buildWithdrawTx,
+  submitTx,
   runBlendAccrualKeeper,
   runMigrationKeeper,
   resolvePositions,
@@ -230,10 +255,12 @@ import {
   MissingTrustlineError,
   getPositionHistory,
   runPositionSnapshotKeeper,
+  runKeeperDoctor,
   fetchAllVaults,
   fetchVaultsWithCache,
 } from "@meridian/stellar-sdk-helpers";
 import { resetPositionReadCacheForTesting } from "@meridian/api-core";
+import { MAX_BODY_BYTES } from "@meridian/shared";
 
 // A 56-char Stellar public key shape (only the length is validated).
 const PUBKEY = "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5";
@@ -247,6 +274,7 @@ interface FakeRes {
   headers: Record<string, string>;
   status(code: number): FakeRes;
   json(payload: unknown): FakeRes;
+  send(payload: string): FakeRes;
   end(): FakeRes;
   setHeader(key: string, value: string): void;
 }
@@ -264,6 +292,10 @@ function makeRes(): FakeRes & VercelResponse {
       r.body = payload;
       return r;
     },
+    send(payload: string) {
+      r.body = JSON.parse(payload);
+      return r;
+    },
     end() {
       return r;
     },
@@ -274,8 +306,26 @@ function makeRes(): FakeRes & VercelResponse {
   return r as unknown as FakeRes & VercelResponse;
 }
 
+function expectErrorResponse(
+  res: FakeRes,
+  message: string | ReturnType<typeof expect.stringContaining>,
+  code?: string
+) {
+  expect(res.body).toMatchObject({
+    error: {
+      ...(code ? { code } : {}),
+      message,
+      requestId: expect.any(String),
+    },
+  });
+  expect(res.headers["X-Request-ID"]).toBe(
+    (res.body as { error: { requestId: string } }).error.requestId
+  );
+}
+
 beforeEach(() => {
   vi.clearAllMocks();
+  resetRateLimitForTesting();
   resetPositionReadCacheForTesting();
   vi.stubEnv("UPSTASH_REDIS_REST_URL", "");
   vi.stubEnv("UPSTASH_REDIS_REST_TOKEN", "");
@@ -323,9 +373,7 @@ describe("POST /api/v1/tx/deposit", () => {
     );
 
     expect(res.statusCode).toBe(503);
-    expect(res.body).toEqual({
-      error: "Rate limiter unavailable; refusing to run",
-    });
+    expectErrorResponse(res, "Rate limiter unavailable; refusing to run");
   });
 
   it("rejects non-POST methods with 405", async () => {
@@ -341,6 +389,27 @@ describe("POST /api/v1/tx/deposit", () => {
     expect(res.statusCode).toBe(405);
   });
 
+  it("rejects an oversized Content-Length with 413 before building", async () => {
+    const res = makeRes();
+    await txHandler(
+      fakeReq({
+        query: { action: "deposit" },
+        method: "POST",
+        headers: { "content-length": String(MAX_BODY_BYTES + 1) },
+        body: {},
+      }),
+      res
+    );
+    expect(res.statusCode).toBe(413);
+    expect(res.body).toMatchObject({
+      error: {
+        code: "PAYLOAD_TOO_LARGE",
+        message: "Payload too large",
+      },
+    });
+    expect(buildDepositTx).not.toHaveBeenCalled();
+  });
+
   it("returns 400 listing the missing fields", async () => {
     const res = makeRes();
     await txHandler(
@@ -352,10 +421,10 @@ describe("POST /api/v1/tx/deposit", () => {
       res
     );
     expect(res.statusCode).toBe(400);
-    expect(res.body).toEqual({
-      error:
-        "vaultId: Invalid input: expected string, received undefined; amount: Invalid input: expected string, received undefined; riskAcknowledged: Invalid input: expected true",
-    });
+    expectErrorResponse(
+      res,
+      "vaultId: Invalid input: expected string, received undefined; amount: Invalid input: expected string, received undefined; riskAcknowledged: Invalid input: expected true"
+    );
   });
 
   it("rejects a deposit request missing risk acknowledgement", async () => {
@@ -441,7 +510,7 @@ describe("POST /api/v1/tx/deposit", () => {
       res
     );
     expect(res.statusCode).toBe(500);
-    expect(res.body).toEqual({ error: "USDC trustline missing" });
+    expectErrorResponse(res, "USDC trustline missing");
   });
 
   it("returns 400 when the pre-flight trustline check reports a missing USDC trustline", async () => {
@@ -463,9 +532,7 @@ describe("POST /api/v1/tx/deposit", () => {
       res
     );
     expect(res.statusCode).toBe(400);
-    expect(res.body).toEqual({
-      error: expect.stringContaining("Missing USDC trustline"),
-    });
+    expectErrorResponse(res, expect.stringContaining("Missing USDC trustline"));
     // The check short-circuits, so nothing is simulated for a wallet that
     // cannot hold the asset and no builder error is ever reached.
     expect(buildDepositTx).not.toHaveBeenCalled();
@@ -512,9 +579,10 @@ describe("POST /api/v1/tx/withdraw", () => {
       res
     );
     expect(res.statusCode).toBe(400);
-    expect(res.body).toEqual({
-      error: "shares: Invalid input: expected string, received undefined",
-    });
+    expectErrorResponse(
+      res,
+      "shares: Invalid input: expected string, received undefined"
+    );
   });
 
   it("builds the withdraw transaction", async () => {
@@ -577,11 +645,10 @@ describe("POST /api/v1/tx/withdraw", () => {
       res
     );
     expect(res.statusCode).toBe(400);
-    expect(res.body).toEqual({
-      error: expect.stringContaining(
-        "Missing required trustlines: USDC, MUSDC"
-      ),
-    });
+    expectErrorResponse(
+      res,
+      expect.stringContaining("Missing required trustlines: USDC, MUSDC")
+    );
     expect(buildWithdrawTx).not.toHaveBeenCalled();
   });
 });
@@ -642,6 +709,39 @@ describe("POST /api/v1/tx/submit", () => {
   });
 });
 
+describe("POST /api/v1/tx/submit Idempotency-Key", () => {
+  const send = async (headers: Record<string, string>) => {
+    const res = makeRes();
+    await txHandler(
+      fakeReq({
+        query: { action: "submit" },
+        method: "POST",
+        headers,
+        body: { xdr: "SIGNED" },
+      }),
+      res
+    );
+    return res;
+  };
+
+  it("submits once for a repeated key and replays the hash", async () => {
+    const headers = { "idempotency-key": "vercel-submit-1" };
+
+    const first = await send(headers);
+    const replay = await send(headers);
+
+    expect(replay.statusCode).toBe(first.statusCode);
+    expect(replay.body).toEqual({ hash: "HASH" });
+    expect(submitTx).toHaveBeenCalledTimes(1);
+  });
+
+  it("rejects a malformed key with 400 before submitting", async () => {
+    const res = await send({ "idempotency-key": "not a valid key" });
+    expect(res.statusCode).toBe(400);
+    expect(submitTx).not.toHaveBeenCalled();
+  });
+});
+
 describe("POST /api/v1/tx/[action] action validation", () => {
   it("rejects prototype property names like constructor with 404", async () => {
     const res = makeRes();
@@ -654,7 +754,7 @@ describe("POST /api/v1/tx/[action] action validation", () => {
       res
     );
     expect(res.statusCode).toBe(404);
-    expect(res.body).toEqual({ error: "Unknown action" });
+    expectErrorResponse(res, "Unknown action");
   });
 
   it("rejects prototype property names like toString with 404", async () => {
@@ -668,7 +768,7 @@ describe("POST /api/v1/tx/[action] action validation", () => {
       res
     );
     expect(res.statusCode).toBe(404);
-    expect(res.body).toEqual({ error: "Unknown action" });
+    expectErrorResponse(res, "Unknown action");
   });
 
   it("rejects unknown action names with 404", async () => {
@@ -682,7 +782,7 @@ describe("POST /api/v1/tx/[action] action validation", () => {
       res
     );
     expect(res.statusCode).toBe(404);
-    expect(res.body).toEqual({ error: "Unknown action" });
+    expectErrorResponse(res, "Unknown action");
   });
 });
 
@@ -899,7 +999,7 @@ describe("GET /api/v1/positions/:publicKey", () => {
       res
     );
     expect(res.statusCode).toBe(503);
-    expect(res.body).toEqual({ error: "Failed to read positions" });
+    expectErrorResponse(res, "Failed to read positions");
   });
 });
 
@@ -972,7 +1072,7 @@ describe("GET /api/v1/positions/:publicKey/history", () => {
       res
     );
     expect(res.statusCode).toBe(503);
-    expect(res.body).toEqual({ error: "Failed to read position history" });
+    expectErrorResponse(res, "Failed to read position history");
   });
 });
 
@@ -1010,6 +1110,9 @@ describe("GET /api/v1/keepers/snapshot", () => {
       recorded: 0,
       skipped: 0,
       failures: [{ publicKey: PUBKEY, error: "rpc down" }],
+      hasMore: false,
+      nextCursor: null,
+      deadlineReached: false,
     });
     const res = makeRes();
     await keepersHandler(
@@ -1140,7 +1243,7 @@ describe("GET /api/v1/keepers/accrue", () => {
     );
 
     expect(res.statusCode).toBe(500);
-    expect(res.body).toEqual({ error: "Keeper operation failed" });
+    expectErrorResponse(res, "Keeper operation failed");
   });
 
   describe("without CRON_SECRET configured", () => {
@@ -1318,7 +1421,7 @@ describe("GET /api/v1/keepers/alert", () => {
     );
 
     expect(res.statusCode).toBe(500);
-    expect(res.body).toEqual({ error: "Keeper operation failed" });
+    expectErrorResponse(res, "Keeper operation failed");
   });
 });
 
@@ -1456,7 +1559,7 @@ describe("GET /api/v1/keepers/rebalance", () => {
     );
 
     expect(res.statusCode).toBe(500);
-    expect(res.body).toEqual({ error: "Keeper operation failed" });
+    expectErrorResponse(res, "Keeper operation failed");
   });
 });
 
@@ -1519,9 +1622,7 @@ describe("GET /api/v1/keepers/health", () => {
     );
 
     expect(res.statusCode).toBe(503);
-    expect(res.body).toEqual({
-      error: "Rate limiter unavailable; refusing to run",
-    });
+    expectErrorResponse(res, "Rate limiter unavailable; refusing to run");
   });
 });
 
@@ -1542,9 +1643,7 @@ describe("GET /api/v1/admin/vault-state", () => {
     );
 
     expect(res.statusCode).toBe(503);
-    expect(res.body).toEqual({
-      error: "Rate limiter unavailable; refusing to run",
-    });
+    expectErrorResponse(res, "Rate limiter unavailable; refusing to run");
   });
 
   it("is public — no cron bearer token required", async () => {
@@ -1614,5 +1713,141 @@ describe("GET /api/v1/admin/vault-state", () => {
     expect(res.statusCode).toBe(405);
     expect(res.headers["Allow"]).toBe("GET");
     expect(fetchCoordinatorState).not.toHaveBeenCalled();
+  });
+});
+
+describe("GET/POST /api/v1/keepers/doctor", () => {
+  const prevCronSecret = process.env.CRON_SECRET;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    resetRateLimitForTesting();
+    process.env.CRON_SECRET = "test-cron-secret";
+  });
+
+  afterEach(() => {
+    if (prevCronSecret === undefined) delete process.env.CRON_SECRET;
+    else process.env.CRON_SECRET = prevCronSecret;
+  });
+
+  it("requires cron bearer auth", async () => {
+    const res = makeRes();
+    await keepersHandler(
+      fakeReq({ query: { action: "doctor" }, method: "GET" }),
+      res
+    );
+    expect(res.statusCode).toBe(401);
+  });
+
+  it("returns 200 with structured report when all checks pass", async () => {
+    const res = makeRes();
+    await keepersHandler(
+      fakeReq({
+        query: { action: "doctor" },
+        method: "GET",
+        headers: { authorization: "Bearer test-cron-secret" },
+      }),
+      res
+    );
+
+    expect(res.statusCode).toBe(200);
+    expect(res.headers["Cache-Control"]).toBe("no-store");
+    expect(res.body).toMatchObject({
+      keeper: "migration",
+      status: "pass",
+      ok: true,
+    });
+    expect(runKeeperDoctor).toHaveBeenCalledWith(
+      expect.objectContaining({ keeper: "migration" })
+    );
+  });
+
+  it("returns 503 with structured report when doctor checks fail", async () => {
+    vi.mocked(runKeeperDoctor).mockResolvedValueOnce({
+      keeper: "migration",
+      network: "testnet",
+      checkedAt: "2026-11-20T00:00:00.000Z",
+      status: "fail",
+      ok: false,
+      checks: [
+        {
+          id: "vault_admin_match",
+          status: "fail",
+          summary: "Signer does not match vault admin",
+          remediation: "Use the vault admin key.",
+        },
+      ],
+      blockedReasons: [
+        "vault_admin_match: Signer does not match vault admin (Use the vault admin key.)",
+      ],
+    });
+
+    const res = makeRes();
+    await keepersHandler(
+      fakeReq({
+        query: { action: "doctor", keeper: "migration" },
+        method: "GET",
+        headers: { authorization: "Bearer test-cron-secret" },
+      }),
+      res
+    );
+
+    expect(res.statusCode).toBe(503);
+    expect(res.body).toMatchObject({
+      ok: false,
+      status: "fail",
+    });
+  });
+
+  it("returns 400 for an invalid keeper query parameter", async () => {
+    const res = makeRes();
+    await keepersHandler(
+      fakeReq({
+        query: { action: "doctor", keeper: "unknown" },
+        method: "GET",
+        headers: { authorization: "Bearer test-cron-secret" },
+      }),
+      res
+    );
+
+    expect(res.statusCode).toBe(400);
+    expect(runKeeperDoctor).not.toHaveBeenCalled();
+  });
+
+  it("answers 503 and records no heartbeat when rebalance returns blocked: true", async () => {
+    const prevKey = process.env.MERIDIAN_MIGRATION_KEEPER_SECRET_KEY;
+    process.env.MERIDIAN_MIGRATION_KEEPER_SECRET_KEY = "SKEY";
+    vi.mocked(runMigrationKeeper).mockResolvedValueOnce({
+      network: "testnet",
+      startedAt: "2026-11-20T00:00:00.000Z",
+      finishedAt: "2026-11-20T00:00:01.000Z",
+      discoveredVaults: 0,
+      migrations: [],
+      skipped: [],
+      failures: [],
+      blocked: true,
+      blockedReasons: ["vault_admin_match: mismatch"],
+    });
+
+    try {
+      const res = makeRes();
+      await keepersHandler(
+        fakeReq({
+          query: { action: "rebalance" },
+          method: "POST",
+          headers: { authorization: "Bearer test-cron-secret" },
+        }),
+        res
+      );
+
+      // A blocked run did nothing, so the scheduler must see a failure.
+      expect(res.statusCode).toBe(503);
+      expect(res.body).toMatchObject({ blocked: true });
+      expect(recordKeeperHeartbeat).not.toHaveBeenCalled();
+    } finally {
+      if (prevKey === undefined)
+        delete process.env.MERIDIAN_MIGRATION_KEEPER_SECRET_KEY;
+      else process.env.MERIDIAN_MIGRATION_KEEPER_SECRET_KEY = prevKey;
+    }
   });
 });
