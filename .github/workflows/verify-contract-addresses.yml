@@ -104,7 +104,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
         if: steps.plan.outputs.needs_build == 'true'
         with:
-          toolchain: stable
+          toolchain: 1.100.0
           targets: wasm32v1-none
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         if: steps.plan.outputs.needs_build == 'true'
@@ -128,11 +128,26 @@ jobs:
         env:
           STELLAR_CLI_VERSION: ${{ steps.stellar-cli-version.outputs.version }}
         run: cargo install --locked stellar-cli --version "$STELLAR_CLI_VERSION"
+      - name: Verify reproducible builds
+        # Builds every contract twice in clean target directories and fails
+        # unless both builds are byte-identical (#1421). The verified first
+        # build is staged for the comparison below, and the hash manifest is
+        # published as a workflow artifact.
+        if: steps.plan.outputs.needs_build == 'true'
+        run: pnpm verify:reproducible-build -- --build
+      - name: Upload reproducible build manifest
+        if: steps.plan.outputs.needs_build == 'true'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: reproducible-build-manifest
+          path: packages/contracts/target/reproducible-build.json
+          if-no-files-found: warn
       - name: Verify deployment bytecode matches source
         # Only runs when the plan found a new deployment (or for a manual full
         # audit). The live-state step above already checked the on-chain hashes
-        # against the manifest; this reproduces those hashes from source.
+        # against the manifest; this compares those hashes with the WASM the
+        # reproducible build just verified, without rebuilding over it.
         if: steps.plan.outputs.needs_build == 'true'
         env:
           VERIFY_BASE_SHA: ${{ github.event.pull_request.base.sha }}
-        run: pnpm verify:contracts -- --verify-bytecode
+        run: pnpm verify:contracts -- --verify-bytecode --no-build
