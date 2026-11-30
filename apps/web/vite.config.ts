@@ -65,23 +65,19 @@ export default defineConfig(({ command }) => {
     build: {
       sourcemap: sentryUploadEnabled ? "hidden" : false,
     },
-    // packages/shared's dist/constants.ts reads process.env.STELLAR_NETWORK for
-    // its Node-side (API) consumers. In dev, Vite serves that pre-built file to
-    // the browser as-is (via @fs/) rather than replacing process.env
-    // references, so `process` is genuinely undefined at runtime and the app
-    // fails to boot; defining it as an empty object there matches Node's own
-    // `undefined` lookup behavior for unset vars (constants.ts already falls
-    // back to "testnet" in that case). A production build needs the real
-    // value inlined instead: replacing it with an empty object here too meant
-    // the shipped frontend bundle always resolved to testnet regardless of
-    // what STELLAR_NETWORK was actually set to at build time, independent of
-    // any Vercel project setting.
+    // packages/shared's dist/constants.ts reads process.env.STELLAR_NETWORK, and
+    // Vite does not replace process.env references in the pre-built file it
+    // serves in dev, so `process` would be undefined in the browser and the
+    // app would fail to boot. Define an object carrying the real value in both
+    // modes: an unset variable still resolves to the mainnet default, and a
+    // dev server or E2E run started with STELLAR_NETWORK=testnet now sees
+    // testnet, which is what the network guard and the E2E fixtures compare
+    // against. A production build inlines the build-time value the same way.
     define: {
       "import.meta.env.VITE_APP_VERSION": JSON.stringify(appVersion),
-      "process.env":
-        command === "serve"
-          ? "{}"
-          : JSON.stringify({ STELLAR_NETWORK: process.env.STELLAR_NETWORK }),
+      "process.env": JSON.stringify({
+        STELLAR_NETWORK: process.env.STELLAR_NETWORK,
+      }),
     },
     server: {
       port: 3000,

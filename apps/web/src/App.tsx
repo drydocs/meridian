@@ -12,12 +12,31 @@ import { VaultPanel } from "./components/dashboard/VaultPanel";
 import { WalletConnect } from "./components/onboarding/WalletConnect";
 import { Toasts } from "./components/ui/Toasts";
 import { ErrorBoundary } from "./components/ui/ErrorBoundary";
+import { APP_NETWORK } from "@meridian/shared";
 import { useWalletStore } from "./store/wallet";
 import { useDocumentLanguage } from "./hooks/useDocumentLanguage";
 import { useMediaQuery } from "./hooks/useMediaQuery";
 import { useTranslation } from "react-i18next";
 import { NotFound } from "./pages/NotFound";
 import { useConnectivity } from "./hooks/useConnectivity";
+
+// The banner only matters on a mismatch, so its code stays out of the initial
+// bundle and loads when the gate below first renders it.
+const NetworkMismatchBanner = lazy(() =>
+  import("./components/ui/NetworkMismatchBanner").then((m) => ({
+    default: m.NetworkMismatchBanner,
+  }))
+);
+
+function NetworkMismatchGate() {
+  const { connected, walletNetwork } = useWalletStore();
+  if (!connected || walletNetwork === APP_NETWORK.network) return null;
+  return (
+    <Suspense fallback={null}>
+      <NetworkMismatchBanner />
+    </Suspense>
+  );
+}
 
 const AdminLogin = lazy(() =>
   import("./pages/AdminLogin").then((m) => ({ default: m.AdminLogin }))
@@ -271,6 +290,7 @@ export default function App() {
       >
         {t("common.skipToContent")}
       </a>
+      <NetworkMismatchGate />
       {page}
       <Toasts />
     </QueryClientProvider>
