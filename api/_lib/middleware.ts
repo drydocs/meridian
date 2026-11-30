@@ -238,7 +238,10 @@ export function applyCors(req: VercelRequest, res: VercelResponse): boolean {
   res.setHeader(REQUEST_ID_HEADER, getRequestId(req));
   res.setHeader("Access-Control-Allow-Origin", ALLOWED_ORIGIN);
   res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
-  res.setHeader("Access-Control-Allow-Headers", "Content-Type, X-Request-ID");
+  res.setHeader(
+    "Access-Control-Allow-Headers",
+    "Content-Type, X-Request-ID, Idempotency-Key"
+  );
   if (req.method === "OPTIONS") {
     res.status(204).end();
     return true;

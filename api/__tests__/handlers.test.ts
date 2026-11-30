@@ -242,6 +242,7 @@ import {
 import {
   buildDepositTx,
   buildWithdrawTx,
+  submitTx,
   runBlendAccrualKeeper,
   runMigrationKeeper,
   resolvePositions,
@@ -705,6 +706,39 @@ describe("POST /api/v1/tx/submit", () => {
       res
     );
     expect(res.body).toEqual({ hash: "HASH" });
+  });
+});
+
+describe("POST /api/v1/tx/submit Idempotency-Key", () => {
+  const send = async (headers: Record<string, string>) => {
+    const res = makeRes();
+    await txHandler(
+      fakeReq({
+        query: { action: "submit" },
+        method: "POST",
+        headers,
+        body: { xdr: "SIGNED" },
+      }),
+      res
+    );
+    return res;
+  };
+
+  it("submits once for a repeated key and replays the hash", async () => {
+    const headers = { "idempotency-key": "vercel-submit-1" };
+
+    const first = await send(headers);
+    const replay = await send(headers);
+
+    expect(replay.statusCode).toBe(first.statusCode);
+    expect(replay.body).toEqual({ hash: "HASH" });
+    expect(submitTx).toHaveBeenCalledTimes(1);
+  });
+
+  it("rejects a malformed key with 400 before submitting", async () => {
+    const res = await send({ "idempotency-key": "not a valid key" });
+    expect(res.statusCode).toBe(400);
+    expect(submitTx).not.toHaveBeenCalled();
   });
 });
 

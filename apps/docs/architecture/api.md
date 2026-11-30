@@ -34,6 +34,22 @@ backward-compatible access.
 
 The codes, their causes and the recommended client action for each are listed in the [API Error Reference](./api-errors.md).
 
+## Idempotency
+
+The transaction routes `POST /api/v1/tx/deposit`, `withdraw`, `add-trustline`, `set-paused`, and `submit` accept an optional `Idempotency-Key` header, so a client can retry after a timeout without building or submitting twice. The key is 1 to 255 letters, digits, or `. _ : -`; use a fresh random value for each logical operation.
+
+| Situation                                                      | Response                                                     |
+| -------------------------------------------------------------- | ------------------------------------------------------------ |
+| First request with a key                                       | Runs normally and stores a successful response for 24 hours  |
+| Repeat with the same key and body                              | The stored response, without building or submitting again    |
+| Same key, different body                                       | `409`                                                        |
+| Same key while the first request is still running              | `409`                                                        |
+| First request failed (any non-2xx response)                    | The key is released, so a retry with the same key runs again |
+| Key does not match the allowed pattern                         | `400`                                                        |
+| Redis unavailable, or not configured on a deployed environment | `503`; the request does not run                              |
+
+Keys are scoped per route and per network. Requests without the header behave as before. The store is Upstash Redis on deployed environments; local development without Upstash credentials uses an in-memory store that is lost on restart.
+
 ## Endpoints
 
 The machine-readable OpenAPI specification lives at [`docs/openapi.yaml`](https://github.com/drydocs/meridian/blob/main/docs/openapi.yaml). It is an OpenAPI 3.1 document covering every public `/api/v1` route, and CI fails when a handler and the document disagree. The "Updating the OpenAPI schema" section of `CONTRIBUTING.md` explains how to change it.
