@@ -44,7 +44,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     if (!vaultId)
       return sendResponse(req, res, 400, { error: "vaultId is required" });
 
-    const result = await handleGetAdminHistory(vaultId);
+    const rawCursor = req.query["cursor"];
+    if (Array.isArray(rawCursor))
+      return sendResponse(req, res, 400, { error: "Invalid cursor", vaultId });
+    const result = await handleGetAdminHistory(vaultId, rawCursor);
     if (result.status === 200) {
       res.setHeader("Cache-Control", HISTORY_CACHE_CONTROL);
     }

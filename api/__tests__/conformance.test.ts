@@ -118,7 +118,10 @@ vi.mock("@meridian/stellar-sdk-helpers", async (importOriginal) => {
     })),
     assertRequiredTrustlines: vi.fn().mockResolvedValue(undefined),
     fetchCoordinatorState: vi.fn(async () => FIXTURE_COORDINATOR_STATE),
-    getAdminActionHistory: vi.fn(async () => FIXTURE_ADMIN_ACTIONS),
+    getAdminActionHistoryPage: vi.fn(async () => ({
+      actions: FIXTURE_ADMIN_ACTIONS,
+      nextCursor: null,
+    })),
     loadKeeperHeartbeatStore: vi.fn(() => ({})),
     getKeeperHeartbeat: vi.fn(async () => 1700000000000),
     isKeeperHealthy: vi.fn(() => true),
@@ -202,14 +205,16 @@ function normalizeBody(body: unknown): unknown {
 
 function parseUrl(rawUrl: string): {
   pathname: string;
-  query: Record<string, string>;
+  query: Record<string, string | string[]>;
 } {
   const [pathname, search] = rawUrl.split("?");
-  const query: Record<string, string> = {};
+  const query: Record<string, string | string[]> = {};
   if (search) {
     const sp = new URLSearchParams(search);
     for (const [k, v] of sp.entries()) {
-      query[k] = v;
+      // Vercel hands a repeated parameter to the handler as an array.
+      const previous = query[k];
+      query[k] = previous === undefined ? v : [...[previous].flat(), v];
     }
   }
   return { pathname: pathname ?? "", query };
@@ -729,6 +734,24 @@ describe("Cross-Implementation API Conformance Suite (#1298)", () => {
         const { vercel, fastify } = await assertConformance({
           method: "GET",
           url: "/api/v1/admin/history",
+        });
+        expect(vercel.status).toBe(400);
+        expect(fastify.status).toBe(400);
+      });
+
+      it("success: returns the next cursor slot on every page", async () => {
+        const { vercel } = await assertConformance({
+          method: "GET",
+          url: "/api/v1/admin/history?vaultId=meridian-usdc&cursor=abc",
+        });
+        expect(vercel.status).toBe(200);
+        expect(vercel.body).toHaveProperty("nextCursor", null);
+      });
+
+      it("error: returns 400 when the cursor parameter is repeated", async () => {
+        const { vercel, fastify } = await assertConformance({
+          method: "GET",
+          url: "/api/v1/admin/history?vaultId=meridian-usdc&cursor=a&cursor=b",
         });
         expect(vercel.status).toBe(400);
         expect(fastify.status).toBe(400);
