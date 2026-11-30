@@ -85,10 +85,8 @@ describe("buildApp", () => {
   });
 
   it("rate limits with the configured budget and answers 429 in the API error shape", async () => {
-    const server = await build({
-      rateLimitMax: 1,
-      rateLimitTimeWindow: "1 minute",
-    });
+    vi.stubEnv("RATE_LIMIT_READ_LIMIT", "1");
+    const server = await build({});
 
     const first = await server.inject({ method: "GET", url: "/health" });
     const second = await server.inject({ method: "GET", url: "/health" });
