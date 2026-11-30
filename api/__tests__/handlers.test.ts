@@ -1070,6 +1070,9 @@ describe("GET /api/v1/keepers/snapshot", () => {
       recorded: 0,
       skipped: 0,
       failures: [{ publicKey: PUBKEY, error: "rpc down" }],
+      hasMore: false,
+      nextCursor: null,
+      deadlineReached: false,
     });
     const res = makeRes();
     await keepersHandler(
