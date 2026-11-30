@@ -1,4 +1,4 @@
-import type { FastifyPluginAsync } from "fastify";
+import type { FastifyPluginAsync, FastifyRequest } from "fastify";
 import {
   handleDepositRequest,
   handleWithdrawRequest,
@@ -8,9 +8,19 @@ import {
   handleQuoteRequest,
 } from "@meridian/api-core";
 
+// A repeated header arrives as one comma-joined string, which the key check
+// rejects, so only a missing header means "no idempotency".
+function idempotencyOptions(req: FastifyRequest) {
+  const key = req.headers["idempotency-key"];
+  return typeof key === "string" ? { idempotencyKey: key } : {};
+}
+
 export const txRoute: FastifyPluginAsync = async (app) => {
   app.post("/deposit", async (req, reply) => {
-    const result = await handleDepositRequest(req.body);
+    const result = await handleDepositRequest(
+      req.body,
+      idempotencyOptions(req)
+    );
     if (result.error) {
       req.log.error({ err: result.error }, "[tx/deposit] build failed");
     }
@@ -18,7 +28,10 @@ export const txRoute: FastifyPluginAsync = async (app) => {
   });
 
   app.post("/withdraw", async (req, reply) => {
-    const result = await handleWithdrawRequest(req.body);
+    const result = await handleWithdrawRequest(
+      req.body,
+      idempotencyOptions(req)
+    );
     if (result.error) {
       req.log.error({ err: result.error }, "[tx/withdraw] build failed");
     }
@@ -26,7 +39,10 @@ export const txRoute: FastifyPluginAsync = async (app) => {
   });
 
   app.post("/add-trustline", async (req, reply) => {
-    const result = await handleAddTrustlineRequest(req.body);
+    const result = await handleAddTrustlineRequest(
+      req.body,
+      idempotencyOptions(req)
+    );
     if (result.error) {
       req.log.error({ err: result.error }, "[tx/add-trustline] build failed");
     }
@@ -34,7 +50,10 @@ export const txRoute: FastifyPluginAsync = async (app) => {
   });
 
   app.post("/set-paused", async (req, reply) => {
-    const result = await handleSetPausedRequest(req.body);
+    const result = await handleSetPausedRequest(
+      req.body,
+      idempotencyOptions(req)
+    );
     if (result.error) {
       req.log.error({ err: result.error }, "[tx/set-paused] build failed");
     }
@@ -42,7 +61,7 @@ export const txRoute: FastifyPluginAsync = async (app) => {
   });
 
   app.post("/submit", async (req, reply) => {
-    const result = await handleSubmitRequest(req.body);
+    const result = await handleSubmitRequest(req.body, idempotencyOptions(req));
     if (result.error) {
       req.log.error({ err: result.error }, "[tx/submit] failed");
     }

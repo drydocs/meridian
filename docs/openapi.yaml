@@ -190,12 +190,16 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "405":
           $ref: "#/components/responses/MethodNotAllowed"
+        "409":
+          $ref: "#/components/responses/IdempotencyConflict"
         "429":
           $ref: "#/components/responses/RateLimited"
         "500":
           $ref: "#/components/responses/InternalError"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
   /api/v1/tx/withdraw:
     post:
       operationId: buildWithdrawTx
@@ -219,12 +223,16 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "405":
           $ref: "#/components/responses/MethodNotAllowed"
+        "409":
+          $ref: "#/components/responses/IdempotencyConflict"
         "429":
           $ref: "#/components/responses/RateLimited"
         "500":
           $ref: "#/components/responses/InternalError"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
   /api/v1/tx/add-trustline:
     post:
       operationId: buildAddTrustlineTx
@@ -248,12 +256,16 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "405":
           $ref: "#/components/responses/MethodNotAllowed"
+        "409":
+          $ref: "#/components/responses/IdempotencyConflict"
         "429":
           $ref: "#/components/responses/RateLimited"
         "500":
           $ref: "#/components/responses/InternalError"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
   /api/v1/tx/set-paused:
     post:
       operationId: buildSetPausedTx
@@ -277,12 +289,16 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "405":
           $ref: "#/components/responses/MethodNotAllowed"
+        "409":
+          $ref: "#/components/responses/IdempotencyConflict"
         "429":
           $ref: "#/components/responses/RateLimited"
         "500":
           $ref: "#/components/responses/InternalError"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
   /api/v1/tx/quote:
     post:
       operationId: quoteVaultAction
@@ -341,12 +357,16 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "405":
           $ref: "#/components/responses/MethodNotAllowed"
+        "409":
+          $ref: "#/components/responses/IdempotencyConflict"
         "429":
           $ref: "#/components/responses/RateLimited"
         "500":
           $ref: "#/components/responses/InternalError"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
   /api/v1/keepers/health:
     get:
       operationId: getKeeperHealth
@@ -1310,8 +1330,28 @@ components:
         application/json:
           schema:
             $ref: "#/components/schemas/ErrorResponse"
+    IdempotencyConflict:
+      description: >-
+        The Idempotency-Key was already used with a different request body, or a request with this
+        key is still processing
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
   securitySchemes:
     cronBearer:
       type: http
       scheme: bearer
       description: The CRON_SECRET bearer token used by scheduled keeper invocations.
+  parameters:
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: false
+      description: >-
+        Makes the request safe to retry. A repeat with the same key and body replays the first
+        successful response for 24 hours without building or submitting again; the same key with a
+        different body returns 409. 1 to 255 letters, digits, or . _ : -
+      schema:
+        type: string
+        pattern: ^[A-Za-z0-9_.:-]{1,255}$
