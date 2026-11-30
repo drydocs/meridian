@@ -88,6 +88,10 @@ export function VaultPanel() {
 
   const [tab, setTab] = useState<Tab>("deposit");
   const [amount, setAmount] = useState("");
+  // One withdraw amount per vault, so each position row is independent.
+  const [withdrawAmounts, setWithdrawAmounts] = useState<
+    Record<string, string>
+  >({});
   // Deposit-time gate. useWalletConnect's gate only fires from the connect
   // button, so a wallet already connected elsewhere (e.g. via AdminLogin,
   // which skips the disclosure) would otherwise reach this deposit button
@@ -116,15 +120,17 @@ export function VaultPanel() {
   // Route to the server's recommendation: the highest-APY vault Meridian can
   // actually deposit into (excludes display-only protocols and risky pools).
   const bestVault = vaults?.find((v) => v.id === data?.recommendedVaultId);
-  // Deposits and withdrawals both target the recommended vault. A position
-  // in some other vault must not be shown or withdrawn here: its share price
-  // does not match bestVault, so the withdraw tab would display the wrong
-  // balance and the contract would revert.
+  // Deposits target the recommended vault.
   const position = bestVault
     ? positions.find((p) => p.vaultId === bestVault.id)
     : undefined;
   const hasPosition =
     position && Number.isFinite(position.deposited) && position.deposited > 0;
+  // Every position the wallet holds is shown and withdrawable, whichever vault
+  // is recommended. Each withdraw is priced against that position's own vault.
+  const heldPositions = positions.filter(
+    (p) => Number.isFinite(p.deposited) && p.deposited > 0
+  );
 
   async function handleDeposit() {
     if (!amount || !bestVault) return;
@@ -155,25 +161,26 @@ export function VaultPanel() {
     }
   }
 
-  async function handleWithdraw() {
-    if (!amount || !bestVault || !position) return;
-    if (position.vaultId !== bestVault.id) return;
-    const canonicalAmount = parseMoneyInput(amount, i18n.language);
+  async function handleWithdraw(held: (typeof positions)[number]) {
+    const vault = vaults?.find((v) => v.id === held.vaultId);
+    const rawAmount = withdrawAmounts[held.vaultId] ?? "";
+    if (!rawAmount || !vault) return;
+    const canonicalAmount = parseMoneyInput(rawAmount, i18n.language);
     if (
       canonicalAmount === null ||
       canonicalAmount === "" ||
-      Number(canonicalAmount) > position.shares
+      Number(canonicalAmount) > held.shares
     ) {
       return;
     }
     const ok = await withdraw(
       canonicalAmount,
-      bestVault.id,
-      bestVault.asset,
+      vault.id,
+      vault.asset,
       undefined
     );
     if (ok) {
-      setAmount("");
+      setWithdrawAmounts((prev) => ({ ...prev, [held.vaultId]: "" }));
       refetchBalance();
     }
   }
@@ -181,6 +188,7 @@ export function VaultPanel() {
   function handleTabChange(next: Tab) {
     setTab(next);
     setAmount("");
+    setWithdrawAmounts({});
   }
 
   async function retryActivity(activity: LocalActivity) {
@@ -192,7 +200,7 @@ export function VaultPanel() {
         undefined,
         hasAcceptedRiskDisclosure()
       );
-    } else if (position && activity.vaultId === bestVault?.id) {
+    } else if (heldPositions.some((p) => p.vaultId === activity.vaultId)) {
       await withdraw(activity.amount, activity.vaultId, activity.asset);
     }
   }
@@ -275,22 +283,43 @@ export function VaultPanel() {
         )}
       </div>
 
-      {/* Position summary */}
-      {connected && hasPosition && position && (
-        <PositionSummary
-          position={position}
-          lastUpdated={positionsUpdatedAt}
-          isStale={positionsStale}
-        />
-      )}
-
-      {/* Position PnL & yield breakdown */}
-      {connected && hasPosition && position && (
-        <PositionPnlCard position={position} />
-      )}
+      {/* One summary and PnL card per position, each under its own vault */}
+      {connected &&
+        heldPositions.map((held) => {
+          const heldVault = vaults?.find((v) => v.id === held.vaultId);
+          return (
+            <section
+              key={held.vaultId}
+              data-testid={`position-${held.vaultId}`}
+              aria-label={heldVault?.label ?? held.vaultId}
+            >
+              <div className="mx-4 mt-5 flex flex-wrap items-center gap-2 sm:mx-7">
+                <p className="text-sm font-semibold text-paper">
+                  {heldVault?.label ?? held.vaultId}
+                </p>
+                {heldVault && (
+                  <span className="text-xs text-gray-400">
+                    {PROTOCOL_LABEL[heldVault.protocol] ?? heldVault.protocol}
+                  </span>
+                )}
+                {held.vaultId === bestVault?.id && (
+                  <span className="inline-flex items-center rounded-full border border-emerald-500/20 bg-emerald-500/10 px-2 py-0.5 text-xs font-medium text-emerald-400">
+                    {t("vaultPanel.recommended")}
+                  </span>
+                )}
+              </div>
+              <PositionSummary
+                position={held}
+                lastUpdated={positionsUpdatedAt}
+                isStale={positionsStale}
+              />
+              <PositionPnlCard position={held} />
+            </section>
+          );
+        })}
 
       {/* Yield history: position value over time, by protocol */}
-      {connected && hasPosition && position && (
+      {connected && heldPositions.length > 0 && (
         <Suspense
           fallback={
             <div className="mx-4 my-5 h-48 rounded-xl border border-gray-800 bg-gray-900/50 animate-pulse sm:mx-7" />
@@ -443,34 +472,66 @@ export function VaultPanel() {
             className="outline-none"
           >
             {tab === "deposit" ? (
-              <DepositTab
-                amount={amount}
-                onAmountChange={setAmount}
-                onAmountKeyDown={onAmountKeyDown}
-                bestVault={bestVault}
-                position={position}
-                hasPosition={!!hasPosition}
-                isDepositing={isDepositing}
-                isSigning={isSigning}
-                onCancel={cancelPending}
-                onSubmit={handleDeposit}
-                availableBalance={availableBalance}
-                isBalanceError={balanceError}
-                onRetryBalance={refetchBalance}
-              />
+              <>
+                {bestVault && (
+                  <p
+                    data-testid="deposit-target"
+                    className="mb-4 rounded-lg border border-emerald-500/20 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-300"
+                  >
+                    {t("vaultPanel.depositTarget")} {bestVault.label}
+                  </p>
+                )}
+                <DepositTab
+                  amount={amount}
+                  onAmountChange={setAmount}
+                  onAmountKeyDown={onAmountKeyDown}
+                  bestVault={bestVault}
+                  position={position}
+                  hasPosition={!!hasPosition}
+                  isDepositing={isDepositing}
+                  isSigning={isSigning}
+                  onCancel={cancelPending}
+                  onSubmit={handleDeposit}
+                  availableBalance={availableBalance}
+                  isBalanceError={balanceError}
+                  onRetryBalance={refetchBalance}
+                />
+              </>
+            ) : heldPositions.length === 0 ? (
+              <p className="text-sm text-gray-400 py-2">
+                {t("vaultPanel.position")}
+              </p>
             ) : (
-              <WithdrawTab
-                amount={amount}
-                onAmountChange={setAmount}
-                onAmountKeyDown={onAmountKeyDown}
-                bestVault={bestVault}
-                position={position}
-                hasPosition={!!hasPosition}
-                isWithdrawing={isWithdrawing}
-                isSigning={isSigning}
-                onCancel={cancelPending}
-                onSubmit={handleWithdraw}
-              />
+              <div className="space-y-6">
+                {heldPositions.map((held) => {
+                  const heldVault = vaults?.find((v) => v.id === held.vaultId);
+                  return (
+                    <div key={held.vaultId} className="space-y-3">
+                      <p className="text-sm font-semibold text-paper">
+                        {heldVault?.label ?? held.vaultId}
+                      </p>
+                      <WithdrawTab
+                        idSuffix={held.vaultId}
+                        amount={withdrawAmounts[held.vaultId] ?? ""}
+                        onAmountChange={(value) =>
+                          setWithdrawAmounts((prev) => ({
+                            ...prev,
+                            [held.vaultId]: value,
+                          }))
+                        }
+                        onAmountKeyDown={onAmountKeyDown}
+                        vault={heldVault}
+                        position={held}
+                        hasPosition
+                        isWithdrawing={isWithdrawing}
+                        isSigning={isSigning}
+                        onCancel={cancelPending}
+                        onSubmit={() => void handleWithdraw(held)}
+                      />
+                    </div>
+                  );
+                })}
+              </div>
             )}
           </div>
         )}

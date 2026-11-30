@@ -45,6 +45,8 @@
       "failureDescription": "We couldn't retrieve the latest vault data. Check your network connection and try again."
     },
     "yourPosition": "Your Position",
+    "recommended": "Recommended",
+    "depositTarget": "Depositing to",
     "earned": "Earned",
     "connectUSDC": "Connect your wallet to deposit USDC and start earning yield automatically.",
     "amount": "Amount",
