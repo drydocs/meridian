@@ -350,9 +350,29 @@ Read-only status of both scheduled keepers, for the admin dashboard's Keeper Hea
 
 `lastSuccessMs` is `null` until that keeper's endpoint (`/api/v1/keepers/accrue` or `/rebalance`) has completed a run with zero failures at least once. See `keeper-heartbeat.ts` for the definition. `healthy` is `false` whenever `lastSuccessMs` is `null` or more than 2x the keeper's own schedule interval old, matching `.github/workflows/keepers.yml`'s cron cadence.
 
+### `GET /api/v1/vaults?view=state`
+
+Public coordinator vault state used by deposit and withdraw slippage calculations and by the public status page. It returns the active adapter, total shares, total assets and the pause flag. Responses are edge-cacheable for 10 seconds.
+
+### `GET /api/v1/vaults?view=history`
+
+The coordinator vault's admin action history, newest first, 50 actions per page. It is public: the actions are on-chain operations that anyone can read from Horizon, and the status page shows them to depositors. Pass `vaultId` (required) and, for the next page, the `cursor` from the previous response's `nextCursor`. A repeated `cursor` parameter returns 400, and an unknown vault returns 404. Responses are edge-cacheable for 30 seconds.
+
+### Admin sign-in
+
+Admin sign-in is a challenge, sign and verify exchange with the wallet. No password or API key is involved.
+
+1. `POST /api/v1/admin/challenge` accepts `{ "address": "G..." }` and returns `{ "challenge", "expiresAt" }`. The challenge is single use and expires after 5 minutes.
+2. The wallet signs the challenge as a SEP-53 message (Freighter's `signMessage`). A signature over the raw challenge text is rejected.
+3. `POST /api/v1/admin/verify` accepts `{ "address", "challenge", "signature" }` with the base64 signature. It checks the signature, consumes the challenge, reads the live `get_admin()` and returns `{ "token", "expiresAt" }` only when the address is the current admin. A wrong signature or an expired or reused challenge returns 401, and a wallet that is not the admin returns 403.
+
+The token is sent as `Authorization: Bearer <token>` and lasts 15 minutes. Every protected request re-reads `get_admin()`, so rotating the admin revokes access immediately. A missing, malformed or expired token returns 401 and a token for a former admin returns 403. A scheme other than `Bearer` is treated as a missing token.
+
+The server needs `MERIDIAN_ADMIN_SESSION_SECRET` set to at least 32 characters. Without a long enough secret, `verify` returns 503 and no session can be issued. Vercel also needs Upstash Redis so a challenge issued by one serverless invocation can be consumed by another.
+
 ### `GET /api/v1/admin/vault-state`
 
-Read-only coordinator vault state for the admin dashboard's Vault State card ([#615](https://github.com/drydocs/meridian/issues/615)): active adapter/protocol, total shares, total assets, and the pause flag. It is public, for the same reason as `/api/v1/keepers/health`, and it exposes the same on-chain data `/api/v1/vaults` already surfaces, just reshaped for the admin view.
+Coordinator vault state for the admin dashboard's Vault State card ([#615](https://github.com/drydocs/meridian/issues/615)), behind the admin session: active adapter and protocol, total shares, total assets, and the pause flag. The same state is public at `GET /api/v1/vaults?view=state`.
 
 **Response**
 
@@ -366,7 +386,11 @@ Read-only coordinator vault state for the admin dashboard's Vault State card ([#
 }
 ```
 
-Returns 404 if no Meridian coordinator vault is configured for the current network, or 503 if the on-chain read fails.
+Returns 401 or 403 when the session check fails, 404 if no Meridian coordinator vault is configured for the current network, or 503 if the on-chain read fails.
+
+### `GET /api/v1/admin/history`
+
+The same page as `GET /api/v1/vaults?view=history` (same `vaultId` and `cursor` parameters), behind the admin session and never cached. Returns 401 or 403 when the session check fails.
 
 ## Serverless vs Fastify
 

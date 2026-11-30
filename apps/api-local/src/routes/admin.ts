@@ -1,18 +1,53 @@
 import type { FastifyPluginAsync } from "fastify";
 import {
-  handleGetAdminHistory,
+  createAdminChallenge,
+  handleGetProtectedAdminHistory,
   handleGetVaultState,
-  HISTORY_CACHE_CONTROL,
+  verifyAdminChallenge,
 } from "@meridian/api-core";
 
 export const adminRoute: FastifyPluginAsync = async (app) => {
-  app.get("/vault-state", async (req, reply) => {
-    const result = await handleGetVaultState();
-    if (result.error) {
-      req.log.error(result.error, "[admin] failed to read vault state");
-    }
-    reply.header("Cache-Control", "no-store");
+  app.post("/challenge", async (req, reply) => {
+    const body = req.body as Record<string, unknown> | null | undefined;
+    const address =
+      typeof body?.address === "string" ? body.address : undefined;
+    if (!address) return reply.code(400).send({ error: "address is required" });
+    const result = await createAdminChallenge(address);
+    if (result.error)
+      req.log.error(result.error, "[admin] challenge creation failed");
     return reply.code(result.status).send(result.body);
+  });
+
+  app.post("/verify", async (req, reply) => {
+    const body = req.body as Record<string, unknown> | null | undefined;
+    const address =
+      typeof body?.address === "string" ? body.address : undefined;
+    const challenge =
+      typeof body?.challenge === "string" ? body.challenge : undefined;
+    const signature =
+      typeof body?.signature === "string" ? body.signature : undefined;
+    if (!address || !challenge || !signature) {
+      return reply
+        .code(400)
+        .send({ error: "address, challenge and signature are required" });
+    }
+    const result = await verifyAdminChallenge({
+      address,
+      challenge,
+      signature,
+    });
+    if (result.error) req.log.error(result.error, "[admin] verify failed");
+    return reply.code(result.status).send(result.body);
+  });
+
+  app.get("/vault-state", async (req, reply) => {
+    const result = await handleGetVaultState(req.headers.authorization);
+    if (result.error)
+      req.log.error(result.error, "[admin] failed to read vault state");
+    return reply
+      .header("Cache-Control", "no-store")
+      .code(result.status)
+      .send(result.body);
   });
 
   app.get("/history", async (req, reply) => {
@@ -25,14 +60,17 @@ export const adminRoute: FastifyPluginAsync = async (app) => {
       return reply.code(400).send({ error: "Invalid cursor", vaultId });
     }
 
-    const result = await handleGetAdminHistory(vaultId, cursor);
-    if (result.error) {
+    const result = await handleGetProtectedAdminHistory(
+      vaultId,
+      req.headers.authorization,
+      cursor
+    );
+    if (result.error)
       req.log.error(result.error, "[admin] failed to read admin history");
-    }
-    if (result.status === 200) {
-      reply.header("Cache-Control", HISTORY_CACHE_CONTROL);
-    }
-    return reply.code(result.status).send(result.body);
+    return reply
+      .header("Cache-Control", "no-store")
+      .code(result.status)
+      .send(result.body);
   });
 
   for (const url of ["/vault-state", "/history"]) {
@@ -43,6 +81,18 @@ export const adminRoute: FastifyPluginAsync = async (app) => {
         reply
           .code(405)
           .header("Allow", "GET")
+          .send({ error: "Method not allowed" }),
+    });
+  }
+
+  for (const url of ["/challenge", "/verify"]) {
+    app.route({
+      method: ["GET", "PUT", "PATCH", "DELETE"],
+      url,
+      handler: async (_req, reply) =>
+        reply
+          .code(405)
+          .header("Allow", "POST")
           .send({ error: "Method not allowed" }),
     });
   }
