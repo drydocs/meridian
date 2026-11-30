@@ -3,6 +3,7 @@ import {
   DepositRequestSchema,
   WithdrawRequestSchema,
   TrustlineRequestSchema,
+  SetPausedRequestSchema,
   SubmitRequestSchema,
   QuoteRequestSchema,
   DEFAULT_SLIPPAGE_BPS,
@@ -13,6 +14,7 @@ import {
   buildDepositTx,
   buildWithdrawTx,
   buildAddTrustlineTx,
+  buildSetPausedTx,
   submitTx,
   ContractSimulationError,
   assertRequiredTrustlines,
@@ -189,6 +191,32 @@ export async function handleAddTrustlineRequest(
     return { status: 200, body: result };
   } catch (err) {
     return txFailureResult(err, "Failed to build trustline transaction");
+  }
+}
+
+/**
+ * Builds the unsigned `set_paused` transaction for the admin dashboard. The
+ * route does not decide who may pause: the vault contract rejects the call
+ * unless the source account is its admin, so a non-admin gets a transaction
+ * that fails simulation or submission.
+ */
+export async function handleSetPausedRequest(
+  body: unknown
+): Promise<RouteResult> {
+  const parsed = SetPausedRequestSchema.safeParse(body);
+  if (!parsed.success) {
+    return { status: 400, body: { error: formatZodError(parsed.error) } };
+  }
+
+  try {
+    const { walletAddress, vaultId, paused } = parsed.data;
+    const result = await withUpstreamDeadline(
+      () => buildSetPausedTx(vaultId, walletAddress, paused, APP_NETWORK),
+      "pause transaction"
+    );
+    return { status: 200, body: result };
+  } catch (err) {
+    return txFailureResult(err, "Failed to build pause transaction");
   }
 }
 

@@ -4,6 +4,7 @@ import {
   handleWithdrawRequest,
   handleAddTrustlineRequest,
   handleSubmitRequest,
+  handleSetPausedRequest,
   handleQuoteRequest,
 } from "@meridian/api-core";
 
@@ -32,6 +33,14 @@ export const txRoute: FastifyPluginAsync = async (app) => {
     reply.code(result.status).send(result.body);
   });
 
+  app.post("/set-paused", async (req, reply) => {
+    const result = await handleSetPausedRequest(req.body);
+    if (result.error) {
+      req.log.error({ err: result.error }, "[tx/set-paused] build failed");
+    }
+    reply.code(result.status).send(result.body);
+  });
+
   app.post("/submit", async (req, reply) => {
     const result = await handleSubmitRequest(req.body);
     if (result.error) {
@@ -51,6 +60,7 @@ export const txRoute: FastifyPluginAsync = async (app) => {
     "/deposit",
     "/withdraw",
     "/add-trustline",
+    "/set-paused",
     "/submit",
     "/quote",
   ]) {

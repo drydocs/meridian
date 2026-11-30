@@ -184,6 +184,15 @@ export const api = {
       method: "POST",
       body: JSON.stringify(body),
     }),
+  buildSetPaused: (body: {
+    walletAddress: string;
+    vaultId: string;
+    paused: boolean;
+  }) =>
+    apiFetch<{ xdr: string; fee: string }>("/api/v1/tx/set-paused", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
   submitTx: (body: { xdr: string }) =>
     apiFetch<{
       hash: string;

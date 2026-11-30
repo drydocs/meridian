@@ -3,6 +3,7 @@ import {
   handleDepositRequest,
   handleWithdrawRequest,
   handleSubmitRequest,
+  handleSetPausedRequest,
   handleAddTrustlineRequest,
   handleQuoteRequest,
 } from "@meridian/api-core";
@@ -24,6 +25,7 @@ const ACTIONS = {
   withdraw: handleWithdrawRequest,
   submit: handleSubmitRequest,
   "add-trustline": handleAddTrustlineRequest,
+  "set-paused": handleSetPausedRequest,
   quote: handleQuoteRequest,
 } as const;
 

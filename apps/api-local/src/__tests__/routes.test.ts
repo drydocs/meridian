@@ -28,6 +28,7 @@ vi.mock("@meridian/stellar-sdk-helpers", async (importOriginal) => {
     buildDepositTx: vi.fn(),
     buildWithdrawTx: vi.fn(),
     buildAddTrustlineTx: vi.fn(),
+    buildSetPausedTx: vi.fn(),
     // Prices the slippage floor when a build request omits its minimum.
     quoteVaultAction: vi.fn(async ({ action }: { action: string }) => ({
       action,
@@ -94,6 +95,7 @@ import {
   buildDepositTx,
   buildWithdrawTx,
   buildAddTrustlineTx,
+  buildSetPausedTx,
   quoteVaultAction,
   submitTx,
   fetchAllVaults,
@@ -436,6 +438,64 @@ describe("POST /api/v1/tx/withdraw", () => {
       body: JSON.stringify(validBody),
     });
     expect(res.statusCode).toBe(500);
+  });
+});
+
+describe("POST /api/v1/tx/set-paused", () => {
+  const body = {
+    walletAddress: WALLET,
+    vaultId: "meridian-usdc",
+    paused: true,
+  };
+  const post = (app: ReturnType<typeof buildApp>, payload: unknown) =>
+    app.inject({
+      method: "POST",
+      url: "/api/v1/tx/set-paused",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+
+  it("returns 200 with the unsigned transaction from the SDK", async () => {
+    const app = buildApp();
+    vi.mocked(buildSetPausedTx).mockResolvedValue({
+      xdr: "PAUSEXDR",
+      fee: "100",
+    });
+
+    const res = await post(app, body);
+
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toEqual({ xdr: "PAUSEXDR", fee: "100" });
+    expect(buildSetPausedTx).toHaveBeenCalledWith(
+      "meridian-usdc",
+      WALLET,
+      true,
+      expect.anything()
+    );
+  });
+
+  it("returns 400 when paused is not a boolean", async () => {
+    const app = buildApp();
+    const res = await post(app, { ...body, paused: "yes" });
+    expect(res.statusCode).toBe(400);
+  });
+
+  it("returns 500 when the SDK throws", async () => {
+    const app = buildApp();
+    vi.mocked(buildSetPausedTx).mockRejectedValue(
+      new Error("vault lookup failed")
+    );
+    const res = await post(app, body);
+    expect(res.statusCode).toBe(500);
+  });
+
+  it("answers 405 for a GET", async () => {
+    const app = buildApp();
+    const res = await app.inject({
+      method: "GET",
+      url: "/api/v1/tx/set-paused",
+    });
+    expect(res.statusCode).toBe(405);
   });
 });
 

@@ -155,7 +155,18 @@
       "status": "Statut",
       "active": "Actif",
       "paused": "En pause",
-      "loadError": "Impossible de charger l'état du coffre."
+      "loadError": "Impossible de charger l'état du coffre.",
+      "pause": "Mettre le coffre en pause",
+      "unpause": "Reprendre le coffre",
+      "confirmPausePrompt": "La pause arrête les nouveaux dépôts jusqu'à la reprise du coffre.",
+      "confirmUnpausePrompt": "La reprise permet aux dépôts de recommencer.",
+      "typeToConfirm": "Saisissez {{text}} pour confirmer.",
+      "buildingTx": "Préparation de la transaction...",
+      "signingTx": "En attente de la signature de votre portefeuille...",
+      "success": "L'état du coffre a été mis à jour.",
+      "viewTx": "Voir la transaction",
+      "close": "Fermer",
+      "pauseFailed": "La transaction de pause a échoué. Réessayez."
     }
   },
 

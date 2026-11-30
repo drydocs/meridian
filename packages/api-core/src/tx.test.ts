@@ -15,6 +15,7 @@ vi.mock("@meridian/stellar-sdk-helpers", async (importOriginal) => ({
   ).TransactionOutcomeUnknownError,
   buildDepositTx: vi.fn(async () => ({ xdr: "DEPOSIT_XDR", fee: "100" })),
   buildWithdrawTx: vi.fn(async () => ({ xdr: "WITHDRAW_XDR", fee: "100" })),
+  buildSetPausedTx: vi.fn(async () => ({ xdr: "PAUSE_XDR", fee: "100" })),
   buildAddTrustlineTx: vi.fn(async () => ({ xdr: "TRUST_XDR" })),
   submitTx: vi.fn(async () => ({ hash: "HASH" })),
   assertRequiredTrustlines: vi.fn(async () => undefined),
@@ -39,6 +40,7 @@ import {
   handleDepositRequest,
   handleWithdrawRequest,
   handleAddTrustlineRequest,
+  handleSetPausedRequest,
   handleSubmitRequest,
   handleQuoteRequest,
 } from "./tx";
@@ -46,6 +48,7 @@ import {
   buildDepositTx,
   buildWithdrawTx,
   buildAddTrustlineTx,
+  buildSetPausedTx,
   submitTx,
   ContractSimulationError,
   assertRequiredTrustlines,
@@ -389,6 +392,57 @@ describe("handleAddTrustlineRequest", () => {
     expect(result.body).toEqual({
       error: "Failed to build trustline transaction",
     });
+    expect(result.error).toBe(err);
+  });
+});
+
+describe("handleSetPausedRequest", () => {
+  it.each([
+    ["an empty body", {}],
+    [
+      "a missing paused flag",
+      { walletAddress: PUBKEY, vaultId: "meridian-usdc" },
+    ],
+    [
+      "a non-boolean paused flag",
+      { walletAddress: PUBKEY, vaultId: "meridian-usdc", paused: "yes" },
+    ],
+    [
+      "an invalid wallet address",
+      { walletAddress: "nope", vaultId: "meridian-usdc", paused: true },
+    ],
+  ])("returns 400 for %s", async (_label, body) => {
+    const result = await handleSetPausedRequest(body);
+    expect(result.status).toBe(400);
+    expect(buildSetPausedTx).not.toHaveBeenCalled();
+  });
+
+  it("builds the transaction for the requested state", async () => {
+    const result = await handleSetPausedRequest({
+      walletAddress: PUBKEY,
+      vaultId: "meridian-usdc",
+      paused: true,
+    });
+    expect(result.status).toBe(200);
+    expect(result.body).toEqual({ xdr: "PAUSE_XDR", fee: "100" });
+    expect(buildSetPausedTx).toHaveBeenCalledWith(
+      "meridian-usdc",
+      PUBKEY,
+      true,
+      expect.anything()
+    );
+  });
+
+  it("hides builder errors from the caller while retaining them for logging", async () => {
+    const err = new Error("vault lookup failed");
+    vi.mocked(buildSetPausedTx).mockRejectedValueOnce(err);
+    const result = await handleSetPausedRequest({
+      walletAddress: PUBKEY,
+      vaultId: "meridian-usdc",
+      paused: false,
+    });
+    expect(result.status).toBe(500);
+    expect(result.body).toEqual({ error: "Failed to build pause transaction" });
     expect(result.error).toBe(err);
   });
 });

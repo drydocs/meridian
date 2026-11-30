@@ -44,6 +44,24 @@ export async function buildCoordinatorDepositTx(
 }
 
 /**
+ * Build an unsigned transaction that calls the coordinator vault's
+ * `set_paused(paused)` function. The contract requires the vault admin's
+ * authorization, so the transaction must be signed by the admin account.
+ */
+export async function buildCoordinatorSetPausedTx(
+  config: CoordinatorConfig,
+  adminAddress: string,
+  paused: boolean
+): Promise<{ xdr: string; fee: string }> {
+  const contract = new Contract(config.contractId);
+  return prepareSorobanTx(
+    config.network,
+    adminAddress,
+    contract.call("set_paused", nativeToScVal(paused, { type: "bool" }))
+  );
+}
+
+/**
  * Build an unsigned withdrawal transaction that calls the coordinator vault's
  * `withdraw(caller, shares, min_usdc_out)` function. The vault redeems the
  * proportional adapter shares and returns USDC to the caller.
