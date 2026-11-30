@@ -16,6 +16,7 @@ import {
   submitTx,
   ContractSimulationError,
   assertRequiredTrustlines,
+  InvalidTransactionError,
   MissingTrustlineError,
   quoteVaultAction,
   TransactionOutcomeUnknownError,
@@ -215,6 +216,9 @@ export async function handleSubmitRequest(body: unknown): Promise<RouteResult> {
     }
     return { status: 200, body: result };
   } catch (err) {
+    if (err instanceof InvalidTransactionError) {
+      return { status: 400, body: { error: err.message }, error: err };
+    }
     if (err instanceof TransactionOutcomeUnknownError) {
       return {
         status: 202,

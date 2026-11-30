@@ -103,6 +103,20 @@ function hasAssetTrustline(
 }
 
 /**
+ * Raised when a caller supplies a transaction envelope that cannot be parsed.
+ * Callers should map this to HTTP 400, since the request body is at fault.
+ */
+export class InvalidTransactionError extends Error {
+  readonly cause: unknown;
+
+  constructor(cause?: unknown) {
+    super("Transaction XDR is not a valid signed transaction envelope");
+    this.name = "InvalidTransactionError";
+    this.cause = cause;
+  }
+}
+
+/**
  * Raised when a wallet is missing a classic USDC/mUSDC trustline required
  * for deposit/withdraw. Callers should map this to HTTP 400 so direct API
  * clients get an actionable error instead of a simulation 500.
@@ -520,7 +534,12 @@ export async function submitTx(
 ): Promise<SubmitResult> {
   const passphrase = passphraseFor(network);
   const server = getRpcServer(network.rpcUrl, 8_000);
-  const tx = TransactionBuilder.fromXDR(signedXdr, passphrase);
+  let tx: Transaction | FeeBumpTransaction;
+  try {
+    tx = TransactionBuilder.fromXDR(signedXdr, passphrase);
+  } catch (err) {
+    throw new InvalidTransactionError(err);
+  }
   assertSubmittable(tx, network);
   const transactionHash = tx.hash().toString("hex");
 
