@@ -3,6 +3,7 @@ import { useVaults } from "../../hooks/useVaults";
 import { usePositions } from "../../hooks/usePositions";
 import { useVaultActions } from "../../hooks/useVaultActions";
 import { useWalletStore } from "../../store/wallet";
+import { useTransactionReviewStore } from "../../store/transactionReview";
 import { useWalletConnect } from "../../hooks/useWalletConnect";
 import { useRiskDisclosure } from "../../hooks/useRiskDisclosure";
 import { useUsdcBalance } from "../../hooks/useUsdcBalance";
@@ -18,6 +19,14 @@ import { formatApy, formatCompactUsd, parseMoneyInput } from "../../lib/format";
 import { DataFreshness } from "../ui/DataFreshness";
 import { ActivityHistory } from "./ActivityHistory";
 import type { LocalActivity } from "../../store/activity";
+
+// The review only opens when a deposit or withdrawal is built, so its code
+// stays out of the initial bundle.
+const TransactionSimulationDialog = lazy(() =>
+  import("./TransactionSimulationDialog").then((m) => ({
+    default: m.TransactionSimulationDialog,
+  }))
+);
 
 const VaultListEmptyState = lazy(() =>
   import("./VaultListEmptyState").then((m) => ({
@@ -75,6 +84,7 @@ export function VaultPanel() {
     isSigning,
     cancelPending,
   } = useVaultActions();
+  const reviewOpen = useTransactionReviewStore((s) => s.request !== null);
 
   const [tab, setTab] = useState<Tab>("deposit");
   const [amount, setAmount] = useState("");
@@ -469,6 +479,11 @@ export function VaultPanel() {
             onAccept={() => void depositRiskDisclosure.accept()}
             onCancel={depositRiskDisclosure.cancel}
           />
+        )}
+        {reviewOpen && (
+          <Suspense fallback={null}>
+            <TransactionSimulationDialog />
+          </Suspense>
         )}
       </div>
 

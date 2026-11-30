@@ -3,6 +3,7 @@ import { renderHook, act } from "@testing-library/react";
 import { useVaultActions } from "../../hooks/useVaultActions";
 import { useWalletStore } from "../../store/wallet";
 import { useToastStore } from "../../store/toast";
+import { useTransactionReviewStore } from "../../store/transactionReview";
 
 const mockLocale = vi.hoisted(() => ({ value: "en" }));
 
@@ -163,7 +164,15 @@ function bothTrustlinesHorizonResponse() {
   );
 }
 
+// The review dialog is not mounted here. Stand in for the user: confirm a
+// review as soon as its simulation is ready, and dismiss one that failed.
+let stopReviewResponder = () => {};
+
 beforeEach(() => {
+  stopReviewResponder = useTransactionReviewStore.subscribe((state) => {
+    if (state.status === "ready" && state.built) state.confirm();
+    if (state.status === "failed") state.cancel();
+  });
   mockLocale.value = "en";
   useWalletStore.setState({
     publicKey: KEY,
@@ -187,6 +196,8 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  stopReviewResponder();
+  useTransactionReviewStore.getState().cancel();
   vi.unstubAllGlobals();
 });
 
@@ -422,7 +433,7 @@ describe("useVaultActions — withdraw", () => {
     });
   });
 
-  it("pushes an error toast and returns false when withdraw fails", async () => {
+  it("returns false without a wallet prompt when the withdrawal cannot be built", async () => {
     vi.mocked(api.buildWithdraw).mockRejectedValueOnce(
       new Error("Insufficient shares")
     );
@@ -434,7 +445,7 @@ describe("useVaultActions — withdraw", () => {
     });
 
     expect(ok).toBe(false);
-    expect(useToastStore.getState().toasts[0]).toMatchObject({ kind: "error" });
+    expect(wallet.sign).not.toHaveBeenCalled();
   });
 });
 
@@ -621,5 +632,149 @@ describe("useVaultActions — fresh vault state slippage", () => {
       kind: "error",
       message: "Vault state unavailable",
     });
+  });
+});
+
+describe("useVaultActions — transaction review before signing", () => {
+  const review = () => useTransactionReviewStore.getState();
+
+  beforeEach(() => {
+    // These tests play the user themselves.
+    stopReviewResponder();
+    vi.mocked(api.buildDeposit).mockResolvedValue({
+      xdr: "DEPOSIT_XDR",
+      fee: "125000",
+      simulationResult: "95000000",
+    } as never);
+  });
+
+  it("holds the wallet prompt until the user confirms the simulated result", async () => {
+    const { result } = renderHook(() => useVaultActions());
+
+    let outcome!: Promise<boolean>;
+    await act(async () => {
+      outcome = result.current.deposit(
+        "10",
+        "blend-usdc-fixed",
+        "USDC",
+        undefined,
+        true
+      );
+      await vi.waitFor(() => expect(review().status).toBe("ready"));
+    });
+
+    expect(review().request).toMatchObject({
+      operation: "deposit",
+      amount: "10",
+      asset: "USDC",
+    });
+    expect(review().built).toMatchObject({
+      fee: "125000",
+      simulationResult: "95000000",
+    });
+    expect(wallet.sign).not.toHaveBeenCalled();
+
+    await act(async () => {
+      review().confirm();
+      await outcome;
+    });
+
+    expect(await outcome).toBe(true);
+    expect(wallet.sign).toHaveBeenCalledTimes(1);
+  });
+
+  it("never opens the wallet when the user cancels the review", async () => {
+    const { result } = renderHook(() => useVaultActions());
+
+    let outcome!: Promise<boolean>;
+    await act(async () => {
+      outcome = result.current.deposit(
+        "10",
+        "blend-usdc-fixed",
+        "USDC",
+        undefined,
+        true
+      );
+      await vi.waitFor(() => expect(review().status).toBe("ready"));
+      review().cancel();
+      await outcome;
+    });
+
+    expect(await outcome).toBe(false);
+    expect(wallet.sign).not.toHaveBeenCalled();
+    expect(api.submitTx).not.toHaveBeenCalled();
+    expect(review().request).toBeNull();
+  });
+
+  it("keeps a failed simulation on screen and signs the retried one", async () => {
+    vi.mocked(api.buildDeposit).mockRejectedValueOnce(
+      new Error("Simulation failed")
+    );
+    const { result } = renderHook(() => useVaultActions());
+
+    let outcome!: Promise<boolean>;
+    await act(async () => {
+      outcome = result.current.deposit(
+        "10",
+        "blend-usdc-fixed",
+        "USDC",
+        undefined,
+        true
+      );
+      await vi.waitFor(() => expect(review().status).toBe("failed"));
+    });
+
+    expect(review().error).toEqual(expect.any(String));
+    expect(wallet.sign).not.toHaveBeenCalled();
+
+    // The retry simulates again and the quote has moved.
+    vi.mocked(api.buildDeposit).mockResolvedValueOnce({
+      xdr: "DEPOSIT_XDR_2",
+      fee: "130000",
+      simulationResult: "94000000",
+    } as never);
+    await act(async () => {
+      review().retry();
+      await vi.waitFor(() => expect(review().status).toBe("ready"));
+    });
+    expect(review().built).toMatchObject({ simulationResult: "94000000" });
+
+    await act(async () => {
+      review().confirm();
+      await outcome;
+    });
+
+    expect(await outcome).toBe(true);
+    expect(api.buildDeposit).toHaveBeenCalledTimes(2);
+    expect(wallet.sign).toHaveBeenCalledTimes(1);
+  });
+
+  it("reviews a withdrawal the same way", async () => {
+    vi.mocked(api.buildWithdraw).mockResolvedValueOnce({
+      xdr: "WITHDRAW_XDR",
+      fee: "125000",
+      simulationResult: "49500000",
+    } as never);
+    const { result } = renderHook(() => useVaultActions());
+
+    let outcome!: Promise<boolean>;
+    await act(async () => {
+      outcome = result.current.withdraw("5", "blend-usdc-fixed", "USDC");
+      await vi.waitFor(() => expect(review().status).toBe("ready"));
+    });
+
+    expect(review().request).toMatchObject({
+      operation: "withdraw",
+      amount: "5",
+    });
+    expect(review().built).toMatchObject({ simulationResult: "49500000" });
+
+    await act(async () => {
+      review().cancel();
+      await outcome;
+    });
+
+    expect(await outcome).toBe(false);
+    expect(wallet.sign).not.toHaveBeenCalled();
   });
 });

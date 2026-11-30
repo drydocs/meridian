@@ -95,10 +95,12 @@ vi.mock("@meridian/stellar-sdk-helpers", async (importOriginal) => {
     buildDepositTx: vi.fn(async () => ({
       xdr: "AAAA_CONFORMANCE_DEPOSIT_XDR",
       fee: "100",
+      simulationResult: "95000000",
     })),
     buildWithdrawTx: vi.fn(async () => ({
       xdr: "AAAA_CONFORMANCE_WITHDRAW_XDR",
       fee: "100",
+      simulationResult: "49500000",
     })),
     // Prices the slippage floor when a build request omits its minimum.
     quoteVaultAction: vi.fn(async ({ action }: { action: string }) => ({
