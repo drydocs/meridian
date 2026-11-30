@@ -18,6 +18,7 @@ import {
 import { useActivityStore } from "../store/activity";
 import { mapError } from "../lib/errorMapper";
 import { WalletCancelledError } from "../lib/wallet";
+import { useTransactionReviewStore } from "../store/transactionReview";
 
 /**
  * Live vault totals for pricing a slippage floor, falling back to the cached
@@ -134,13 +135,32 @@ export function useVaultActions() {
         }
       }
 
-      const { xdr } = await api.buildDeposit({
-        walletAddress: publicKey,
-        vaultId,
-        amount: canonicalAmount,
-        min_shares_out: resolvedMinSharesOut,
-        riskAcknowledged: true,
-      });
+      // Simulate and show the result before the wallet is asked to sign.
+      const review = await useTransactionReviewStore.getState().review(
+        {
+          operation: "deposit",
+          amount,
+          asset,
+          minimumReceived: resolvedMinSharesOut,
+        },
+        () =>
+          api.buildDeposit({
+            walletAddress: publicKey,
+            vaultId,
+            amount: canonicalAmount,
+            min_shares_out: resolvedMinSharesOut,
+            riskAcknowledged: true,
+          }),
+        (err) => mapError(err, t, "vaultActions.depositFailed").message
+      );
+      if (review.xdr === null) {
+        updateActivity(activityId, {
+          status: "failed",
+          error: review.error ?? t("vaultActions.reviewCancelled"),
+        });
+        return false;
+      }
+      const { xdr } = review;
       setIsSigning(true);
       const txHash = await signAndSubmit(xdr);
 
@@ -259,12 +279,31 @@ export function useVaultActions() {
         });
       }
 
-      const { xdr } = await api.buildWithdraw({
-        walletAddress: publicKey,
-        vaultId,
-        shares: canonicalShares,
-        min_usdc_out: resolvedMinUsdcOut,
-      });
+      // Simulate and show the result before the wallet is asked to sign.
+      const review = await useTransactionReviewStore.getState().review(
+        {
+          operation: "withdraw",
+          amount: shares,
+          asset,
+          minimumReceived: resolvedMinUsdcOut,
+        },
+        () =>
+          api.buildWithdraw({
+            walletAddress: publicKey,
+            vaultId,
+            shares: canonicalShares,
+            min_usdc_out: resolvedMinUsdcOut,
+          }),
+        (err) => mapError(err, t, "vaultActions.withdrawalFailed").message
+      );
+      if (review.xdr === null) {
+        updateActivity(activityId, {
+          status: "failed",
+          error: review.error ?? t("vaultActions.reviewCancelled"),
+        });
+        return false;
+      }
+      const { xdr } = review;
       setIsSigning(true);
       const txHash = await signAndSubmit(xdr);
 

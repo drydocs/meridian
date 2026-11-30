@@ -185,7 +185,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/UnsignedTransactionResponse"
+                $ref: "#/components/schemas/SimulatedTransactionResponse"
         "400":
           $ref: "#/components/responses/BadRequest"
         "405":
@@ -218,7 +218,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/UnsignedTransactionResponse"
+                $ref: "#/components/schemas/SimulatedTransactionResponse"
         "400":
           $ref: "#/components/responses/BadRequest"
         "405":
@@ -1265,6 +1265,24 @@ components:
         checkedAt:
           type: string
           format: date-time
+    SimulatedTransactionResponse:
+      type: object
+      required:
+        - xdr
+        - fee
+        - simulationResult
+      properties:
+        xdr:
+          type: string
+          description: Unsigned transaction envelope XDR
+        fee:
+          type: string
+          description: Estimated fee in stroops
+        simulationResult:
+          type: string
+          description: >-
+            Simulated return amount in stroops: shares minted for a deposit, USDC paid out for a
+            withdrawal.
   responses:
     BadRequest:
       description: Invalid request
