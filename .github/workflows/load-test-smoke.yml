@@ -30,7 +30,9 @@ jobs:
       DURATION: 30s
       RPS: "1"
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Require an explicitly configured disposable testnet target
         shell: bash
         run: |
@@ -48,9 +50,9 @@ jobs:
             exit 1
           fi
       - name: Install k6
-        uses: grafana/setup-k6-action@v1
+        uses: grafana/setup-k6-action@c47136d33d365efbeb9ae7266908b5dcf98cdece # v1
       - name: Prepare testnet accounts
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version-file: .node-version
       - name: Create account pool
@@ -61,7 +63,7 @@ jobs:
           k6 run --summary-export=load-test-summary.json scripts/load-test/endpoint-coverage.js
       - name: Upload load-test report
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: load-test-smoke-${{ github.run_id }}
           path: |
