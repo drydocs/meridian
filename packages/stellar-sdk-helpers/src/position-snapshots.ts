@@ -57,6 +57,16 @@ export const SNAPSHOT_MAX_PER_USER = Math.ceil(
 );
 /** Upper bound on users the snapshot keeper processes in one run. */
 export const SNAPSHOT_MAX_TRACKED_PER_RUN = 200;
+/**
+ * Per-wallet read+write budget. One slow wallet is cut off after this long so
+ * it cannot consume the whole run.
+ */
+export const SNAPSHOT_PER_WALLET_TIMEOUT_MS = 10_000;
+/**
+ * Default per-run budget, kept safely under the 60s Vercel function cap so the
+ * run can return a cursor instead of being killed mid-wallet.
+ */
+export const SNAPSHOT_RUN_DEADLINE_MS = 45_000;
 
 export interface PositionSnapshotStore {
   /** Appends `snapshot` and trims the series to its newest `maxEntries`. */
@@ -195,6 +205,16 @@ export interface PositionSnapshotRunResult {
   recorded: number;
   skipped: number;
   failures: { publicKey: string; error: string }[];
+  /** True when wallets remain that this run did not get to. */
+  hasMore: boolean;
+  /**
+   * The last wallet this run finished, or null when it finished none or has
+   * nothing left. Informational: the position in the rotation is persisted by
+   * the tracked set's last-visit scores, not by this value.
+   */
+  nextCursor: string | null;
+  /** True when the run stopped because its deadline passed. */
+  deadlineReached: boolean;
 }
 
 /**
@@ -204,6 +224,13 @@ export interface PositionSnapshotRunResult {
  * vault failed), which is a failure and leaves the wallet tracked; an empty
  * array means the wallet holds nothing, which closes its series and drops it
  * from the rotation.
+ *
+ * The run stops starting new wallets once `deadlineAt` passes, and no single
+ * wallet may take longer than `perWalletTimeoutMs`. The continuation cursor
+ * is the tracked set itself: it is ordered by last visit and every wallet the
+ * run finishes moves to the back, so the wallets it did not reach are the
+ * oldest-seen and the next run starts with them. Once every wallet has been
+ * visited the oldest-seen ones come around again, which is the wrap.
  */
 export async function runPositionSnapshotKeeper(options: {
   store: PositionSnapshotStore;
@@ -212,8 +239,18 @@ export async function runPositionSnapshotKeeper(options: {
   logger: KeeperLogger;
   now?: number;
   minIntervalMs?: number;
+  /** Epoch-ms after which no new wallet is started. Defaults to the run budget. */
+  deadlineAt?: number;
+  /** Longest one wallet may take. Defaults to SNAPSHOT_PER_WALLET_TIMEOUT_MS. */
+  perWalletTimeoutMs?: number;
+  /** Clock for the deadline, injectable for tests. Defaults to Date.now. */
+  clock?: () => number;
 }): Promise<PositionSnapshotRunResult> {
   const { store, network, resolve, logger } = options;
+  const clock = options.clock ?? Date.now;
+  const deadlineAt = options.deadlineAt ?? clock() + SNAPSHOT_RUN_DEADLINE_MS;
+  const perWalletTimeoutMs =
+    options.perWalletTimeoutMs ?? SNAPSHOT_PER_WALLET_TIMEOUT_MS;
   const trackedKey = trackedUsersKey(network);
   const throttle = {
     ...(options.now !== undefined && { now: options.now }),
@@ -232,54 +269,75 @@ export async function runPositionSnapshotKeeper(options: {
     recorded: 0,
     skipped: 0,
     failures: [],
+    hasMore: false,
+    nextCursor: null,
+    deadlineReached: false,
   };
-  for (const publicKey of batch) {
-    result.processed += 1;
-    try {
-      const positions = await resolve(publicKey);
-      if (positions === null) {
-        result.failures.push({
-          publicKey,
-          error: "could not read every vault",
-        });
-        continue;
-      }
-      if (positions.length === 0) {
-        // One final zero closes the series so the chart shows the withdrawal,
-        // then the wallet leaves the rotation. This must bypass the throttle.
-        const wrote = await recordPositionSnapshot(
-          store,
-          publicKey,
-          network,
-          positions,
-          logger,
-          { ...throttle, force: true }
-        );
-        if (!wrote) {
-          result.failures.push({
-            publicKey,
-            error: "could not write closing zero snapshot",
-          });
-          continue;
-        }
-        await store.untrack(trackedKey, publicKey);
-        result.skipped += 1;
-        continue;
-      }
+
+  const processWallet = async (publicKey: string): Promise<void> => {
+    const positions = await resolve(publicKey);
+    if (positions === null) {
+      result.failures.push({
+        publicKey,
+        error: "could not read every vault",
+      });
+      return;
+    }
+    if (positions.length === 0) {
+      // One final zero closes the series so the chart shows the withdrawal,
+      // then the wallet leaves the rotation. This must bypass the throttle.
       const wrote = await recordPositionSnapshot(
         store,
         publicKey,
         network,
         positions,
         logger,
-        throttle
+        { ...throttle, force: true }
       );
-      if (wrote) result.recorded += 1;
-      else result.skipped += 1;
+      if (!wrote) {
+        result.failures.push({
+          publicKey,
+          error: "could not write closing zero snapshot",
+        });
+        return;
+      }
+      await store.untrack(trackedKey, publicKey);
+      result.skipped += 1;
+      return;
+    }
+    const wrote = await recordPositionSnapshot(
+      store,
+      publicKey,
+      network,
+      positions,
+      logger,
+      throttle
+    );
+    if (wrote) result.recorded += 1;
+    else result.skipped += 1;
+  };
+
+  for (const publicKey of batch) {
+    if (clock() >= deadlineAt) {
+      result.deadlineReached = true;
+      break;
+    }
+    result.processed += 1;
+    result.nextCursor = publicKey;
+    try {
+      await withRaceTimeout(
+        () => processWallet(publicKey),
+        perWalletTimeoutMs,
+        "position snapshot wallet"
+      );
     } catch (err) {
       result.failures.push({ publicKey, error: errorMessage(err) });
     }
   }
+
+  // Wallets beyond this run's batch also count as left over.
+  result.hasMore = result.processed < result.tracked;
+  if (!result.hasMore) result.nextCursor = null;
   return result;
 }
 

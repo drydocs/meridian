@@ -399,6 +399,130 @@ describe("runPositionSnapshotKeeper", () => {
       "U204",
     ]);
   });
+
+  describe("deadline and cursor", () => {
+    async function trackAll(store: PositionSnapshotStore, keys: string[]) {
+      for (const [i, key] of keys.entries()) {
+        await store.track(trackedUsersKey(NETWORK), key, 100 + i);
+      }
+    }
+
+    it("stops starting wallets at the deadline and resumes with the ones left over", async () => {
+      const store = createInMemoryPositionSnapshotStore();
+      await trackAll(store, ["A", "B", "C", "D", "E"]);
+      let clock = 0;
+      const seen: string[] = [];
+      const resolve = async (pk: string) => {
+        seen.push(pk);
+        clock += 10;
+        return pos(1, 0);
+      };
+
+      const first = await runPositionSnapshotKeeper({
+        store,
+        network: NETWORK,
+        resolve,
+        logger: logger(),
+        now: 1_000,
+        deadlineAt: 25,
+        clock: () => clock,
+      });
+
+      expect(first).toMatchObject({
+        processed: 3,
+        recorded: 3,
+        deadlineReached: true,
+        hasMore: true,
+        nextCursor: "C",
+      });
+      expect(seen).toEqual(["A", "B", "C"]);
+
+      const second = await runPositionSnapshotKeeper({
+        store,
+        network: NETWORK,
+        resolve,
+        logger: logger(),
+        now: 2_000,
+        deadlineAt: Number.POSITIVE_INFINITY,
+        clock: () => clock,
+      });
+
+      expect(seen.slice(3, 5)).toEqual(["D", "E"]);
+      expect(second.processed).toBe(5);
+      expect(second.hasMore).toBe(false);
+      expect(second.nextCursor).toBeNull();
+      expect(second.deadlineReached).toBe(false);
+    });
+
+    it("wraps to the oldest-seen wallets once the whole rotation is covered", async () => {
+      const store = createInMemoryPositionSnapshotStore();
+      await trackAll(store, ["A", "B"]);
+      const seen: string[] = [];
+      const run = (now: number) =>
+        runPositionSnapshotKeeper({
+          store,
+          network: NETWORK,
+          resolve: async (pk) => {
+            seen.push(pk);
+            return pos(1, 0);
+          },
+          logger: logger(),
+          now,
+        });
+
+      const first = await run(1_000);
+      await run(2_000);
+
+      expect(first.hasMore).toBe(false);
+      expect(first.nextCursor).toBeNull();
+      expect(seen).toEqual(["A", "B", "A", "B"]);
+    });
+
+    it("cuts off a slow wallet without losing the rest of the run", async () => {
+      const store = createInMemoryPositionSnapshotStore();
+      await trackAll(store, ["A", "SLOW", "C"]);
+
+      const result = await runPositionSnapshotKeeper({
+        store,
+        network: NETWORK,
+        resolve: async (pk) =>
+          pk === "SLOW" ? new Promise<never>(() => {}) : pos(1, 0),
+        logger: logger(),
+        now: 1_000,
+        perWalletTimeoutMs: 20,
+      });
+
+      expect(result.processed).toBe(3);
+      expect(result.recorded).toBe(2);
+      expect(result.failures).toHaveLength(1);
+      expect(result.failures[0]?.publicKey).toBe("SLOW");
+      expect(result.deadlineReached).toBe(false);
+    });
+
+    it("reports a deadline hit before any wallet ran with no cursor", async () => {
+      const store = createInMemoryPositionSnapshotStore();
+      await trackAll(store, ["A", "B"]);
+      const resolve = vi.fn(async () => pos(1, 0));
+
+      const result = await runPositionSnapshotKeeper({
+        store,
+        network: NETWORK,
+        resolve,
+        logger: logger(),
+        now: 1_000,
+        deadlineAt: 0,
+        clock: () => 5,
+      });
+
+      expect(resolve).not.toHaveBeenCalled();
+      expect(result).toMatchObject({
+        processed: 0,
+        deadlineReached: true,
+        hasMore: true,
+        nextCursor: null,
+      });
+    });
+  });
 });
 
 describe("createUpstashPositionSnapshotStore", () => {
