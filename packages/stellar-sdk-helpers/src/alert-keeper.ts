@@ -8,14 +8,17 @@
 //
 // This keeper polls getRpcAdminHistory per known Meridian vault, starting
 // from a persisted ledger cursor and posts one webhook message per
-// qualifying action. A failed send replays its ledger on the next run,
-// which can repeat earlier successful alerts from that ledger.
-// It deliberately reuses keeper-heartbeat.ts's
-// KeeperHeartbeatStore for that cursor: the store is already a generic
-// last-write-wins numeric KV (see its own header comment), and a ledger
-// cursor has exactly the same consistency requirements as a heartbeat
-// timestamp — the last run to finish is definitionally the most recent
-// state, so no lease/CAS semantics are needed here either.
+// qualifying action.
+//
+// Delivery guarantees (#1295), backed by alert-state.ts:
+// - Each qualifying event has a dedupe key (vault, ledger, transaction hash,
+//   event index). An event is recorded as delivered only after its webhook
+//   send succeeds, so a replayed ledger never resends alerts that already
+//   went out.
+// - The cursor advances with compare-and-set against the value read at the
+//   start of the run, so overlapping runs cannot move it backwards.
+// - A failed send leaves only that event pending: the cursor stops at its
+//   ledger and the next run retries it, skipping what was already delivered.
 //
 // `accept_admin` is intentionally excluded from alerting even though it is
 // a recognised RpcAdminActionType: it is the second half of an
@@ -40,9 +43,10 @@ import {
   type KeeperLogger,
 } from "./keeper-retry";
 import {
-  createInMemoryKeeperHeartbeatStore,
-  type KeeperHeartbeatStore,
-} from "./keeper-heartbeat";
+  alertDeliveredKey,
+  createInMemoryAlertStateStore,
+  type AlertStateStore,
+} from "./alert-state";
 
 export const ALERT_WEBHOOK_SIGNATURE_HEADER = "X-Meridian-Signature";
 export const ALERT_WEBHOOK_TIMESTAMP_HEADER = "X-Meridian-Timestamp";
@@ -463,10 +467,9 @@ export interface AlertKeeperResult {
 }
 
 export interface AlertKeeperDeps {
-  /** Defaults to whatever the environment provides (Upstash when
-   *  configured); an in-memory store when omitted entirely, same fallback
-   *  shape as the other keepers use for their own stores. */
-  cursorStore?: KeeperHeartbeatStore;
+  /** Cursor and delivered-event state. An in-memory store when omitted,
+   *  same fallback shape as the other keepers use for their own stores. */
+  stateStore?: AlertStateStore;
   logger?: KeeperLogger;
   fetchImpl?: typeof fetch;
   /** Overrides vault discovery; used by tests. */
@@ -479,8 +482,9 @@ export interface AlertKeeperDeps {
  * webhook alert for every qualifying action, and advances the cursor past
  * successfully processed actions (including those that needed no alert).
  * A failed send keeps the persisted cursor at or before its ledger, so the
- * failed action and anything after it in the same page are retried on the
- * next scheduled run. Earlier successful alerts in that ledger can repeat.
+ * failed action and anything after it are retried on the next scheduled run.
+ * Events already delivered are skipped by their dedupe key, so a replayed
+ * ledger does not resend them.
  */
 /** One vault's worth of work for a single run: resolve its start ledger,
  *  fetch admin history since it, alert on every qualifying action, and
@@ -494,7 +498,7 @@ export interface AlertKeeperDeps {
 async function processVaultAlerts(
   target: AlertVaultTarget,
   config: AlertKeeperConfig,
-  cursorStore: KeeperHeartbeatStore,
+  stateStore: AlertStateStore,
   fetchImpl: typeof fetch,
   logger: KeeperLogger
 ): Promise<{ alertsSent: AlertSuccess[]; failures: AlertFailure[] }> {
@@ -503,8 +507,11 @@ async function processVaultAlerts(
   const failures: AlertFailure[] = [];
 
   let startLedger: number;
+  // The cursor as read at the start of the run; the final write is a
+  // compare-and-set against it.
+  let stored: number | null;
   try {
-    const stored = await cursorStore.get(key);
+    stored = await stateStore.getCursor(key);
     if (stored !== null) {
       startLedger = stored;
     } else {
@@ -559,8 +566,30 @@ async function processVaultAlerts(
   }
 
   let cursor = startLedger;
+  const ordinals = new Map<number, number>();
   for (const action of actions) {
+    const ordinal = ordinals.get(action.ledgerSequence) ?? 0;
+    ordinals.set(action.ledgerSequence, ordinal + 1);
     if (ALERTABLE_ACTIONS.has(action.action)) {
+      const deliveredKey = alertDeliveredKey({
+        network: config.network.network,
+        vaultContractId: target.vaultContractId,
+        ledgerSequence: action.ledgerSequence,
+        txHash: action.txHash,
+        eventIndex: action.eventIndex ?? ordinal,
+      });
+      try {
+        if (await stateStore.isDelivered(deliveredKey)) {
+          cursor = action.ledgerSequence + 1;
+          continue;
+        }
+      } catch (err) {
+        // Fall through and send: a duplicate alert is better than a lost one.
+        logger.warn("[alert-keeper] could not read delivered marker", {
+          vaultId: target.vaultId,
+          error: errorMessage(err),
+        });
+      }
       try {
         await sendAlert(
           config.webhookUrl,
@@ -578,6 +607,14 @@ async function processVaultAlerts(
           action: action.action,
           ledgerSequence: action.ledgerSequence,
         });
+        try {
+          await stateStore.markDelivered(deliveredKey);
+        } catch (err) {
+          logger.warn("[alert-keeper] could not record delivered alert", {
+            vaultId: target.vaultId,
+            error: errorMessage(err),
+          });
+        }
       } catch (err) {
         failures.push({
           vaultId: target.vaultId,
@@ -596,7 +633,14 @@ async function processVaultAlerts(
   }
 
   try {
-    await cursorStore.set(key, cursor);
+    if (cursor !== stored) {
+      const advanced = await stateStore.advanceCursor(key, stored, cursor);
+      if (!advanced) {
+        logger.info("[alert-keeper] cursor moved by a concurrent run", {
+          vaultId: target.vaultId,
+        });
+      }
+    }
   } catch (err) {
     logger.warn("[alert-keeper] could not persist cursor", {
       vaultId: target.vaultId,
@@ -614,12 +658,12 @@ export async function runAlertKeeper(
   const startedAt = new Date().toISOString();
   const logger = deps.logger ?? consoleLogger;
   const fetchImpl = deps.fetchImpl ?? fetch;
-  const cursorStore = deps.cursorStore ?? createInMemoryKeeperHeartbeatStore();
+  const stateStore = deps.stateStore ?? createInMemoryAlertStateStore();
   const targets = deps.targets ?? discoverAlertVaultTargets(config.network);
 
   const settled = await Promise.all(
     targets.map((target) =>
-      processVaultAlerts(target, config, cursorStore, fetchImpl, logger)
+      processVaultAlerts(target, config, stateStore, fetchImpl, logger)
     )
   );
 

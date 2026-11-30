@@ -2,6 +2,7 @@ import type { VercelRequest, VercelResponse } from "@vercel/node";
 import {
   consoleLogger,
   isAlertKeeperConfigured,
+  loadAlertStateStore,
   isMigrationKeeperConfigured,
   loadAlertKeeperConfig,
   loadBlendAccrualKeeperConfig,
@@ -210,15 +211,13 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     }
     try {
       const config = loadAlertKeeperConfig(process.env);
-      // Without a shared cursor store, a restart or a second concurrent
+      // Without a shared state store, a restart or a second concurrent
       // invocation has no memory of what it already alerted on,
       // reinstating exactly the replay this keeper exists to prevent.
-      // Reuses keeper-heartbeat.ts's generic numeric store rather than
-      // requiring a dedicated cursor store.
-      const cursorStore = loadKeeperHeartbeatStore(process.env, {
+      const stateStore = loadAlertStateStore(process.env, {
         logger: consoleLogger,
       });
-      const result = await runAlertKeeper(config, { cursorStore });
+      const result = await runAlertKeeper(config, { stateStore });
       const status = result.failures.length > 0 ? 500 : 200;
       return sendResponse(req, res, status, result);
     } catch (err) {
