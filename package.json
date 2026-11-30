@@ -23,6 +23,7 @@
     "bundle:check": "pnpm --filter @meridian/web bundle:check",
     "write:deployment-manifest": "tsx scripts/write-deployment-manifest.ts",
     "keeper:doctor": "tsx scripts/keeper-doctor.ts",
+    "generate:bindings": "tsx scripts/generate-bindings.ts",
     "audit:js": "tsx scripts/check-audit.ts",
     "license:check": "tsx scripts/check-licenses.ts",
     "audit": "pnpm run audit:js && pnpm run license:check"
