@@ -478,6 +478,20 @@ This suite is a blocking CI check. Tests that depend on live testnet RPC or othe
 suite deterministic. Real testnet RPC is still exercised in the deposit/withdraw tx-build specs, which
 accept valid RPC failure states as expected outcomes. Before merging a PR, this job must pass (see #535).
 
+### Fuzz and property tests
+
+CI runs a bounded set of fuzz cases on every pull request (256 seeded random cases per target), so every run is deterministic:
+
+- `packages/stellar-sdk-helpers/src/fuzz-decoders.test.ts` covers ScVal decoding and the signed transaction parser used by `submitTx`. Invalid input must return `null` or reject with a typed `Error`.
+- `packages/api-core/src/request-fuzz.test.ts` covers the request body schemas and `handleSubmitRequest`. Invalid input must produce `{ success: false }` or a 400 response and never an uncaught exception.
+
+For a longer local run, set `FUZZ_TRIALS` to the number of random cases per target:
+
+```sh
+FUZZ_TRIALS=20000 pnpm --filter @meridian/stellar-sdk-helpers test fuzz-decoders
+FUZZ_TRIALS=20000 pnpm --filter @meridian/api-core test request-fuzz
+```
+
 ---
 
 ## Getting Help

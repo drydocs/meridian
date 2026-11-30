@@ -4,6 +4,9 @@ vi.mock("@meridian/stellar-sdk-helpers", async (importOriginal) => ({
   ContractSimulationError: (
     await importOriginal<typeof import("@meridian/stellar-sdk-helpers")>()
   ).ContractSimulationError,
+  InvalidTransactionError: (
+    await importOriginal<typeof import("@meridian/stellar-sdk-helpers")>()
+  ).InvalidTransactionError,
   MissingTrustlineError: (
     await importOriginal<typeof import("@meridian/stellar-sdk-helpers")>()
   ).MissingTrustlineError,
@@ -46,6 +49,7 @@ import {
   submitTx,
   ContractSimulationError,
   assertRequiredTrustlines,
+  InvalidTransactionError,
   MissingTrustlineError,
   quoteVaultAction,
   TransactionOutcomeUnknownError,
@@ -473,6 +477,14 @@ describe("handleSubmitRequest", () => {
     const result = await handleSubmitRequest({ xdr: "SIGNED" });
     expect(result.status).toBe(400);
     expect(result.body).toEqual({ error: USER_FIXABLE_MESSAGES[18] });
+  });
+
+  it("answers 400 when the signed envelope cannot be parsed", async () => {
+    const err = new InvalidTransactionError(new Error("bad xdr"));
+    vi.mocked(submitTx).mockRejectedValueOnce(err);
+    const result = await handleSubmitRequest({ xdr: "SIGNED" });
+    expect(result.status).toBe(400);
+    expect(result.body).toEqual({ error: err.message });
   });
 });
 
