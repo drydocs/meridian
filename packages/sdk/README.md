@@ -67,15 +67,18 @@ Every error the SDK throws on purpose extends `MeridianError`, which carries a
 stable `code` and a `retryable` flag, so you never need to string-match
 messages. Messages are unchanged from earlier releases.
 
-| Class              | `code`        | `retryable` | Thrown when                                                       |
-| ------------------ | ------------- | ----------- | ----------------------------------------------------------------- |
-| `ValidationError`  | `VALIDATION`  | no          | an argument is rejected before any network call                   |
-| `SimulationError`  | `SIMULATION`  | no          | the simulation is rejected (`contractCode` holds `#N` if known)   |
-| `SlippageError`    | `SLIPPAGE`    | no          | the contract's slippage guard tripped (extends `SimulationError`) |
-| `NetworkError`     | `NETWORK`     | yes         | DNS/connection failures, HTTP 429 or 5xx from the RPC             |
-| `TimeoutError`     | `TIMEOUT`     | yes         | an RPC call or `timeouts.operationMs` budget is exceeded          |
-| `UnsupportedError` | `UNSUPPORTED` | no          | the deployment or on-chain state cannot serve the request         |
-| `MeridianError`    | `UNKNOWN`     | no          | anything else; the original error is on `cause`                   |
+| Class                      | `code`                 | `retryable` | Thrown when                                                       |
+| -------------------------- | ---------------------- | ----------- | ----------------------------------------------------------------- |
+| `ValidationError`          | `VALIDATION`           | no          | an argument is rejected before any network call                   |
+| `SimulationError`          | `SIMULATION`           | no          | the simulation is rejected (`contractCode` holds `#N` if known)   |
+| `SlippageError`            | `SLIPPAGE`             | no          | the contract's slippage guard tripped (extends `SimulationError`) |
+| `NetworkError`             | `NETWORK`              | yes         | DNS/connection failures, HTTP 429 or 5xx from the RPC             |
+| `TimeoutError`             | `TIMEOUT`              | yes         | an RPC call or `timeouts.operationMs` budget is exceeded          |
+| `UnsupportedError`         | `UNSUPPORTED`          | no          | the deployment or on-chain state cannot serve the request         |
+| `SigningError`             | `SIGNING`              | no          | the injected signer rejects or returns nothing                    |
+| `SubmissionError`          | `SUBMISSION`           | no          | the RPC rejects the signed transaction or it fails on-chain       |
+| `ConfirmationTimeoutError` | `CONFIRMATION_TIMEOUT` | yes         | polling ran out of time; `details.hash` holds the hash            |
+| `MeridianError`            | `UNKNOWN`              | no          | anything else; the original error is on `cause`                   |
 
 ```ts
 import { VaultBase, ErrorCode, isMeridianError } from "@meridian/sdk";
@@ -92,6 +95,22 @@ try {
 `classifyError(err)` maps any thrown value onto this taxonomy. Errors from
 `@meridian/stellar-sdk-helpers` are now wrapped: the original, including
 `ContractSimulationError`, is available as `error.cause`.
+
+## Sending transactions
+
+`VaultClient` wraps a `VaultBase` and runs the rest of the lifecycle for a transaction it built: simulate, sign, submit, and confirm. The signer is a callback you provide, so the SDK never holds a secret key.
+
+```ts
+import { VaultClient } from "@meridian/sdk";
+
+const client = new VaultClient(vault, { network });
+const tx = await vault.deposit(assets, receiver, minSharesOut);
+
+// `signXdr` is your wallet or key manager: (xdr) => Promise<signedXdr>.
+const { hash, status, ledger } = await client.execute(tx, signXdr);
+```
+
+`execute` is `simulate`, then `signAndSubmit`, then `waitForConfirmation`, and each is also available on its own. A failure at any step throws a typed error: `SimulationError`, `SigningError`, `SubmissionError`, or `ConfirmationTimeoutError`. A confirmation timeout does not mean the transaction failed, so check `error.details.hash` before resubmitting.
 
 ## Timeouts and retries
 

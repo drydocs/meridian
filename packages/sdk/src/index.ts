@@ -13,6 +13,10 @@ export type {
   Transaction,
   AdapterInfo,
   WithdrawPreview,
+  SimulationResult,
+  TransactionResult,
+  TransactionSigner,
+  WaitForConfirmationOptions,
 } from "./types.js";
 export type { Rounding } from "./vault-base.js";
 export {
@@ -24,6 +28,8 @@ export {
   convertSharesToAssets,
   calculatePerformanceFee,
 } from "./vault-base.js";
+export { VaultClient } from "./vault-client.js";
+export type { VaultClientConfig, VaultClientDeps } from "./vault-client.js";
 export {
   ErrorCode,
   MeridianError,
@@ -33,6 +39,9 @@ export {
   NetworkError,
   TimeoutError,
   UnsupportedError,
+  SigningError,
+  SubmissionError,
+  ConfirmationTimeoutError,
   MalformedPoolResponseError,
   classifyError,
   isMeridianError,
