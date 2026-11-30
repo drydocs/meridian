@@ -155,7 +155,18 @@
       "status": "Status",
       "active": "Active",
       "paused": "Paused",
-      "loadError": "Couldn't load vault state."
+      "loadError": "Couldn't load vault state.",
+      "pause": "Pause vault",
+      "unpause": "Unpause vault",
+      "confirmPausePrompt": "Pausing stops new deposits until the vault is unpaused.",
+      "confirmUnpausePrompt": "Unpausing lets deposits resume.",
+      "typeToConfirm": "Type {{text}} to confirm.",
+      "buildingTx": "Preparing the transaction...",
+      "signingTx": "Waiting for your wallet to sign...",
+      "success": "The vault state was updated.",
+      "viewTx": "View transaction",
+      "close": "Close",
+      "pauseFailed": "The pause transaction failed. Try again."
     }
   },
 

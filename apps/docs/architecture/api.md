@@ -271,6 +271,22 @@ Builds an unsigned transaction that adds a trustline for each classic Stellar as
 { "xdr": "AAAAAgAAAAA..." }
 ```
 
+### `POST /api/v1/tx/set-paused`
+
+Builds an unsigned transaction that calls the vault's `set_paused` function, for the admin dashboard's pause and unpause controls. The route does not check who is asking. The vault contract accepts the call only from its admin account, so `walletAddress` must be the vault admin and a different account gets a transaction that fails.
+
+**Request**
+
+```json
+{ "walletAddress": "G...", "vaultId": "meridian-usdc", "paused": true }
+```
+
+**Response**
+
+```json
+{ "xdr": "AAAAAgAAAAA...", "fee": "100" }
+```
+
 ### `POST /api/v1/tx/submit`
 
 Submits a wallet-signed XDR to the Stellar network.

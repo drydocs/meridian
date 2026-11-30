@@ -1,5 +1,6 @@
 import { useTranslation } from "react-i18next";
 import { useVaultState } from "../../hooks/useVaultState";
+import { VaultPauseControls } from "./VaultPauseControls";
 import { PROTOCOL_LABEL } from "../../lib/protocolLabels";
 import { formatNumber } from "../../lib/format";
 
@@ -89,6 +90,13 @@ export function VaultStatePanel() {
               </p>
             </div>
           </div>
+        )}
+        {data && !isLoading && !isError && (
+          <VaultPauseControls
+            vaultId="meridian-usdc"
+            paused={data.paused}
+            onChanged={() => void refetch()}
+          />
         )}
       </div>
     </div>

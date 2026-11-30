@@ -13,6 +13,7 @@ vi.mock("./tx", async (importOriginal) => {
 
 import {
   buildCoordinatorDepositTx,
+  buildCoordinatorSetPausedTx,
   buildCoordinatorWithdrawTx,
   fetchCoordinatorPosition,
   fetchVaultAdmin,
@@ -106,6 +107,31 @@ describe("buildCoordinatorDepositTx", () => {
     ).rejects.toThrow(/minSharesOut must be non-negative/);
     expect(prepareSorobanTx).not.toHaveBeenCalled();
   });
+});
+
+describe("buildCoordinatorSetPausedTx", () => {
+  it.each([true, false])(
+    "calls the vault's set_paused(%s) with the admin as the transaction source",
+    async (paused) => {
+      const result = await buildCoordinatorSetPausedTx(
+        { contractId: CONTRACT_ID, network },
+        WALLET,
+        paused
+      );
+
+      expect(result).toEqual({ xdr: "UNSIGNED_XDR", fee: "150" });
+      const [calledNetwork, source, op] =
+        vi.mocked(prepareSorobanTx).mock.calls[0]!;
+      expect(calledNetwork).toBe(network);
+      expect(source).toBe(WALLET);
+      const invocation = op.body().invokeHostFunctionOp().hostFunction();
+      expect(invocation.invokeContract().functionName().toString()).toBe(
+        "set_paused"
+      );
+      const args = invocation.invokeContract().args();
+      expect(args).toEqual([nativeToScVal(paused, { type: "bool" })]);
+    }
+  );
 });
 
 describe("buildCoordinatorWithdrawTx", () => {

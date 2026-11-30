@@ -3,6 +3,7 @@ import { toBigInt } from "./internal";
 import { simulateView, toStroops } from "./tx";
 import {
   buildCoordinatorDepositTx,
+  buildCoordinatorSetPausedTx,
   buildCoordinatorWithdrawTx,
   fetchCoordinatorPosition,
 } from "./coordinator";
@@ -75,6 +76,25 @@ export async function buildWithdrawTx(
     walletAddress,
     toStroops(shares),
     toStroops(minUsdcOut)
+  );
+}
+
+/**
+ * Build an unsigned transaction that pauses or unpauses the coordinator vault
+ * identified by `vaultId`. `adminAddress` is the transaction source; the
+ * vault only accepts the call when that account is its admin.
+ */
+export async function buildSetPausedTx(
+  vaultId: string,
+  adminAddress: string,
+  paused: boolean,
+  network: StellarNetwork
+): Promise<{ xdr: string; fee: string }> {
+  const entry = resolveVaultEntry(vaultId, network);
+  return buildCoordinatorSetPausedTx(
+    { contractId: entry.contractId, network },
+    adminAddress,
+    paused
   );
 }
 
