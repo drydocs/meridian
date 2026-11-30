@@ -15,6 +15,7 @@ import { RiskDisclosureModal } from "../onboarding/RiskDisclosureModal";
 import { useTranslation } from "react-i18next";
 import { PROTOCOL_LABEL } from "../../lib/protocolLabels";
 import { formatApy, formatCompactUsd, parseMoneyInput } from "../../lib/format";
+import { DataFreshness } from "../ui/DataFreshness";
 import { ActivityHistory } from "./ActivityHistory";
 import type { LocalActivity } from "../../store/activity";
 
@@ -36,6 +37,8 @@ export function VaultPanel() {
   const {
     data,
     isLoading: vaultsLoading,
+    dataUpdatedAt: vaultsUpdatedAt,
+    isStale: vaultsStale,
     isError: vaultsError,
     refetch: refetchVaults,
   } = useVaults();
@@ -59,6 +62,8 @@ export function VaultPanel() {
   } = useWalletConnect();
   const {
     data: positions = [],
+    dataUpdatedAt: positionsUpdatedAt,
+    isStale: positionsStale,
     isError: positionsError,
     refetch: refetchPositions,
   } = usePositions(publicKey);
@@ -230,6 +235,11 @@ export function VaultPanel() {
                   %
                 </span>
               </div>
+              <DataFreshness
+                updatedAt={vaultsUpdatedAt}
+                isStale={vaultsStale}
+                className="mt-1"
+              />
             </div>
             <div className="pb-1 sm:text-center">
               <p className="text-xs text-gray-400 mb-1.5">
@@ -257,7 +267,11 @@ export function VaultPanel() {
 
       {/* Position summary */}
       {connected && hasPosition && position && (
-        <PositionSummary position={position} />
+        <PositionSummary
+          position={position}
+          lastUpdated={positionsUpdatedAt}
+          isStale={positionsStale}
+        />
       )}
 
       {/* Position PnL & yield breakdown */}
