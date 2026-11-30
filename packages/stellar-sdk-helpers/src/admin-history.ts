@@ -289,6 +289,10 @@ export interface RpcAdminAction {
   ledgerSequence: number;
   /** Approximate wall-clock time if the RPC response includes it. */
   timestamp?: Date;
+  /** Hash of the transaction that emitted the event, when the RPC reports it. */
+  txHash?: string;
+  /** Position of the event within its transaction, parsed from the RPC event id. */
+  eventIndex?: number;
   /** Topic-parsed payload. */
   payload: RpcAdminActionPayload;
 }
@@ -413,6 +417,10 @@ function parseAdminEvent(event: rpc.Api.EventResponse): RpcAdminAction | null {
   const base: Omit<RpcAdminAction, "payload"> = {
     action,
     ledgerSequence: event.ledger,
+    ...(event.txHash ? { txHash: event.txHash } : {}),
+    ...(parseEventIndex(event.id) !== undefined
+      ? { eventIndex: parseEventIndex(event.id) as number }
+      : {}),
     ...(event.ledgerClosedAt
       ? { timestamp: new Date(event.ledgerClosedAt) }
       : {}),
@@ -460,6 +468,12 @@ function parseAdminEvent(event: rpc.Api.EventResponse): RpcAdminAction | null {
       return { ...base, payload: { newAdapter, earliestLedger } };
     }
   }
+}
+
+/** RPC event ids end in `-<index>`, the event's position within its transaction. */
+function parseEventIndex(id: string | undefined): number | undefined {
+  const match = /-(d+)$/.exec(id ?? "");
+  return match ? Number(match[1]) : undefined;
 }
 
 type EventSchemaStatus =

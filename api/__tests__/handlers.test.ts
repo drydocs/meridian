@@ -129,6 +129,12 @@ vi.mock("@meridian/stellar-sdk-helpers", async (importOriginal) => {
       get: vi.fn(async () => null),
       set: vi.fn(async () => {}),
     })),
+    loadAlertStateStore: vi.fn(() => ({
+      getCursor: vi.fn(async () => null),
+      advanceCursor: vi.fn(async () => true),
+      isDelivered: vi.fn(async () => false),
+      markDelivered: vi.fn(async () => {}),
+    })),
     recordKeeperHeartbeat: vi.fn(async () => {}),
     getKeeperHeartbeat: vi.fn(async () => null),
     isKeeperHealthy: vi.fn(() => false),
