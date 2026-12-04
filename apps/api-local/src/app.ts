@@ -82,7 +82,12 @@ export async function buildApp(
       options.allowedOrigin ?? process.env.ALLOWED_ORIGIN
     ),
     methods: ["GET", "POST", "OPTIONS"],
-    allowedHeaders: ["Content-Type", REQUEST_ID_HEADER, "Idempotency-Key"],
+    allowedHeaders: [
+      "Content-Type",
+      "Authorization",
+      REQUEST_ID_HEADER,
+      "Idempotency-Key",
+    ],
   });
 
   if (options.enableRateLimit !== false) {

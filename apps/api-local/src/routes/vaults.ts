@@ -1,6 +1,9 @@
 import type { FastifyPluginAsync } from "fastify";
 import { KNOWN_POOLS } from "@meridian/stellar-sdk-helpers";
 import {
+  HISTORY_CACHE_CONTROL,
+  handleGetAdminHistory,
+  handleGetPublicVaultState,
   handleGetVaults,
   handleGetVaultById,
   vaultReadCacheControl,
@@ -15,12 +18,43 @@ const KNOWN_VAULT_IDS = new Set(
 
 export const vaultsRoute: FastifyPluginAsync = async (app) => {
   app.get("/", async (req, reply) => {
-    const result = await handleGetVaults();
+    const query = req.query as {
+      view?: string;
+      vaultId?: string;
+      cursor?: string | string[];
+    };
+    if (query.view === "history") {
+      if (!query.vaultId) {
+        return reply.code(400).send({ error: "vaultId is required" });
+      }
+      if (Array.isArray(query.cursor)) {
+        return reply
+          .code(400)
+          .send({ error: "Invalid cursor", vaultId: query.vaultId });
+      }
+      const history = await handleGetAdminHistory(query.vaultId, query.cursor);
+      if (history.error) {
+        req.log.error(history.error, "[vaults] failed to read admin history");
+      }
+      if (history.status === 200) {
+        reply.header("Cache-Control", HISTORY_CACHE_CONTROL);
+      }
+      return reply.code(history.status).send(history.body);
+    }
+    const result =
+      query.view === "state"
+        ? await handleGetPublicVaultState()
+        : await handleGetVaults();
     if (result.error) {
       req.log.error(result.error, "[vaults] failed to fetch vaults");
     }
     if (result.status === 200) {
-      reply.header("Cache-Control", vaultReadCacheControl());
+      reply.header(
+        "Cache-Control",
+        query.view === "state"
+          ? "public, s-maxage=10, stale-while-revalidate=30"
+          : vaultReadCacheControl()
+      );
     }
     return reply.code(result.status).send(result.body);
   });
