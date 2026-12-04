@@ -1,7 +1,9 @@
+import { USDC_ISSUER } from "@meridian/shared";
 import {
   test,
   expect,
   getSignedXdrs,
+  TEST_ADDRESS,
   USER_FIXABLE_TX_ERRORS,
   acknowledgeRiskDisclosure,
   FAKE_VAULTS,
@@ -24,6 +26,24 @@ test.describe("deposit", () => {
     // trustline check, the real deposit-tx build call to api-local -> Soroban
     // RPC, and the app's error handling end to end; this test accepts both
     // rather than asserting one specific real-network-dependent outcome.
+    // The over-balance guard disables the deposit button when the wallet holds
+    // less USDC than the amount. Whether Horizon knows TEST_ADDRESS is not
+    // under this test's control, so the balance read is stubbed with enough
+    // USDC and the guard does not decide the outcome.
+    await page.route(`**/accounts/${TEST_ADDRESS}`, (route) =>
+      route.fulfill({
+        json: {
+          balances: [
+            {
+              asset_type: "credit_alphanum4",
+              asset_code: "USDC",
+              asset_issuer: USDC_ISSUER["testnet"],
+              balance: "1000.0000000",
+            },
+          ],
+        },
+      })
+    );
     await mockWallet();
     await page.goto("./");
 

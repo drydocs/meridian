@@ -208,24 +208,28 @@ the shared Upstash Redis store under
 `meridian:keeper:alert:cursor:<network>:<vaultContractId>`. Every run reads
 that cursor, fetches admin events since it via `getRpcAdminHistory`, and
 advances the cursor only as far as the last event it actually alerted on (or
-that needed no alert, e.g. `accept_admin`). This is the same store
-`keeper-heartbeat.ts` uses for last-successful-run timestamps, reused here
-for a ledger number instead: both are a last-write-wins value with no
-lease/CAS semantics, since the worst a race costs here is a duplicate or
-delayed alert, never an incorrect one.
+that needed no alert, e.g. `accept_admin`). The cursor is written with a compare-and-set against the value read at the
+start of the run, so two overlapping runs cannot move it backwards: the run
+that loses the race leaves the winner's cursor in place.
 
 On first run, with no cursor stored yet, the keeper starts from the current
 ledger rather than replaying the vault's entire admin history as a flood of
 alerts.
 
+Each qualifying event also has a dedupe key built from the network, vault,
+ledger, transaction hash, and the event's index within its transaction, stored
+under `meridian:keeper:alert:delivered:<network>:<vaultContractId>:<ledger>:<txHash>:<index>`
+for seven days. An event is marked delivered only after its webhook send
+succeeds, and a replayed ledger skips events that are already marked.
+
 If a webhook send fails, the persisted cursor stays at or before that event's
 ledger, even if an earlier action in the same ledger succeeded or needed no
-alert. The failed event and anything after it in the same page are retried
-on the next scheduled run instead of being silently skipped. Because the
-cursor stores only a ledger number, replaying that ledger can repeat alerts
-that were already delivered successfully before the failure. A lost HTTP
-response can also cause a duplicate alert. The cursor key and numeric store
-format are unchanged; no migration is needed.
+alert. The failed event and anything after it are retried on the next
+scheduled run, and only the failed event is sent again from that ledger. A
+lost HTTP response can still cause a duplicate alert, because the keeper
+cannot tell whether the receiver processed a request it never saw complete.
+The cursor key and numeric store format are unchanged; no migration is
+needed.
 
 ## Retry And Failure Handling
 

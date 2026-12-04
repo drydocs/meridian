@@ -1,5 +1,9 @@
 import { Address, Contract, nativeToScVal, xdr } from "@stellar/stellar-sdk";
-import { prepareSorobanTx, simulateView } from "./tx";
+import {
+  prepareSorobanTx,
+  prepareSorobanTxWithResult,
+  simulateView,
+} from "./tx";
 import { getRpcServer, toBigInt } from "./internal";
 import type { StellarNetwork } from "./types";
 import { computePosition, type PositionInfo } from "./positions";
@@ -27,11 +31,11 @@ export async function buildCoordinatorDepositTx(
   walletAddress: string,
   amount: bigint,
   minSharesOut: bigint = 0n
-): Promise<{ xdr: string; fee: string }> {
+): Promise<{ xdr: string; fee: string; simulationResult: string }> {
   if (amount <= 0n) throw new Error("amount must be positive");
   if (minSharesOut < 0n) throw new Error("minSharesOut must be non-negative");
   const contract = new Contract(config.contractId);
-  return prepareSorobanTx(
+  return prepareSorobanTxWithResult(
     config.network,
     walletAddress,
     contract.call(
@@ -40,6 +44,24 @@ export async function buildCoordinatorDepositTx(
       i128(amount),
       i128(minSharesOut)
     )
+  );
+}
+
+/**
+ * Build an unsigned transaction that calls the coordinator vault's
+ * `set_paused(paused)` function. The contract requires the vault admin's
+ * authorization, so the transaction must be signed by the admin account.
+ */
+export async function buildCoordinatorSetPausedTx(
+  config: CoordinatorConfig,
+  adminAddress: string,
+  paused: boolean
+): Promise<{ xdr: string; fee: string }> {
+  const contract = new Contract(config.contractId);
+  return prepareSorobanTx(
+    config.network,
+    adminAddress,
+    contract.call("set_paused", nativeToScVal(paused, { type: "bool" }))
   );
 }
 
@@ -57,11 +79,11 @@ export async function buildCoordinatorWithdrawTx(
   walletAddress: string,
   shares: bigint,
   minUsdcOut: bigint = 0n
-): Promise<{ xdr: string; fee: string }> {
+): Promise<{ xdr: string; fee: string; simulationResult: string }> {
   if (shares <= 0n) throw new Error("shares must be positive");
   if (minUsdcOut < 0n) throw new Error("minUsdcOut must be non-negative");
   const contract = new Contract(config.contractId);
-  return prepareSorobanTx(
+  return prepareSorobanTxWithResult(
     config.network,
     walletAddress,
     contract.call(

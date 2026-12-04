@@ -1,0 +1,64 @@
+name: Contracts Fuzz
+
+on:
+  schedule:
+    # Nightly at 03:00 UTC. Each of the six targets gets a bounded session.
+    - cron: "0 3 * * *"
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+concurrency:
+  group: contracts-fuzz
+  cancel-in-progress: false
+
+jobs:
+  fuzz:
+    name: cargo-fuzz (${{ matrix.target }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      # cargo-fuzz needs a nightly compiler. This overrides the stable
+      # toolchain that packages/contracts/rust-toolchain.toml pins.
+      RUSTUP_TOOLCHAIN: nightly
+    strategy:
+      fail-fast: false
+      matrix:
+        target:
+          - fuzz_deposit
+          - fuzz_withdraw
+          - fuzz_on_transfer
+          - fuzz_set_adapter
+          - fuzz_begin_migration
+          - fuzz_migrate_adapter
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          toolchain: nightly
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: packages/contracts/fuzz
+      - name: Install cargo-fuzz
+        uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2
+        with:
+          tool: cargo-fuzz
+      # Fails when fuzz/Cargo.lock does not match fuzz/Cargo.toml, so a run
+      # never resolves newer dependency versions than the committed lockfile.
+      - name: Check the lockfile is current
+        working-directory: packages/contracts
+        run: cargo fetch --locked --manifest-path fuzz/Cargo.toml
+      - name: Run a bounded fuzz session
+        working-directory: packages/contracts
+        run: cargo fuzz run ${{ matrix.target }} -- -max_total_time=300
+      - name: Upload crashes
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: fuzz-crashes-${{ matrix.target }}
+          path: packages/contracts/fuzz/artifacts/${{ matrix.target }}
+          if-no-files-found: ignore
+          retention-days: 30
