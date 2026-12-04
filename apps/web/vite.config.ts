@@ -46,6 +46,18 @@ export default defineConfig(({ command }) => {
   const sentryUploadEnabled = command === "build" && hasSentryUploadConfig;
 
   return {
+    resolve: {
+      alias: [
+        {
+          // The built `@meridian/shared` is one esbuild bundle, so the bundler
+          // cannot drop the unused zod schemas from it. The source modules can
+          // be tree-shaken (the package is marked side-effect free), which keeps
+          // zod out of the startup chunks.
+          find: /^@meridian\/shared$/,
+          replacement: resolve(__dirname, "../../packages/shared/src/index.ts"),
+        },
+      ],
+    },
     plugins: [
       react(),
       ...(sentryUploadEnabled

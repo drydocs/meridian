@@ -2,6 +2,7 @@
   "name": "@meridian/shared",
   "version": "0.1.0",
   "type": "module",
+  "sideEffects": false,
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
