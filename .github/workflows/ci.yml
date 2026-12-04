@@ -255,6 +255,11 @@ jobs:
         with:
           persist-credentials: false
       - uses: actions/dependency-review-action@a1d282b36b6f3519aa1f3fc636f609c47dddb294 # v5.0.0
+        with:
+          # stellar-xdr 22.1.0 is locked by soroban-sdk 22, which has no patched
+          # release on the 22 line. It is a test-only dependency of the fuzz
+          # harness and is not linked into any deployed contract.
+          allow-ghsas: GHSA-x57h-xx53-v53w
 
   e2e:
     permissions:
@@ -344,7 +349,9 @@ jobs:
           components: clippy, rustfmt
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          workspaces: packages/contracts
+          workspaces: |
+            packages/contracts
+            packages/contracts/fuzz
       - name: Check formatting
         working-directory: packages/contracts
         run: cargo fmt --all -- --check
@@ -358,6 +365,12 @@ jobs:
       - name: Run cross-contract integration tests
         working-directory: packages/contracts
         run: cargo test --locked -p meridian-integration-tests
+      # The cargo-fuzz workspace is excluded from the contracts workspace, so
+      # it is built and tested on its own. The libFuzzer driver needs nightly
+      # (see contracts-fuzz.yml); the harness and its sweep run on stable.
+      - name: Test the fuzz harness
+        working-directory: packages/contracts/fuzz
+        run: cargo test --locked --no-default-features
       - name: Install cargo-llvm-cov
         uses: taiki-e/install-action@d7fc31c26763d448f2a8836afda46149eac7705d # cargo-llvm-cov
       - name: Install LLVM coverage tools
