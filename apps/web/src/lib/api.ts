@@ -4,6 +4,7 @@ import {
   scrubSensitiveText,
   type ApiErrorContext,
 } from "./errorReporter";
+import { clearAdminToken, getAdminToken } from "./adminSession";
 
 export type { ApiVault };
 export type ApiPosition = PositionInfo;
@@ -50,6 +51,22 @@ export class ApiRequestError extends Error {
   }
 }
 
+/** True when an HTTP client error should fail immediately without retrying. */
+export function isClientError(error: unknown): boolean {
+  if (!(error instanceof ApiRequestError)) return false;
+  const status = error.context.status;
+  return status !== null && status >= 400 && status < 500;
+}
+
+/** True when an API failure indicates that the request could not reach a server. */
+export function isNetworkError(error: unknown): boolean {
+  if (error instanceof ApiRequestError) return error.context.status === null;
+  return (
+    error instanceof TypeError ||
+    (error instanceof DOMException && error.name === "TimeoutError")
+  );
+}
+
 function apiPath(path: string): string {
   try {
     return scrubSensitiveText(
@@ -72,12 +89,18 @@ function httpErrorCategory(status: number): ApiErrorContext["category"] {
 
 async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
   const method = (init?.method ?? "GET").toUpperCase();
+  const headers = new Headers(init?.headers);
+  headers.set("Content-Type", "application/json");
+  const token = getAdminToken();
+  if (path.startsWith("/api/v1/admin/") && token) {
+    headers.set("Authorization", `Bearer ${token}`);
+  }
   let res: Response;
   try {
     res = await fetch(`${API_BASE}${path}`, {
       signal: AbortSignal.timeout(15_000),
-      headers: { "Content-Type": "application/json" },
       ...init,
+      headers,
     });
   } catch (error) {
     const category =
@@ -114,12 +137,19 @@ async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
       }
     }
     msg = msg || `Request failed (${res.status})`;
+    if (
+      path.startsWith("/api/v1/admin/") &&
+      (res.status === 401 || res.status === 403)
+    ) {
+      clearAdminToken();
+    }
     const apiError = new ApiRequestError(msg, {
       method,
       path: apiPath(path),
       status: res.status,
       category: httpErrorCategory(res.status),
     });
+    (apiError as ApiRequestError & { status?: number }).status = res.status;
     reportError(apiError, { category: "api", api: apiError.context });
     throw apiError;
   }
@@ -154,17 +184,32 @@ export const api = {
     min_shares_out?: string;
     riskAcknowledged: true;
   }) =>
-    apiFetch<{ xdr: string; fee: string }>("/api/v1/tx/deposit", {
-      method: "POST",
-      body: JSON.stringify(body),
-    }),
+    apiFetch<{ xdr: string; fee: string; simulationResult: string }>(
+      "/api/v1/tx/deposit",
+      {
+        method: "POST",
+        body: JSON.stringify(body),
+      }
+    ),
   buildWithdraw: (body: {
     walletAddress: string;
     vaultId: string;
     shares: string;
     min_usdc_out?: string;
   }) =>
-    apiFetch<{ xdr: string; fee: string }>("/api/v1/tx/withdraw", {
+    apiFetch<{ xdr: string; fee: string; simulationResult: string }>(
+      "/api/v1/tx/withdraw",
+      {
+        method: "POST",
+        body: JSON.stringify(body),
+      }
+    ),
+  buildSetPaused: (body: {
+    walletAddress: string;
+    vaultId: string;
+    paused: boolean;
+  }) =>
+    apiFetch<{ xdr: string; fee: string }>("/api/v1/tx/set-paused", {
       method: "POST",
       body: JSON.stringify(body),
     }),
@@ -182,7 +227,25 @@ export const api = {
     apiFetch<{ keepers: KeeperHealthEntry[]; checkedAt: string }>(
       "/api/v1/keepers/health"
     ),
+  getPublicVaultState: () => apiFetch<VaultState>("/api/v1/vaults?view=state"),
   getVaultState: () => apiFetch<VaultState>("/api/v1/admin/vault-state"),
+  createAdminChallenge: (address: string) =>
+    apiFetch<{ challenge: string; expiresAt: number }>(
+      "/api/v1/admin/challenge",
+      {
+        method: "POST",
+        body: JSON.stringify({ address }),
+      }
+    ),
+  verifyAdminChallenge: (body: {
+    address: string;
+    challenge: string;
+    signature: string;
+  }) =>
+    apiFetch<{ token: string; expiresAt: number }>("/api/v1/admin/verify", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
   getAdminHistory: (vaultId: string) =>
     apiFetch<{
       vaultId: string;
@@ -198,4 +261,19 @@ export const api = {
       }>;
       updatedAt: string;
     }>(`/api/v1/admin/history?vaultId=${encodeURIComponent(vaultId)}`),
+  getPublicAdminHistory: (vaultId: string) =>
+    apiFetch<{
+      vaultId: string;
+      contractId: string;
+      actions: Array<{
+        id: string;
+        type: string;
+        timestamp: string;
+        transactionHash: string;
+        sourceAccount: string;
+        summary: string;
+        details: Record<string, unknown>;
+      }>;
+      updatedAt: string;
+    }>(`/api/v1/vaults?view=history&vaultId=${encodeURIComponent(vaultId)}`),
 };

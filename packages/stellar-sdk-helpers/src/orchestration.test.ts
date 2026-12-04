@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { rpc } from "@stellar/stellar-sdk";
 import {
   buildDepositTx,
+  buildSetPausedTx,
   buildWithdrawTx,
   getLatestLedgerSequence,
   resolvePositions,
@@ -53,13 +54,19 @@ vi.mock("./known-pools", () => ({
 }));
 
 vi.mock("./coordinator", () => ({
+  buildCoordinatorSetPausedTx: vi.fn(async () => ({
+    xdr: "COORDINATOR_SET_PAUSED_XDR",
+    fee: "200",
+  })),
   buildCoordinatorDepositTx: vi.fn(async () => ({
     xdr: "COORDINATOR_DEPOSIT_XDR",
     fee: "200",
+    simulationResult: "95000000",
   })),
   buildCoordinatorWithdrawTx: vi.fn(async () => ({
     xdr: "COORDINATOR_WITHDRAW_XDR",
     fee: "200",
+    simulationResult: "99500000",
   })),
   fetchCoordinatorPosition: vi.fn(async (_config: unknown, vaultId: string) =>
     vaultId === "meridian-usdc" ? [MERIDIAN_USDC] : [MERIDIAN_EURC]
@@ -68,6 +75,7 @@ vi.mock("./coordinator", () => ({
 
 import {
   buildCoordinatorDepositTx,
+  buildCoordinatorSetPausedTx,
   buildCoordinatorWithdrawTx,
   fetchCoordinatorPosition,
 } from "./coordinator";
@@ -96,7 +104,11 @@ describe("getLatestLedgerSequence", () => {
 describe("buildDepositTx", () => {
   it("routes a meridian vault deposit through buildCoordinatorDepositTx", async () => {
     const result = await buildDepositTx("meridian-usdc", WALLET, "10", network);
-    expect(result).toEqual({ xdr: "COORDINATOR_DEPOSIT_XDR", fee: "200" });
+    expect(result).toEqual({
+      xdr: "COORDINATOR_DEPOSIT_XDR",
+      fee: "200",
+      simulationResult: "95000000",
+    });
     expect(buildCoordinatorDepositTx).toHaveBeenCalledWith(
       { contractId: VAULT_CONTRACT, network },
       WALLET,
@@ -125,7 +137,11 @@ describe("buildDepositTx", () => {
 describe("buildWithdrawTx", () => {
   it("routes a meridian vault withdrawal through buildCoordinatorWithdrawTx", async () => {
     const result = await buildWithdrawTx("meridian-usdc", WALLET, "5", network);
-    expect(result).toEqual({ xdr: "COORDINATOR_WITHDRAW_XDR", fee: "200" });
+    expect(result).toEqual({
+      xdr: "COORDINATOR_WITHDRAW_XDR",
+      fee: "200",
+      simulationResult: "99500000",
+    });
     expect(buildCoordinatorWithdrawTx).toHaveBeenCalledWith(
       { contractId: VAULT_CONTRACT, network },
       WALLET,
@@ -147,6 +163,32 @@ describe("buildWithdrawTx", () => {
   it("throws for a vault not in KNOWN_POOLS", async () => {
     await expect(
       buildWithdrawTx("unknown-vault", WALLET, "5", network)
+    ).rejects.toThrow(/Vault not found/);
+  });
+});
+
+describe("buildSetPausedTx", () => {
+  it.each([true, false])(
+    "routes set_paused(%s) for a meridian vault through buildCoordinatorSetPausedTx",
+    async (paused) => {
+      const result = await buildSetPausedTx(
+        "meridian-usdc",
+        WALLET,
+        paused,
+        network
+      );
+      expect(result).toEqual({ xdr: "COORDINATOR_SET_PAUSED_XDR", fee: "200" });
+      expect(buildCoordinatorSetPausedTx).toHaveBeenCalledWith(
+        { contractId: VAULT_CONTRACT, network },
+        WALLET,
+        paused
+      );
+    }
+  );
+
+  it("throws for a vault not in KNOWN_POOLS", async () => {
+    await expect(
+      buildSetPausedTx("unknown-vault", WALLET, true, network)
     ).rejects.toThrow(/Vault not found/);
   });
 });

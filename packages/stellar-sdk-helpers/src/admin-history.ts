@@ -152,6 +152,57 @@ export interface GetAdminActionHistoryOptions {
    * otherwise keep paging until `maxPages`. Unbounded when omitted.
    */
   scanTimeoutMs?: number;
+  /**
+   * Opaque cursor from a previous page's `nextCursor`. The scan resumes
+   * after the last operation that page examined. Throws
+   * `InvalidAdminHistoryCursorError` before any request when malformed.
+   */
+  cursor?: string | null;
+}
+
+/** One page of admin actions and where the next page starts. */
+export interface AdminActionHistoryPage {
+  actions: AdminAction[];
+  /** Opaque cursor for the next page, or null when the scan is exhausted. */
+  nextCursor: string | null;
+}
+
+/** The caller passed a cursor that this module did not issue. */
+export class InvalidAdminHistoryCursorError extends Error {
+  constructor() {
+    super("Invalid cursor");
+    this.name = "InvalidAdminHistoryCursorError";
+  }
+}
+
+// Horizon operation paging tokens are decimal strings; anything else cannot
+// have come from `encodeCursor` and is never forwarded to Horizon.
+const PAGING_TOKEN_PATTERN = /^\d{1,40}$/;
+
+function encodeCursor(pagingToken: string): string {
+  return Buffer.from(JSON.stringify({ p: pagingToken }), "utf8").toString(
+    "base64url"
+  );
+}
+
+function decodeCursor(cursor: string): string {
+  let pagingToken: unknown;
+  try {
+    pagingToken = (
+      JSON.parse(Buffer.from(cursor, "base64url").toString("utf8")) as {
+        p?: unknown;
+      } | null
+    )?.p;
+  } catch {
+    throw new InvalidAdminHistoryCursorError();
+  }
+  if (
+    typeof pagingToken !== "string" ||
+    !PAGING_TOKEN_PATTERN.test(pagingToken)
+  ) {
+    throw new InvalidAdminHistoryCursorError();
+  }
+  return pagingToken;
 }
 
 // Matches the other HTTP call sites in this package (keeper-state.ts,
@@ -164,7 +215,28 @@ export async function getAdminActionHistory(
   vaultContractId: string,
   options: GetAdminActionHistoryOptions = {}
 ): Promise<AdminAction[]> {
-  const { limit = 50, maxPages = 20, pageTimeoutMs, scanTimeoutMs } = options;
+  return (await getAdminActionHistoryPage(network, vaultContractId, options))
+    .actions;
+}
+
+/**
+ * Like `getAdminActionHistory`, but also returns a `nextCursor` so a caller
+ * can continue the scan. The cursor points at the last operation this call
+ * examined, so a continuation neither repeats nor skips an action even when
+ * the limit is reached part-way through a Horizon page.
+ */
+export async function getAdminActionHistoryPage(
+  network: StellarNetwork,
+  vaultContractId: string,
+  options: GetAdminActionHistoryOptions = {}
+): Promise<AdminActionHistoryPage> {
+  const {
+    limit = 50,
+    maxPages = 20,
+    pageTimeoutMs,
+    scanTimeoutMs,
+    cursor: startCursor,
+  } = options;
   const pageTimeout = pageTimeoutMs ?? DEFAULT_HORIZON_PAGE_TIMEOUT_MS;
   const { baseUrl } = buildHorizonServer(network.network);
   const scanSignal =
@@ -172,7 +244,14 @@ export async function getAdminActionHistory(
       ? undefined
       : AbortSignal.timeout(scanTimeoutMs);
   const actions: AdminAction[] = [];
-  let cursor: string | undefined;
+  // Decoded before the first request: a malformed cursor must not reach Horizon.
+  let cursor: string | undefined = startCursor
+    ? decodeCursor(startCursor)
+    : undefined;
+  // Paging token of the last operation examined, and whether the scan ran out
+  // of operations rather than stopping on a budget.
+  let lastExamined: string | undefined = cursor;
+  let exhausted = false;
   let pages = 0;
 
   while (actions.length < limit && pages < maxPages) {
@@ -215,8 +294,17 @@ export async function getAdminActionHistory(
     };
 
     const records = data._embedded?.records ?? [];
+    if (records.length === 0) {
+      exhausted = true;
+      break;
+    }
+    let pageConsumed = true;
     for (const record of records) {
-      if (actions.length >= limit) break;
+      if (actions.length >= limit) {
+        pageConsumed = false;
+        break;
+      }
+      lastExamined = record.paging_token;
 
       const params = record.parameters ?? [];
       if (params.length < 2) continue;
@@ -262,12 +350,21 @@ export async function getAdminActionHistory(
 
     pages++;
     const nextLink = data._links?.next?.href;
-    if (!nextLink) break;
+    if (!nextLink) {
+      exhausted = pageConsumed;
+      break;
+    }
     const nextUrl = new URL(nextLink, baseUrl);
     cursor = nextUrl.searchParams.get("cursor") ?? undefined;
   }
 
-  return actions;
+  return {
+    actions,
+    nextCursor:
+      exhausted || lastExamined === undefined
+        ? null
+        : encodeCursor(lastExamined),
+  };
 }
 
 /* ───────────────────────────────────────────────────────────────────────────
@@ -289,6 +386,10 @@ export interface RpcAdminAction {
   ledgerSequence: number;
   /** Approximate wall-clock time if the RPC response includes it. */
   timestamp?: Date;
+  /** Hash of the transaction that emitted the event, when the RPC reports it. */
+  txHash?: string;
+  /** Position of the event within its transaction, parsed from the RPC event id. */
+  eventIndex?: number;
   /** Topic-parsed payload. */
   payload: RpcAdminActionPayload;
 }
@@ -413,6 +514,10 @@ function parseAdminEvent(event: rpc.Api.EventResponse): RpcAdminAction | null {
   const base: Omit<RpcAdminAction, "payload"> = {
     action,
     ledgerSequence: event.ledger,
+    ...(event.txHash ? { txHash: event.txHash } : {}),
+    ...(parseEventIndex(event.id) !== undefined
+      ? { eventIndex: parseEventIndex(event.id) as number }
+      : {}),
     ...(event.ledgerClosedAt
       ? { timestamp: new Date(event.ledgerClosedAt) }
       : {}),
@@ -460,6 +565,12 @@ function parseAdminEvent(event: rpc.Api.EventResponse): RpcAdminAction | null {
       return { ...base, payload: { newAdapter, earliestLedger } };
     }
   }
+}
+
+/** RPC event ids end in `-<index>`, the event's position within its transaction. */
+function parseEventIndex(id: string | undefined): number | undefined {
+  const match = /-(d+)$/.exec(id ?? "");
+  return match ? Number(match[1]) : undefined;
 }
 
 type EventSchemaStatus =

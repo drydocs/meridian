@@ -6,17 +6,37 @@ import {
   useRef,
   useState,
 } from "react";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { setQueryClient } from "./lib/queryClient";
+import { QueryClientProvider } from "@tanstack/react-query";
+import { createQueryClient, setQueryClient } from "./lib/queryClient";
 import { VaultPanel } from "./components/dashboard/VaultPanel";
 import { WalletConnect } from "./components/onboarding/WalletConnect";
 import { Toasts } from "./components/ui/Toasts";
 import { ErrorBoundary } from "./components/ui/ErrorBoundary";
+import { APP_NETWORK } from "@meridian/shared";
 import { useWalletStore } from "./store/wallet";
 import { useDocumentLanguage } from "./hooks/useDocumentLanguage";
 import { useMediaQuery } from "./hooks/useMediaQuery";
 import { useTranslation } from "react-i18next";
 import { NotFound } from "./pages/NotFound";
+import { useConnectivity } from "./hooks/useConnectivity";
+
+// The banner only matters on a mismatch, so its code stays out of the initial
+// bundle and loads when the gate below first renders it.
+const NetworkMismatchBanner = lazy(() =>
+  import("./components/ui/NetworkMismatchBanner").then((m) => ({
+    default: m.NetworkMismatchBanner,
+  }))
+);
+
+function NetworkMismatchGate() {
+  const { connected, walletNetwork } = useWalletStore();
+  if (!connected || walletNetwork === APP_NETWORK.network) return null;
+  return (
+    <Suspense fallback={null}>
+      <NetworkMismatchBanner />
+    </Suspense>
+  );
+}
 
 const AdminLogin = lazy(() =>
   import("./pages/AdminLogin").then((m) => ({ default: m.AdminLogin }))
@@ -26,8 +46,22 @@ const StatusPage = lazy(() =>
   import("./pages/StatusPage").then((m) => ({ default: m.StatusPage }))
 );
 
-const queryClient = new QueryClient();
+const queryClient = createQueryClient();
 setQueryClient(queryClient);
+
+function OfflineBanner({ online }: { online: boolean }) {
+  const { t } = useTranslation();
+  if (online) return null;
+  return (
+    <div
+      role="status"
+      aria-live="polite"
+      className="sticky top-0 z-50 bg-amber-900 text-amber-100 text-sm text-center py-2 px-4"
+    >
+      {t("status.offlineBanner")}
+    </div>
+  );
+}
 
 type AppRoute = "admin" | "status" | "dashboard" | "notFound";
 
@@ -66,7 +100,7 @@ function resolveRoute(pathname: string): AppRoute {
   return "notFound";
 }
 
-function Dashboard() {
+function Dashboard({ online }: { online: boolean }) {
   const { t, i18n } = useTranslation();
   const showWatermark = useMediaQuery("(min-width: 768px)");
   const [resetKey, setResetKey] = useState(0);
@@ -126,6 +160,8 @@ function Dashboard() {
         </div>
       </header>
 
+      <OfflineBanner online={online} />
+
       <main
         id="main-content"
         tabIndex={-1}
@@ -143,6 +179,7 @@ function Dashboard() {
 }
 
 export default function App() {
+  const online = useConnectivity(queryClient);
   const { t } = useTranslation();
   useDocumentLanguage();
   const [pathname, setPathname] = useState(() => window.location.pathname);
@@ -233,7 +270,7 @@ export default function App() {
         <StatusPage />
       </Suspense>
     ) : route === "dashboard" ? (
-      <Dashboard />
+      <Dashboard online={online} />
     ) : (
       <NotFound />
     );
@@ -253,6 +290,7 @@ export default function App() {
       >
         {t("common.skipToContent")}
       </a>
+      <NetworkMismatchGate />
       {page}
       <Toasts />
     </QueryClientProvider>

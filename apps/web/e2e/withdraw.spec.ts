@@ -64,10 +64,12 @@ test.describe("withdraw", () => {
     await expect(page.getByTestId("vault-tab-deposit")).toBeVisible();
 
     await page.getByTestId("vault-tab-withdraw").click();
-    await expect(page.getByTestId("vault-withdraw-submit")).toBeVisible();
+    await expect(
+      page.getByTestId("vault-withdraw-submit-meridian-usdc")
+    ).toBeVisible();
 
     await page.getByPlaceholder("0.00").fill("10");
-    await page.getByTestId("vault-withdraw-submit").click();
+    await page.getByTestId("vault-withdraw-submit-meridian-usdc").click();
 
     // The API now checks the wallet's USDC trustline before it builds the
     // withdraw tx, so TEST_ADDRESS most often fails there with an actionable
@@ -110,7 +112,9 @@ test.describe("withdraw", () => {
     await page.getByTestId("vault-tab-withdraw").click();
 
     await expect(page.getByText("No position in this vault.")).toBeVisible();
-    await expect(page.getByTestId("vault-withdraw-submit")).toHaveCount(0);
+    await expect(
+      page.locator("[data-testid^=vault-withdraw-submit]")
+    ).toHaveCount(0);
   });
 
   test("Max button fills the full position balance", async ({
@@ -130,7 +134,7 @@ test.describe("withdraw", () => {
     await acknowledgeRiskDisclosure(page);
     await page.getByTestId("vault-tab-withdraw").click();
 
-    await page.getByTestId("vault-withdraw-max").click();
+    await page.getByTestId("vault-withdraw-max-meridian-usdc").click();
     await expect(page.getByPlaceholder("0.00")).toHaveValue("42.0000000");
   });
 });

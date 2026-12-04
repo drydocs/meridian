@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { Keypair } from "@stellar/stellar-sdk";
 import type { VercelRequest, VercelResponse } from "@vercel/node";
 
 vi.mock("../_lib/middleware.js", async () => {
@@ -14,6 +15,20 @@ vi.mock("../_lib/middleware.js", async () => {
   };
 });
 
+// The route tests cover HTTP dispatch and response handling. Authentication
+// itself is covered by packages/api-core/src/admin-auth.test.ts; keep these
+// tests independent of session-secret and on-chain-admin state.
+const verifyAdminMock = vi.hoisted(() =>
+  vi.fn(async (): Promise<{ status: number; body: unknown } | null> => null)
+);
+vi.mock(
+  "../../packages/api-core/dist/admin-auth.js",
+  async (importOriginal) => ({
+    ...(await importOriginal<Record<string, unknown>>()),
+    verifyAdmin: verifyAdminMock,
+  })
+);
+
 // Stub the workspace builders/readers — these tests exercise the HTTP handler
 // contract (method guards, field validation, status codes, payload shape), not
 // the Soroban transaction building, which is unit-tested in the helpers package.
@@ -24,6 +39,11 @@ vi.mock("@meridian/stellar-sdk-helpers", async (importOriginal) => {
     await importOriginal<typeof import("@meridian/stellar-sdk-helpers")>();
   return {
     ContractSimulationError: actual.ContractSimulationError,
+    InvalidAdminHistoryCursorError: actual.InvalidAdminHistoryCursorError,
+    getAdminActionHistoryPage: vi.fn(async () => ({
+      actions: [],
+      nextCursor: null,
+    })),
     MissingTrustlineError: actual.MissingTrustlineError,
     redactedErrorMessage: vi.fn((err: unknown) => {
       if (!(err instanceof Error)) return "Keeper operation failed";
@@ -128,6 +148,12 @@ vi.mock("@meridian/stellar-sdk-helpers", async (importOriginal) => {
     loadKeeperHeartbeatStore: vi.fn(() => ({
       get: vi.fn(async () => null),
       set: vi.fn(async () => {}),
+    })),
+    loadAlertStateStore: vi.fn(() => ({
+      getCursor: vi.fn(async () => null),
+      advanceCursor: vi.fn(async () => true),
+      isDelivered: vi.fn(async () => false),
+      markDelivered: vi.fn(async () => {}),
     })),
     recordKeeperHeartbeat: vi.fn(async () => {}),
     getKeeperHeartbeat: vi.fn(async () => null),
@@ -236,6 +262,7 @@ import {
 import {
   buildDepositTx,
   buildWithdrawTx,
+  submitTx,
   runBlendAccrualKeeper,
   runMigrationKeeper,
   resolvePositions,
@@ -702,6 +729,39 @@ describe("POST /api/v1/tx/submit", () => {
   });
 });
 
+describe("POST /api/v1/tx/submit Idempotency-Key", () => {
+  const send = async (headers: Record<string, string>) => {
+    const res = makeRes();
+    await txHandler(
+      fakeReq({
+        query: { action: "submit" },
+        method: "POST",
+        headers,
+        body: { xdr: "SIGNED" },
+      }),
+      res
+    );
+    return res;
+  };
+
+  it("submits once for a repeated key and replays the hash", async () => {
+    const headers = { "idempotency-key": "vercel-submit-1" };
+
+    const first = await send(headers);
+    const replay = await send(headers);
+
+    expect(replay.statusCode).toBe(first.statusCode);
+    expect(replay.body).toEqual({ hash: "HASH" });
+    expect(submitTx).toHaveBeenCalledTimes(1);
+  });
+
+  it("rejects a malformed key with 400 before submitting", async () => {
+    const res = await send({ "idempotency-key": "not a valid key" });
+    expect(res.statusCode).toBe(400);
+    expect(submitTx).not.toHaveBeenCalled();
+  });
+});
+
 describe("POST /api/v1/tx/[action] action validation", () => {
   it("rejects prototype property names like constructor with 404", async () => {
     const res = makeRes();
@@ -792,6 +852,70 @@ describe("GET /api/v1/vaults", () => {
     expect(res.body).toMatchObject({
       cached: true,
     });
+  });
+});
+
+describe("GET /api/v1/vaults?view=state and ?view=history", () => {
+  it("serves the coordinator vault state without a session", async () => {
+    const res = makeRes();
+    await vaultsHandler(
+      fakeReq({ method: "GET", query: { view: "state" } }),
+      res
+    );
+    expect(res.statusCode).toBe(200);
+    expect(res.headers["Cache-Control"]).toBe(
+      "public, s-maxage=10, stale-while-revalidate=30"
+    );
+    expect(res.body).toMatchObject({ adapterId: "CADAPTER", paused: false });
+    expect(verifyAdminMock).not.toHaveBeenCalled();
+  });
+
+  it("serves the admin action history without a session", async () => {
+    const res = makeRes();
+    await vaultsHandler(
+      fakeReq({
+        method: "GET",
+        query: { view: "history", vaultId: "meridian-usdc" },
+      }),
+      res
+    );
+    expect(res.statusCode).toBe(200);
+    expect(res.headers["Cache-Control"]).toBe(
+      "public, s-maxage=30, stale-while-revalidate=120"
+    );
+    expect(res.body).toMatchObject({
+      vaultId: "meridian-usdc",
+      actions: [],
+      nextCursor: null,
+    });
+    expect(verifyAdminMock).not.toHaveBeenCalled();
+  });
+
+  it("requires a vaultId for the history view", async () => {
+    const res = makeRes();
+    await vaultsHandler(
+      fakeReq({ method: "GET", query: { view: "history" } }),
+      res
+    );
+    expect(res.statusCode).toBe(400);
+    expectErrorResponse(res, "vaultId is required");
+  });
+
+  it("rejects a repeated cursor for the history view", async () => {
+    const res = makeRes();
+    await vaultsHandler(
+      fakeReq({
+        method: "GET",
+        query: {
+          view: "history",
+          vaultId: "meridian-usdc",
+          cursor: ["a", "b"],
+        },
+      }),
+      res
+    );
+    expect(res.statusCode).toBe(400);
+    expectErrorResponse(res, "Invalid cursor");
   });
 });
 
@@ -1524,7 +1648,7 @@ describe("GET /api/v1/keepers/rebalance", () => {
 });
 
 describe("GET /api/v1/keepers/health", () => {
-  it("is public — no cron bearer token required", async () => {
+  it("needs the admin session, not the cron bearer token", async () => {
     const res = makeRes();
     await keepersHandler(
       fakeReq({
@@ -1618,6 +1742,27 @@ describe("GET /api/v1/admin/vault-state", () => {
     );
 
     expect(res.statusCode).toBe(200);
+  });
+
+  it("refuses a request without a valid admin session", async () => {
+    verifyAdminMock.mockResolvedValueOnce({
+      status: 401,
+      body: { error: "Admin authentication required" },
+    });
+
+    const res = makeRes();
+    await adminHandler(
+      fakeReq({
+        query: { resource: "vault-state" },
+        method: "GET",
+        headers: {},
+      }),
+      res
+    );
+
+    expect(res.statusCode).toBe(401);
+    expect(res.headers["Cache-Control"]).toBe("no-store");
+    expect(fetchCoordinatorState).not.toHaveBeenCalled();
   });
 
   it("returns the coordinator vault's on-chain state", async () => {
@@ -1809,5 +1954,105 @@ describe("GET/POST /api/v1/keepers/doctor", () => {
         delete process.env.MERIDIAN_MIGRATION_KEEPER_SECRET_KEY;
       else process.env.MERIDIAN_MIGRATION_KEEPER_SECRET_KEY = prevKey;
     }
+  });
+});
+
+describe("GET /api/v1/admin/history", () => {
+  it("returns the history page for a valid admin session", async () => {
+    const res = makeRes();
+    await adminHandler(
+      fakeReq({
+        query: { resource: "history", vaultId: "meridian-usdc" },
+        method: "GET",
+        headers: { authorization: "Bearer token" },
+      }),
+      res
+    );
+
+    expect(res.statusCode).toBe(200);
+    expect(res.headers["Cache-Control"]).toBe("no-store");
+    expect(verifyAdminMock).toHaveBeenCalledWith(
+      expect.any(String),
+      "Bearer token"
+    );
+  });
+
+  it("refuses a request without a valid admin session", async () => {
+    verifyAdminMock.mockResolvedValueOnce({
+      status: 403,
+      body: { error: "Admin access required" },
+    });
+
+    const res = makeRes();
+    await adminHandler(
+      fakeReq({
+        query: { resource: "history", vaultId: "meridian-usdc" },
+        method: "GET",
+        headers: {},
+      }),
+      res
+    );
+
+    expect(res.statusCode).toBe(403);
+    expect(res.headers["Cache-Control"]).toBe("no-store");
+  });
+});
+
+describe("POST /api/v1/admin/challenge and /verify", () => {
+  it.each(["challenge", "verify"])(
+    "rejects GET on %s with 405",
+    async (resource) => {
+      const res = makeRes();
+      await adminHandler(
+        fakeReq({ query: { resource }, method: "GET", headers: {} }),
+        res
+      );
+      expect(res.statusCode).toBe(405);
+      expect(res.headers["Allow"]).toBe("POST");
+    }
+  );
+
+  it("requires an address to issue a challenge", async () => {
+    const res = makeRes();
+    await adminHandler(
+      fakeReq({
+        query: { resource: "challenge" },
+        method: "POST",
+        headers: {},
+        body: {},
+      }),
+      res
+    );
+    expect(res.statusCode).toBe(400);
+    expectErrorResponse(res, "address is required");
+  });
+
+  it("issues a challenge for a valid address", async () => {
+    const res = makeRes();
+    await adminHandler(
+      fakeReq({
+        query: { resource: "challenge" },
+        method: "POST",
+        headers: {},
+        body: { address: Keypair.random().publicKey() },
+      }),
+      res
+    );
+    expect(res.statusCode).toBe(200);
+    expect(res.body).toMatchObject({ challenge: expect.any(String) });
+  });
+
+  it("requires the address, challenge and signature to verify", async () => {
+    const res = makeRes();
+    await adminHandler(
+      fakeReq({
+        query: { resource: "verify" },
+        method: "POST",
+        headers: {},
+        body: { address: "G" },
+      }),
+      res
+    );
+    expect(res.statusCode).toBe(400);
   });
 });

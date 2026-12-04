@@ -5,17 +5,20 @@ vi.mock("@meridian/stellar-sdk-helpers", async (importOriginal) => {
     await importOriginal<typeof import("@meridian/stellar-sdk-helpers")>();
   return {
     ...actual,
-    getAdminActionHistory: vi.fn(async () => [
-      {
-        id: "1",
-        type: "set_paused",
-        timestamp: "2026-08-27T20:00:00Z",
-        transactionHash: "HASH1",
-        sourceAccount: "GADMIN",
-        summary: "Vault deposits paused",
-        details: {},
-      },
-    ]),
+    getAdminActionHistoryPage: vi.fn(async () => ({
+      actions: [
+        {
+          id: "1",
+          type: "set_paused",
+          timestamp: "2026-08-27T20:00:00Z",
+          transactionHash: "HASH1",
+          sourceAccount: "GADMIN",
+          summary: "Vault deposits paused",
+          details: {},
+        },
+      ],
+      nextCursor: null,
+    })),
   };
 });
 

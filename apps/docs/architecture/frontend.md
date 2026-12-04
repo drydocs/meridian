@@ -37,7 +37,7 @@ AdminDashboard (/admin)
 - `usePositions(publicKey)`: fetches `GET /api/v1/positions/:key`, enabled only when connected.
 - `useVaultActions()`: orchestrates the build → sign → submit cycle.
 
-`KeeperHealthPanel` and `VaultStatePanel` pull from `useKeeperHealth()` (`GET /api/v1/keepers/health`) and `useVaultState()` (`GET /api/v1/admin/vault-state`) respectively. Both are public, read-only endpoints with a 30s stale time.
+`KeeperHealthPanel` and `VaultStatePanel` pull from `useKeeperHealth()` (`GET /api/v1/keepers/health`) and `useVaultState()` (`GET /api/v1/vaults?view=state`) respectively. Both are public, read-only endpoints with a 30s stale time. The admin dashboard reads its own copy of the vault state and the action history through `/api/v1/admin/*` with the session token from the sign-in flow, and the status page reads the public history at `/api/v1/vaults?view=history`.
 
 ## Data flow
 
