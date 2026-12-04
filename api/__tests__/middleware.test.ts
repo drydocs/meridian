@@ -153,7 +153,7 @@ describe("applyCors", () => {
   it("sets CORS headers on every request", () => {
     const res = fakeRes();
     applyCors(fakeReq("GET"), res);
-    expect(res.headers["Access-Control-Allow-Origin"]).toBeDefined();
+    expect(res.headers["Vary"]).toBe("Origin");
     expect(res.headers["Access-Control-Allow-Methods"]).toContain("POST");
     expect(res.headers["Access-Control-Allow-Headers"]).toContain(
       "X-Request-ID"

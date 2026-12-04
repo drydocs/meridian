@@ -1,0 +1,186 @@
+import { describe, it, expect, vi, afterEach } from "vitest";
+import { render, screen, fireEvent, act } from "@testing-library/react";
+import { TransactionSimulationDialog } from "../../components/dashboard/TransactionSimulationDialog";
+import {
+  useTransactionReviewStore,
+  type BuiltTransaction,
+  type TransactionReviewOutcome,
+} from "../../store/transactionReview";
+
+const mockLanguage = vi.hoisted(() => ({ value: "en" }));
+
+vi.mock("react-i18next", () => ({
+  useTranslation: () => ({
+    t: (key: string) => key,
+    i18n: { language: mockLanguage.value },
+  }),
+}));
+
+const BUILT: BuiltTransaction = {
+  xdr: "XDR",
+  fee: "125000",
+  simulationResult: "95000000",
+};
+
+const store = () => useTransactionReviewStore.getState();
+
+function open(
+  operation: "deposit" | "withdraw",
+  prepare: () => Promise<BuiltTransaction>
+) {
+  let outcome!: Promise<TransactionReviewOutcome>;
+  act(() => {
+    outcome = store().review(
+      { operation, amount: "10", asset: "USDC", minimumReceived: "9.4" },
+      prepare,
+      (err) => (err instanceof Error ? err.message : "failed")
+    );
+  });
+  return outcome;
+}
+
+afterEach(() => {
+  act(() => store().cancel());
+  mockLanguage.value = "en";
+});
+
+describe("TransactionSimulationDialog", () => {
+  it("renders nothing while no review is open", () => {
+    render(<TransactionSimulationDialog />);
+    expect(screen.queryByTestId("transaction-simulation-dialog")).toBeNull();
+  });
+
+  it("shows a loading state while the transaction is simulated", () => {
+    render(<TransactionSimulationDialog />);
+    open("deposit", () => new Promise(() => {}));
+
+    expect(screen.getByRole("status").textContent).toBe(
+      "vaultPanel.simulation.loading"
+    );
+    expect(screen.queryByTestId("simulation-confirm")).toBeNull();
+  });
+
+  it("summarizes a simulated deposit before signing", async () => {
+    render(<TransactionSimulationDialog />);
+    open("deposit", async () => BUILT);
+
+    const dialog = await screen.findByTestId("transaction-simulation-dialog");
+    expect(dialog.textContent).toContain("vaultPanel.simulation.deposit");
+    expect(dialog.textContent).toContain("10 USDC");
+    expect(dialog.textContent).toContain(
+      "vaultPanel.simulation.expectedShares"
+    );
+    expect(dialog.textContent).toContain("9.5 mUSDC");
+    expect(dialog.textContent).toContain("0.0125 XLM");
+    expect(dialog.textContent).toContain("9.4 mUSDC");
+    expect(dialog.textContent).not.toContain("XDR");
+  });
+
+  it("summarizes a simulated withdrawal in the vault asset", async () => {
+    render(<TransactionSimulationDialog />);
+    open("withdraw", async () => ({ ...BUILT, simulationResult: "49500000" }));
+
+    const dialog = await screen.findByTestId("transaction-simulation-dialog");
+    expect(dialog.textContent).toContain("vaultPanel.simulation.withdraw");
+    expect(dialog.textContent).toContain("10 mUSDC");
+    expect(dialog.textContent).toContain(
+      "vaultPanel.simulation.expectedPayout"
+    );
+    expect(dialog.textContent).toContain("4.95 USDC");
+  });
+
+  it("formats the numbers for the active locale", async () => {
+    mockLanguage.value = "fr";
+    render(<TransactionSimulationDialog />);
+    open("deposit", async () => BUILT);
+
+    const dialog = await screen.findByTestId("transaction-simulation-dialog");
+    expect(dialog.textContent).toContain("9,5");
+  });
+
+  it("falls back to the raw value when a stroop amount is not numeric", async () => {
+    render(<TransactionSimulationDialog />);
+    open("deposit", async () => ({ ...BUILT, fee: "n/a" }));
+
+    const dialog = await screen.findByTestId("transaction-simulation-dialog");
+    expect(dialog.textContent).toContain("n/a XLM");
+  });
+
+  it("resolves the review when the user continues to the wallet", async () => {
+    render(<TransactionSimulationDialog />);
+    const outcome = open("deposit", async () => BUILT);
+
+    fireEvent.click(await screen.findByTestId("simulation-confirm"));
+
+    await expect(outcome).resolves.toEqual({ xdr: "XDR" });
+    expect(screen.queryByTestId("transaction-simulation-dialog")).toBeNull();
+  });
+
+  it("lets the user cancel without opening the wallet", async () => {
+    render(<TransactionSimulationDialog />);
+    const outcome = open("deposit", async () => BUILT);
+    await screen.findByTestId("simulation-confirm");
+
+    fireEvent.click(screen.getByTestId("simulation-cancel"));
+
+    await expect(outcome).resolves.toEqual({ xdr: null, error: null });
+  });
+
+  it("cancels on Escape", async () => {
+    render(<TransactionSimulationDialog />);
+    const outcome = open("deposit", async () => BUILT);
+    await screen.findByTestId("simulation-confirm");
+
+    fireEvent.keyDown(window, { key: "Escape" });
+    fireEvent.keyDown(window, { key: "Enter" });
+
+    await expect(outcome).resolves.toMatchObject({ xdr: null });
+  });
+
+  it("shows a retryable error when the simulation fails and a new quote after retrying", async () => {
+    render(<TransactionSimulationDialog />);
+    const prepare = vi
+      .fn<() => Promise<BuiltTransaction>>()
+      .mockRejectedValueOnce(new Error("Pool is frozen"))
+      .mockResolvedValueOnce({ ...BUILT, simulationResult: "94000000" });
+    const outcome = open("deposit", prepare);
+
+    expect((await screen.findByRole("alert")).textContent).toBe(
+      "vaultPanel.simulation.failed"
+    );
+    expect(screen.getByText("Pool is frozen")).toBeTruthy();
+    expect(screen.queryByTestId("simulation-confirm")).toBeNull();
+
+    fireEvent.click(screen.getByTestId("simulation-retry"));
+
+    const dialog = await screen.findByTestId("simulation-confirm");
+    expect(dialog).toBeTruthy();
+    expect(
+      screen.getByTestId("transaction-simulation-dialog").textContent
+    ).toContain("9.4 mUSDC");
+    fireEvent.click(dialog);
+    await expect(outcome).resolves.toEqual({ xdr: "XDR" });
+    expect(prepare).toHaveBeenCalledTimes(2);
+  });
+
+  it("omits the detail line when the failure has no message", async () => {
+    render(<TransactionSimulationDialog />);
+    act(() => {
+      void store().review(
+        {
+          operation: "deposit",
+          amount: "1",
+          asset: "USDC",
+          minimumReceived: "1",
+        },
+        async () => {
+          throw new Error("x");
+        },
+        () => ""
+      );
+    });
+
+    await screen.findByRole("alert");
+    expect(screen.getByTestId("simulation-retry")).toBeTruthy();
+  });
+});

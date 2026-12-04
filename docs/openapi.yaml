@@ -1,9 +1,11 @@
-openapi: 3.0.3
+openapi: 3.1.0
 info:
   title: Meridian API
   version: 1.0.0
   description: >-
-    Public HTTP API for the Meridian stablecoin yield aggregator on Stellar.
+    Public HTTP API for the Meridian stablecoin yield aggregator on Stellar. The Vercel serverless
+    functions under api/v1 and the local Fastify server implement the same contract. Keeper routes
+    are cron-authenticated.
 servers:
   - url: https://usemeridian.vercel.app
     description: Production (Vercel serverless functions)
@@ -14,11 +16,10 @@ paths:
     get:
       summary: Get public network, contract, and feature-flag metadata
       description: >-
-        Returns the active Stellar network name and passphrase, deployed vault,
-        token, and protocol contract addresses from shared constants, the live
-        active adapter address and protocol (or null if unavailable), supported
-        asset symbols, and public feature flags. Never includes secrets,
-        private infrastructure URLs, keeper settings, or admin-only data.
+        Returns the active Stellar network name and passphrase, deployed vault, token, and protocol
+        contract addresses from shared constants, the live active adapter address and protocol (or
+        null if unavailable), supported asset symbols, and public feature flags. Never includes
+        secrets, private infrastructure URLs, keeper settings, or admin-only data.
       operationId: getPublicConfig
       tags:
         - Config
@@ -28,9 +29,8 @@ paths:
           headers:
             Cache-Control:
               description: >-
-                Short cache policy when complete
-                (public, max-age=60, s-maxage=60, stale-while-revalidate=300),
-                or no-store if live active adapter resolution degraded.
+                Short cache policy when complete (public, max-age=60, s-maxage=60,
+                stale-while-revalidate=300), or no-store if live active adapter resolution degraded.
               schema:
                 type: string
           content:
@@ -38,45 +38,70 @@ paths:
               schema:
                 $ref: "#/components/schemas/PublicConfigResponse"
         "405":
-          description: Method not allowed (only GET is permitted)
-          headers:
-            Allow:
-              schema:
-                type: string
-                example: GET
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorResponse"
+          $ref: "#/components/responses/MethodNotAllowedGet"
         "429":
-          description: Rate limit exceeded
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorResponse"
+          $ref: "#/components/responses/RateLimited"
         "503":
-          description: Rate limiter unavailable
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorResponse"
+          $ref: "#/components/responses/ServiceUnavailable"
   /api/v1/vaults:
     get:
-      summary: List available vaults with live APY and TVL
       operationId: getVaults
+      summary: List available vaults with live APY and TVL
       tags:
         - Vaults
       responses:
         "200":
-          description: List of vaults and recommended vault ID
+          description: The vault list, or the state or history view
           content:
             application/json:
               schema:
-                type: object
+                oneOf:
+                  - $ref: "#/components/schemas/VaultListResponse"
+                  - $ref: "#/components/schemas/VaultStateResponse"
+                  - $ref: "#/components/schemas/AdminHistoryResponse"
+        "304":
+          description: Not modified (matching If-None-Match)
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "405":
+          $ref: "#/components/responses/MethodNotAllowedGet"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+      description: >-
+        Returns the vault list. `view=state` returns the coordinator vault's operational state and
+        `view=history` returns its admin action history; both are public on-chain data.
+      parameters:
+        - name: view
+          in: query
+          required: false
+          description: Omit for the vault list.
+          schema:
+            type: string
+            enum:
+              - state
+              - history
+        - name: vaultId
+          in: query
+          required: false
+          description: Required when view is history.
+          schema:
+            type: string
+        - name: cursor
+          in: query
+          required: false
+          description: With view=history, the previous response's nextCursor.
+          schema:
+            type: string
   /api/v1/vaults/{vaultId}:
     get:
-      summary: Get a single vault by ID
       operationId: getVaultById
+      summary: Get a single vault by ID
       tags:
         - Vaults
       parameters:
@@ -91,17 +116,25 @@ paths:
           content:
             application/json:
               schema:
-                type: object
+                $ref: "#/components/schemas/Vault"
+        "304":
+          description: Not modified (matching If-None-Match)
+        "400":
+          $ref: "#/components/responses/BadRequest"
         "404":
-          description: Vault not found
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorResponse"
+          $ref: "#/components/responses/NotFound"
+        "405":
+          $ref: "#/components/responses/MethodNotAllowedGet"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
   /api/v1/positions/{publicKey}:
     get:
-      summary: Get on-chain vault positions for a Stellar wallet
       operationId: getPositions
+      summary: Get on-chain vault positions for a Stellar wallet
       tags:
         - Positions
       parameters:
@@ -116,11 +149,23 @@ paths:
           content:
             application/json:
               schema:
-                type: object
+                $ref: "#/components/schemas/PositionsResponse"
+        "304":
+          description: Not modified (matching If-None-Match)
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "405":
+          $ref: "#/components/responses/MethodNotAllowedGet"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
   /api/v1/positions/{publicKey}/history:
     get:
-      summary: Get stored position-value history for a Stellar wallet
       operationId: getPositionHistory
+      summary: Get stored position-value history for a Stellar wallet
       tags:
         - Positions
       parameters:
@@ -143,63 +188,221 @@ paths:
           content:
             application/json:
               schema:
-                type: object
+                $ref: "#/components/schemas/PositionHistoryResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "405":
+          $ref: "#/components/responses/MethodNotAllowedGet"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
   /api/v1/tx/deposit:
     post:
-      summary: Build an unsigned deposit transaction
       operationId: buildDepositTx
+      summary: Build an unsigned deposit transaction
       tags:
         - Transactions
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DepositRequest"
       responses:
         "200":
           description: Unsigned transaction XDR and estimated fee
           content:
             application/json:
               schema:
-                type: object
+                $ref: "#/components/schemas/SimulatedTransactionResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "405":
+          $ref: "#/components/responses/MethodNotAllowed"
+        "409":
+          $ref: "#/components/responses/IdempotencyConflict"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
   /api/v1/tx/withdraw:
     post:
-      summary: Build an unsigned withdraw transaction
       operationId: buildWithdrawTx
+      summary: Build an unsigned withdraw transaction
       tags:
         - Transactions
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/WithdrawRequest"
       responses:
         "200":
           description: Unsigned transaction XDR and estimated fee
           content:
             application/json:
               schema:
-                type: object
+                $ref: "#/components/schemas/SimulatedTransactionResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "405":
+          $ref: "#/components/responses/MethodNotAllowed"
+        "409":
+          $ref: "#/components/responses/IdempotencyConflict"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
   /api/v1/tx/add-trustline:
     post:
-      summary: Build an unsigned trustline setup transaction
       operationId: buildAddTrustlineTx
+      summary: Build an unsigned trustline setup transaction
       tags:
         - Transactions
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/WalletRequest"
       responses:
         "200":
           description: Unsigned trustline transaction XDR
           content:
             application/json:
               schema:
-                type: object
-  /api/v1/tx/submit:
+                $ref: "#/components/schemas/TrustlineTransactionResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "405":
+          $ref: "#/components/responses/MethodNotAllowed"
+        "409":
+          $ref: "#/components/responses/IdempotencyConflict"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+  /api/v1/tx/set-paused:
     post:
-      summary: Submit a wallet-signed transaction XDR
-      operationId: submitTx
+      operationId: buildSetPausedTx
+      summary: Build an unsigned pause or unpause transaction for a vault
       tags:
         - Transactions
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SetPausedRequest"
       responses:
         "200":
-          description: Submitted transaction hash
+          description: Unsigned transaction XDR and estimated fee
           content:
             application/json:
               schema:
-                type: object
+                $ref: "#/components/schemas/UnsignedTransactionResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "405":
+          $ref: "#/components/responses/MethodNotAllowed"
+        "409":
+          $ref: "#/components/responses/IdempotencyConflict"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+  /api/v1/tx/quote:
+    post:
+      operationId: quoteVaultAction
+      summary: Quote the outcome of a deposit or withdrawal
+      tags:
+        - Transactions
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/QuoteRequest"
+      responses:
+        "200":
+          description: Quoted amounts for the requested action
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/QuoteResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "405":
+          $ref: "#/components/responses/MethodNotAllowed"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /api/v1/tx/submit:
+    post:
+      operationId: submitTx
+      summary: Submit a wallet-signed transaction XDR
+      tags:
+        - Transactions
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SubmitRequest"
+      responses:
+        "200":
+          description: Transaction confirmed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SubmitResponse"
+        "202":
+          description: Transaction accepted but its final outcome is not yet known
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SubmitResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "405":
+          $ref: "#/components/responses/MethodNotAllowed"
+        "409":
+          $ref: "#/components/responses/IdempotencyConflict"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
   /api/v1/keepers/health:
     get:
-      summary: Get read-only scheduled keeper health status
       operationId: getKeeperHealth
+      summary: Get read-only scheduled keeper health status
       tags:
         - Keepers
       responses:
@@ -208,11 +411,401 @@ paths:
           content:
             application/json:
               schema:
-                type: object
+                $ref: "#/components/schemas/KeeperHealthResponse"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /api/v1/keepers/accrue:
+    get:
+      operationId: runAccrueKeeper
+      summary: Run the interest accrual keeper
+      tags:
+        - Keepers
+      security:
+        - cronBearer: []
+      responses:
+        "200":
+          description: Keeper run completed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/KeeperRunResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "405":
+          $ref: "#/components/responses/MethodNotAllowed"
+        "500":
+          description: Keeper run reported failures
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/KeeperRunResponse"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+    post:
+      operationId: runAccrueKeeperPost
+      summary: Run the interest accrual keeper
+      tags:
+        - Keepers
+      security:
+        - cronBearer: []
+      responses:
+        "200":
+          description: Keeper run completed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/KeeperRunResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "405":
+          $ref: "#/components/responses/MethodNotAllowed"
+        "500":
+          description: Keeper run reported failures
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/KeeperRunResponse"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /api/v1/keepers/rebalance:
+    get:
+      operationId: runRebalanceKeeper
+      summary: Run the migration keeper
+      tags:
+        - Keepers
+      security:
+        - cronBearer: []
+      responses:
+        "200":
+          description: Keeper run completed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/KeeperRunResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "405":
+          $ref: "#/components/responses/MethodNotAllowed"
+        "500":
+          description: Keeper run reported failures
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/KeeperRunResponse"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+    post:
+      operationId: runRebalanceKeeperPost
+      summary: Run the migration keeper
+      tags:
+        - Keepers
+      security:
+        - cronBearer: []
+      responses:
+        "200":
+          description: Keeper run completed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/KeeperRunResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "405":
+          $ref: "#/components/responses/MethodNotAllowed"
+        "500":
+          description: Keeper run reported failures
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/KeeperRunResponse"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /api/v1/keepers/alert:
+    get:
+      operationId: runAlertKeeper
+      summary: Run the alert keeper
+      tags:
+        - Keepers
+      security:
+        - cronBearer: []
+      responses:
+        "200":
+          description: Keeper run completed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/KeeperRunResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "405":
+          $ref: "#/components/responses/MethodNotAllowed"
+        "500":
+          description: Keeper run reported failures
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/KeeperRunResponse"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+    post:
+      operationId: runAlertKeeperPost
+      summary: Run the alert keeper
+      tags:
+        - Keepers
+      security:
+        - cronBearer: []
+      responses:
+        "200":
+          description: Keeper run completed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/KeeperRunResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "405":
+          $ref: "#/components/responses/MethodNotAllowed"
+        "500":
+          description: Keeper run reported failures
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/KeeperRunResponse"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /api/v1/keepers/snapshot:
+    get:
+      operationId: runSnapshotKeeper
+      summary: Run the position snapshot keeper
+      tags:
+        - Keepers
+      security:
+        - cronBearer: []
+      responses:
+        "200":
+          description: Keeper run completed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/KeeperRunResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "405":
+          $ref: "#/components/responses/MethodNotAllowed"
+        "500":
+          description: Keeper run reported failures
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/KeeperRunResponse"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+    post:
+      operationId: runSnapshotKeeperPost
+      summary: Run the position snapshot keeper
+      tags:
+        - Keepers
+      security:
+        - cronBearer: []
+      responses:
+        "200":
+          description: Keeper run completed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/KeeperRunResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "405":
+          $ref: "#/components/responses/MethodNotAllowed"
+        "500":
+          description: Keeper run reported failures
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/KeeperRunResponse"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /api/v1/keepers/plan:
+    get:
+      operationId: planKeeperRun
+      summary: Read-only dry run of the migration keeper (never signs or submits)
+      tags:
+        - Keepers
+      security:
+        - cronBearer: []
+      responses:
+        "200":
+          description: Keeper run completed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/KeeperRunResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "405":
+          $ref: "#/components/responses/MethodNotAllowed"
+        "500":
+          description: Keeper run reported failures
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/KeeperRunResponse"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+    post:
+      operationId: planKeeperRunPost
+      summary: Read-only dry run of the migration keeper (never signs or submits)
+      tags:
+        - Keepers
+      security:
+        - cronBearer: []
+      responses:
+        "200":
+          description: Keeper run completed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/KeeperRunResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "405":
+          $ref: "#/components/responses/MethodNotAllowed"
+        "500":
+          description: Keeper run reported failures
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/KeeperRunResponse"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /api/v1/keepers/doctor:
+    get:
+      operationId: runKeeperDoctor
+      summary: Run read-only keeper configuration diagnostics
+      tags:
+        - Keepers
+      security:
+        - cronBearer: []
+      responses:
+        "200":
+          description: Keeper run completed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/KeeperRunResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "405":
+          $ref: "#/components/responses/MethodNotAllowed"
+        "500":
+          description: Keeper run reported failures
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/KeeperRunResponse"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+    post:
+      operationId: runKeeperDoctorPost
+      summary: Run read-only keeper configuration diagnostics
+      tags:
+        - Keepers
+      security:
+        - cronBearer: []
+      responses:
+        "200":
+          description: Keeper run completed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/KeeperRunResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "405":
+          $ref: "#/components/responses/MethodNotAllowed"
+        "500":
+          description: Keeper run reported failures
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/KeeperRunResponse"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /api/v1/admin/challenge:
+    post:
+      operationId: createAdminChallenge
+      summary: Start an admin sign-in
+      description: >-
+        Issues a one-time challenge for the wallet to sign. Admin sign-in is a challenge, sign and
+        verify exchange; no password or API key is involved.
+      tags:
+        - Admin
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AdminChallengeRequest"
+      responses:
+        "200":
+          description: Challenge issued
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminChallengeResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "405":
+          $ref: "#/components/responses/MethodNotAllowedPost"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /api/v1/admin/verify:
+    post:
+      operationId: verifyAdminChallenge
+      summary: Finish an admin sign-in
+      description: >-
+        Checks the signature, consumes the challenge, confirms the address is the current vault
+        admin and returns a short-lived session token.
+      tags:
+        - Admin
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AdminVerifyRequest"
+      responses:
+        "200":
+          description: Session issued
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminVerifyResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          description: Invalid, expired or already used challenge or signature
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "405":
+          $ref: "#/components/responses/MethodNotAllowedPost"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
   /api/v1/admin/vault-state:
     get:
-      summary: Get read-only coordinator vault operational state
       operationId: getVaultState
+      summary: Get coordinator vault operational state (admin session)
       tags:
         - Admin
       responses:
@@ -221,11 +814,28 @@ paths:
           content:
             application/json:
               schema:
-                type: object
+                $ref: "#/components/schemas/VaultStateResponse"
+        "401":
+          $ref: "#/components/responses/AdminUnauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "405":
+          $ref: "#/components/responses/MethodNotAllowedGet"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+      security:
+        - adminSession: []
+      description: Behind the admin session. The same state is public at GET /api/v1/vaults?view=state.
   /api/v1/admin/history:
     get:
-      summary: Get read-only admin action history for a vault
       operationId: getAdminHistory
+      summary: Get read-only admin action history for a vault
       tags:
         - Admin
       parameters:
@@ -234,13 +844,125 @@ paths:
           required: true
           schema:
             type: string
+        - name: cursor
+          in: query
+          required: false
+          description: Opaque cursor from the previous response's nextCursor. Omit it for the first page.
+          schema:
+            type: string
       responses:
         "200":
           description: Admin actions recorded on-chain for the vault
           content:
             application/json:
               schema:
-                type: object
+                $ref: "#/components/schemas/AdminHistoryResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/AdminUnauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "405":
+          $ref: "#/components/responses/MethodNotAllowedGet"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+      security:
+        - adminSession: []
+      description: >-
+        The admin action history behind the admin session. The same page is public at GET
+        /api/v1/vaults?view=history.
+  /api/v1/health/live:
+    get:
+      operationId: getLiveness
+      summary: Liveness probe that never inspects dependencies
+      tags:
+        - Health
+      responses:
+        "200":
+          description: Process is alive
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthResponse"
+        "405":
+          $ref: "#/components/responses/MethodNotAllowedGet"
+  /api/v1/health/ready:
+    get:
+      operationId: getReadiness
+      summary: Readiness probe covering RPC, Redis, and snapshot storage
+      tags:
+        - Health
+      responses:
+        "200":
+          description: All dependencies are ready
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthResponse"
+        "405":
+          $ref: "#/components/responses/MethodNotAllowedGet"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          description: A dependency is not ready, or the rate limiter is unavailable
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: "#/components/schemas/HealthResponse"
+                  - $ref: "#/components/schemas/ErrorResponse"
+  /api/v1/csp-report:
+    post:
+      operationId: reportCspViolation
+      summary: Receive a browser Content-Security-Policy violation report
+      tags:
+        - Security
+      requestBody:
+        required: true
+        content:
+          application/csp-report:
+            schema:
+              type: object
+          application/reports+json:
+            schema:
+              type:
+                - object
+                - array
+          application/json:
+            schema:
+              type:
+                - object
+                - array
+      responses:
+        "204":
+          description: Report accepted
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "405":
+          $ref: "#/components/responses/MethodNotAllowedPost"
+        "413":
+          description: Report payload too large
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "415":
+          description: Unsupported media type
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
 components:
   schemas:
     PublicConfigContracts:
@@ -271,12 +993,14 @@ components:
           type: string
           description: Blend lending pool contract address
         defindexVault:
-          type: string
-          nullable: true
+          type:
+            - string
+            - "null"
           description: DeFindex vault contract address, or null if not configured
         defindexFactory:
-          type: string
-          nullable: true
+          type:
+            - string
+            - "null"
           description: DeFindex factory contract address, or null if not configured
     ActiveAdapterInfo:
       type: object
@@ -332,15 +1056,15 @@ components:
         contracts:
           $ref: "#/components/schemas/PublicConfigContracts"
         activeAdapter:
-          allOf:
+          oneOf:
             - $ref: "#/components/schemas/ActiveAdapterInfo"
-          nullable: true
+            - type: "null"
           description: Active vault adapter resolved on-chain, or null if unavailable
         degraded:
           type: boolean
           description: >-
-            True when live active adapter resolution failed (so clients can
-            distinguish an RPC failure from a vault with no adapter configured)
+            True when live active adapter resolution failed (so clients can distinguish an RPC
+            failure from a vault with no adapter configured)
         supportedAssets:
           type: array
           items:
@@ -358,3 +1082,474 @@ components:
       properties:
         error:
           type: string
+        code:
+          type: string
+        retryAfterSeconds:
+          type: number
+    Vault:
+      type: object
+      required:
+        - id
+      properties:
+        id:
+          type: string
+          example: meridian-usdc
+      additionalProperties: true
+    VaultListResponse:
+      type: object
+      required:
+        - vaults
+        - recommendedVaultId
+        - updatedAt
+        - cached
+      properties:
+        vaults:
+          type: array
+          items:
+            $ref: "#/components/schemas/Vault"
+        recommendedVaultId:
+          type:
+            - string
+            - "null"
+        updatedAt:
+          type: string
+          format: date-time
+        cached:
+          type: boolean
+        stale:
+          type: boolean
+        cacheAgeSeconds:
+          type: number
+    PositionsResponse:
+      type: object
+      required:
+        - positions
+      properties:
+        positions:
+          type: array
+          items:
+            type: object
+    PositionHistoryResponse:
+      type: object
+      required:
+        - publicKey
+        - days
+        - snapshots
+      properties:
+        publicKey:
+          type: string
+        days:
+          type: integer
+        snapshots:
+          type: array
+          items:
+            type: object
+    UnsignedTransactionResponse:
+      type: object
+      required:
+        - xdr
+        - fee
+      properties:
+        xdr:
+          type: string
+          description: Unsigned transaction envelope XDR
+        fee:
+          type: string
+          description: Estimated fee in stroops
+    TrustlineTransactionResponse:
+      type: object
+      required:
+        - xdr
+      properties:
+        xdr:
+          type: string
+          description: Unsigned trustline transaction envelope XDR
+    QuoteResponse:
+      type: object
+    SubmitRequest:
+      type: object
+      required:
+        - xdr
+      properties:
+        xdr:
+          type: string
+          minLength: 1
+          maxLength: 10000
+    SubmitResponse:
+      type: object
+      required:
+        - hash
+        - status
+      properties:
+        hash:
+          type: string
+        status:
+          type: string
+          enum:
+            - SUCCESS
+            - PENDING
+            - OUTCOME_UNKNOWN
+        ledger:
+          type: integer
+        code:
+          type: string
+    WalletRequest:
+      type: object
+      required:
+        - walletAddress
+      properties:
+        walletAddress:
+          type: string
+          description: Stellar public key
+    DepositRequest:
+      type: object
+      required:
+        - walletAddress
+        - vaultId
+        - amount
+        - riskAcknowledged
+      properties:
+        walletAddress:
+          type: string
+        vaultId:
+          type: string
+        amount:
+          type: string
+          pattern: ^\d+(\.\d{1,7})?$
+        min_shares_out:
+          type: string
+          pattern: ^\d+(\.\d{1,7})?$
+        riskAcknowledged:
+          type: boolean
+          const: true
+    WithdrawRequest:
+      type: object
+      required:
+        - walletAddress
+        - vaultId
+        - shares
+      properties:
+        walletAddress:
+          type: string
+        vaultId:
+          type: string
+        shares:
+          type: string
+          pattern: ^\d+(\.\d{1,7})?$
+        min_usdc_out:
+          type: string
+          pattern: ^\d+(\.\d{1,7})?$
+    SetPausedRequest:
+      type: object
+      required:
+        - walletAddress
+        - vaultId
+        - paused
+      properties:
+        walletAddress:
+          type: string
+        vaultId:
+          type: string
+          minLength: 1
+        paused:
+          type: boolean
+    QuoteRequest:
+      type: object
+      required:
+        - action
+        - walletAddress
+        - vaultId
+      properties:
+        action:
+          type: string
+          enum:
+            - deposit
+            - withdraw
+        walletAddress:
+          type: string
+        vaultId:
+          type: string
+          minLength: 1
+        amount:
+          type: string
+          pattern: ^\d+(\.\d{1,7})?$
+        shares:
+          type: string
+          pattern: ^\d+(\.\d{1,7})?$
+    KeeperHealthResponse:
+      type: object
+      required:
+        - keepers
+        - checkedAt
+      properties:
+        keepers:
+          type: array
+          items:
+            type: object
+            required:
+              - id
+              - intervalMs
+              - lastSuccessMs
+              - healthy
+            properties:
+              id:
+                type: string
+                enum:
+                  - accrual
+                  - migration
+              intervalMs:
+                type: integer
+              lastSuccessMs:
+                type:
+                  - integer
+                  - "null"
+              healthy:
+                type: boolean
+        checkedAt:
+          type: string
+          format: date-time
+    KeeperRunResponse:
+      type: object
+      description: Result of a keeper run; the exact fields depend on the keeper.
+    VaultStateResponse:
+      type: object
+      required:
+        - protocol
+        - adapterId
+        - totalShares
+        - totalAssets
+        - paused
+      properties:
+        protocol:
+          type: string
+        adapterId:
+          type: string
+        totalShares:
+          type: number
+        totalAssets:
+          type: number
+        paused:
+          type: boolean
+    AdminHistoryResponse:
+      type: object
+      required:
+        - vaultId
+        - contractId
+        - actions
+        - nextCursor
+        - updatedAt
+      properties:
+        vaultId:
+          type: string
+        contractId:
+          type: string
+        actions:
+          type: array
+          items:
+            type: object
+        updatedAt:
+          type: string
+          format: date-time
+        nextCursor:
+          type:
+            - string
+            - "null"
+          description: Opaque cursor for the next page, or null when the scan is exhausted.
+    HealthResponse:
+      type: object
+      required:
+        - status
+        - network
+        - version
+        - build
+        - checkedAt
+      properties:
+        status:
+          type: string
+          enum:
+            - healthy
+            - ready
+            - not_ready
+        network:
+          type: string
+        version:
+          type: string
+        build:
+          type: object
+        dependencies:
+          type: object
+        checkedAt:
+          type: string
+          format: date-time
+    SimulatedTransactionResponse:
+      type: object
+      required:
+        - xdr
+        - fee
+        - simulationResult
+      properties:
+        xdr:
+          type: string
+          description: Unsigned transaction envelope XDR
+        fee:
+          type: string
+          description: Estimated fee in stroops
+        simulationResult:
+          type: string
+          description: >-
+            Simulated return amount in stroops: shares minted for a deposit, USDC paid out for a
+            withdrawal.
+    AdminChallengeRequest:
+      type: object
+      required:
+        - address
+      properties:
+        address:
+          type: string
+          description: Stellar public key (G...).
+    AdminChallengeResponse:
+      type: object
+      required:
+        - challenge
+        - expiresAt
+      properties:
+        challenge:
+          type: string
+          description: One-time text the wallet signs as a SEP-53 message.
+        expiresAt:
+          type: integer
+          description: Unix seconds. The challenge expires after 5 minutes.
+    AdminVerifyRequest:
+      type: object
+      required:
+        - address
+        - challenge
+        - signature
+      properties:
+        address:
+          type: string
+        challenge:
+          type: string
+        signature:
+          type: string
+          description: Base64 Ed25519 signature of the SEP-53 digest of the challenge.
+    AdminVerifyResponse:
+      type: object
+      required:
+        - token
+        - expiresAt
+      properties:
+        token:
+          type: string
+          description: "Session token for the Authorization: Bearer header."
+        expiresAt:
+          type: integer
+          description: Unix seconds. The session lasts 15 minutes.
+  responses:
+    BadRequest:
+      description: Invalid request
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    Unauthorized:
+      description: Missing or invalid cron bearer token
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    NotFound:
+      description: Resource or action not found
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    MethodNotAllowedGet:
+      description: Method not allowed (only GET is permitted)
+      headers:
+        Allow:
+          schema:
+            type: string
+            example: GET
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    MethodNotAllowed:
+      description: Method not allowed
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    MethodNotAllowedPost:
+      description: Method not allowed (only POST is permitted)
+      headers:
+        Allow:
+          schema:
+            type: string
+            example: POST
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    RateLimited:
+      description: Rate limit exceeded
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    ServiceUnavailable:
+      description: Rate limiter unavailable or upstream deadline exceeded
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    InternalError:
+      description: Unexpected server failure
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    IdempotencyConflict:
+      description: >-
+        The Idempotency-Key was already used with a different request body, or a request with this
+        key is still processing
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    AdminUnauthorized:
+      description: Missing, malformed or expired admin session token
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    Forbidden:
+      description: The wallet is not the current vault admin
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+  securitySchemes:
+    cronBearer:
+      type: http
+      scheme: bearer
+      description: The CRON_SECRET bearer token used by scheduled keeper invocations.
+    adminSession:
+      type: http
+      scheme: bearer
+      description: >-
+        Admin session token from POST /api/v1/admin/verify. It lasts 15 minutes and is checked
+        against the live vault admin on every request.
+  parameters:
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: false
+      description: >-
+        Makes the request safe to retry. A repeat with the same key and body replays the first
+        successful response for 24 hours without building or submitting again; the same key with a
+        different body returns 409. 1 to 255 letters, digits, or . _ : -
+      schema:
+        type: string
+        pattern: ^[A-Za-z0-9_.:-]{1,255}$

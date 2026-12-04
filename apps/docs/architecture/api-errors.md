@@ -85,8 +85,10 @@ Routes that call Soroban RPC can also answer `503 UPSTREAM_DEADLINE_EXCEEDED` wh
 - **`POST /api/v1/tx/submit`**: `400` for a missing or invalid XDR, `202` when the network has not confirmed the transaction yet, `500` when submission fails.
 - **`GET /api/v1/vaults/:vaultId`**: `404` when the vault id is unknown.
 - **`GET /api/v1/positions/:publicKey`** and **`GET /api/v1/positions/:publicKey/history`**: `400` for a malformed public key or an invalid query parameter, `503` when the read fails.
-- **`GET /api/v1/admin/vault-state`**: `404` when no Meridian vault is configured for the network, `503` when the contract read fails.
-- **`GET /api/v1/admin/history`**: `404` when the vault is unknown or has no contract address.
+- **`GET /api/v1/vaults?view=history`**: `400` when `vaultId` is missing or `cursor` is repeated, `404` when the vault is unknown or has no contract address.
+- **`POST /api/v1/admin/challenge`**: `400` for a missing or malformed address, `503` when the challenge store is unavailable.
+- **`POST /api/v1/admin/verify`**: `400` for a missing field, `401` for an invalid, expired or reused challenge or signature, `403` when the wallet is not the vault admin, `503` when authentication is unavailable.
+- **`GET /api/v1/admin/vault-state`** and **`GET /api/v1/admin/history`**: `401` for a missing, malformed or expired session token, `403` when the session belongs to a former admin, `503` when authentication is unavailable. `vault-state` also answers `404` when no Meridian vault is configured for the network and `history` when the vault is unknown.
 
 Any route can answer `405` for an unsupported method and `429` when the client is rate limited.
 

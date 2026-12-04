@@ -57,6 +57,7 @@ jobs:
               - "packages/api-core/**"
               - "packages/strategies/**"
               - "packages/sdk/**"
+              - "docs/openapi.yaml"
               - "!**/*.md"
             e2e:
               - *workspace
@@ -78,8 +79,12 @@ jobs:
             contracts:
               - .github/workflows/ci.yml
               - "packages/contracts/**"
+              - "packages/sdk/src/generated/**"
               - "scripts/check-wasm-size.ts"
+              - "scripts/generate-bindings.ts"
+              - "scripts/verify-reproducible-build.ts"
               - "packages/shared/src/wasm-size-budget.ts"
+              - "packages/shared/src/reproducible-build.ts"
               - "scripts/deploy-*.sh"
               - "scripts/redeploy-*.sh"
               - "scripts/lib/**"
@@ -250,6 +255,12 @@ jobs:
         with:
           persist-credentials: false
       - uses: actions/dependency-review-action@a1d282b36b6f3519aa1f3fc636f609c47dddb294 # v5.0.0
+        with:
+          # stellar-xdr 22.1.0 and soroban-env-host 22.1.3 are locked by
+          # soroban-sdk 22, which has no patched release on the 22 line. They
+          # are test-only dependencies of the fuzz harness and are not linked
+          # into any deployed contract.
+          allow-ghsas: GHSA-x57h-xx53-v53w, GHSA-pm4j-7r4q-ccg8
 
   e2e:
     permissions:
@@ -290,6 +301,34 @@ jobs:
       - run: pnpm --filter @meridian/web exec playwright install --with-deps chromium
       - run: pnpm --filter @meridian/web test:e2e
 
+  dependency-audit:
+    name: Dependency Audit & License Check
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: JavaScript audit
+        run: pnpm audit:js
+      - name: Install cargo-audit
+        uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2
+        with:
+          tool: cargo-audit
+      - name: Rust audit
+        working-directory: packages/contracts
+        run: cargo audit
+      - name: License allowlist
+        run: pnpm license:check
+
   contracts:
     permissions:
       contents: read
@@ -311,7 +350,9 @@ jobs:
           components: clippy, rustfmt
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          workspaces: packages/contracts
+          workspaces: |
+            packages/contracts
+            packages/contracts/fuzz
       - name: Check formatting
         working-directory: packages/contracts
         run: cargo fmt --all -- --check
@@ -325,6 +366,12 @@ jobs:
       - name: Run cross-contract integration tests
         working-directory: packages/contracts
         run: cargo test --locked -p meridian-integration-tests
+      # The cargo-fuzz workspace is excluded from the contracts workspace, so
+      # it is built and tested on its own. The libFuzzer driver needs nightly
+      # (see contracts-fuzz.yml); the harness and its sweep run on stable.
+      - name: Test the fuzz harness
+        working-directory: packages/contracts/fuzz
+        run: cargo test --locked --no-default-features
       - name: Install cargo-llvm-cov
         uses: taiki-e/install-action@d7fc31c26763d448f2a8836afda46149eac7705d # cargo-llvm-cov
       - name: Install LLVM coverage tools
@@ -341,19 +388,29 @@ jobs:
         run: |
           set -o pipefail
           cargo test --workspace -- --nocapture 2>&1 | tee benchmark-output.log
-      - name: Build wasm
-        working-directory: packages/contracts
-        run: cargo build --target wasm32v1-none --release
-      # Compares each contract's release WASM with its budget in
-      # packages/contracts/wasm-size-budgets.json and, on PRs, with a build of
-      # the base commit (same command, separate target dir). Fails when a
-      # contract is over budget; the table also goes to the job summary.
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version-file: .node-version
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      # Builds every contract twice in clean target directories and fails unless
+      # both builds are byte-identical (#1421). Stages the first build for the
+      # size check below and publishes the hash manifest that records the
+      # compiler and Soroban SDK versions.
+      - name: Verify reproducible WASM builds
+        run: pnpm verify:reproducible-build -- --build
+      - name: Upload reproducible build manifest
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: reproducible-build-manifest
+          path: packages/contracts/target/reproducible-build.json
+          if-no-files-found: warn
+      # Compares each contract's release WASM with its budget in
+      # packages/contracts/wasm-size-budgets.json and, on PRs, with a build of
+      # the base commit (same command, separate target dir). Fails when a
+      # contract is over budget; the table also goes to the job summary.
       - name: Check contract WASM size budgets
         env:
           WASM_SIZE_BASE_REF: ${{ github.event.pull_request.base.sha }}
@@ -373,3 +430,19 @@ jobs:
             packages/contracts/benchmark-results.json
             packages/contracts/benchmark-output.log
           if-no-files-found: warn
+      - name: Install Stellar CLI
+        env:
+          STELLAR_CLI_VERSION: v30.0.1
+          STELLAR_CLI_SHA256: 48c70074020e09af0a3ebbd2bf62d53c9aec47935e49a112d3cd90fb4e37658f
+        run: |
+          mkdir -p "$HOME/.local/bin"
+          TARBALL="$(mktemp)"
+          curl -fsSL "https://github.com/stellar/stellar-cli/releases/download/${STELLAR_CLI_VERSION}/stellar-cli-30.0.1-x86_64-unknown-linux-gnu.tar.gz" -o "$TARBALL"
+          echo "${STELLAR_CLI_SHA256}  ${TARBALL}" | sha256sum -c -
+          tar -xzf "$TARBALL" -C "$HOME/.local/bin"
+          rm -f "$TARBALL"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - name: Verify generated TypeScript contract bindings are up to date
+        run: |
+          pnpm generate:bindings
+          git diff --exit-code -- packages/sdk/src/generated

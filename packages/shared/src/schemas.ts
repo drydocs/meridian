@@ -55,6 +55,12 @@ export const TrustlineRequestSchema = z.object({
   walletAddress: stellarAddress,
 });
 
+export const SetPausedRequestSchema = z.object({
+  walletAddress: stellarAddress,
+  vaultId: z.string().min(1),
+  paused: z.boolean(),
+});
+
 export const SubmitRequestSchema = z.object({
   xdr: z.string().min(1).max(10_000),
 });
@@ -93,6 +99,7 @@ export const QuoteRequestSchema = z
 export type DepositRequest = z.infer<typeof DepositRequestSchema>;
 export type WithdrawRequest = z.infer<typeof WithdrawRequestSchema>;
 export type TrustlineRequest = z.infer<typeof TrustlineRequestSchema>;
+export type SetPausedRequest = z.infer<typeof SetPausedRequestSchema>;
 export type SubmitRequest = z.infer<typeof SubmitRequestSchema>;
 export type QuoteRequest = z.infer<typeof QuoteRequestSchema>;
 

@@ -66,6 +66,35 @@ describe("buildApp", () => {
     );
   });
 
+  it("allows each origin in a comma-separated list and answers others without a CORS header", async () => {
+    const server = await build({
+      enableRateLimit: false,
+      allowedOrigin: "http://localhost:3000, https://preview.example",
+    });
+
+    expect(await preflightOrigin(server, "http://localhost:3000")).toBe(
+      "http://localhost:3000"
+    );
+    expect(await preflightOrigin(server, "https://preview.example")).toBe(
+      "https://preview.example"
+    );
+    expect(
+      await preflightOrigin(server, "https://evil.example")
+    ).toBeUndefined();
+    const res = await server.inject({
+      method: "GET",
+      url: "/health",
+      headers: { origin: "https://evil.example" },
+    });
+    expect(res.statusCode).toBe(200);
+  });
+
+  it("refuses to start with a wildcard origin", async () => {
+    await expect(
+      build({ enableRateLimit: false, allowedOrigin: "*" })
+    ).rejects.toThrow("wildcard");
+  });
+
   it("falls back to ALLOWED_ORIGIN when no origin is passed", async () => {
     vi.stubEnv("ALLOWED_ORIGIN", "https://env.example");
     const server = await build({ enableRateLimit: false });

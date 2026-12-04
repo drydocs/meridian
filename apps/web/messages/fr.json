@@ -22,7 +22,15 @@
     "timedOutHint": "La fenêtre du portefeuille est peut-être derrière votre navigateur. Vérifiez-la et réessayez.",
     "accountChanged": "Compte de portefeuille changé pour {{address}}",
     "networkChanged": "Réseau de portefeuille changé pour {{network}}",
-    "networkMismatch": "Incompatibilité de réseau: le portefeuille est sur {{walletNetwork}}, mais l'application requiert {{appNetwork}}"
+    "networkMismatch": "Incompatibilité de réseau : le portefeuille est sur {{walletNetwork}}, mais l'application requiert {{appNetwork}}",
+    "networkUnknown": "Votre portefeuille n'a pas indiqué son réseau. Vérifiez qu'il est réglé sur {{appNetwork}}.",
+    "unknownNetwork": "inconnu",
+    "networkCheckFailed": "Impossible de vérifier le réseau du portefeuille. Veuillez réessayer.",
+    "checkingNetwork": "Vérification du réseau...",
+    "networks": {
+      "mainnet": "Mainnet",
+      "testnet": "Testnet"
+    }
   },
 
   "vaultPanel": {
@@ -45,6 +53,8 @@
       "failureDescription": "Impossible de récupérer les données des coffres. Vérifiez votre connexion et réessayez."
     },
     "yourPosition": "Votre position",
+    "recommended": "Recommandé",
+    "depositTarget": "Dépôt vers",
     "earned": "Gains",
     "connectUSDC": "Connectez votre portefeuille pour déposer des USDC et commencer à générer du rendement automatiquement.",
     "amount": "Montant",
@@ -53,6 +63,21 @@
     "max": "Max",
     "position": "Aucune position dans ce coffre.",
     "waiting": "En attente de signature...",
+    "simulation": {
+      "title": "Vérifier la transaction",
+      "loading": "Simulation de cette transaction...",
+      "failed": "Impossible de simuler cette transaction. Aucune signature du portefeuille n'a été demandée.",
+      "operation": "Opération",
+      "deposit": "Dépôt",
+      "withdraw": "Retrait",
+      "amount": "Montant",
+      "expectedShares": "Parts attendues",
+      "expectedPayout": "Paiement attendu",
+      "fee": "Frais réseau",
+      "minimumReceived": "Minimum reçu",
+      "cancel": "Annuler",
+      "confirm": "Continuer vers le portefeuille"
+    },
     "positionsError": "Impossible de charger votre position. Les dépôts et retraits fonctionnent toujours.",
     "balanceError": "Impossible de charger votre solde.",
     "retryBalance": "Réessayer de charger le solde",
@@ -110,6 +135,7 @@
     "withdrew": "Retiré",
     "deposited": "Déposé",
     "syncDelayed": "Mise à jour de votre solde en cours...",
+    "reviewCancelled": "Revue de la transaction annulée.",
     "vaultStateUnavailable": "Impossible de lire le prix actuel du coffre. Veuillez réessayer.",
     "fundingWallet": "Financement du portefeuille testnet avec des USDC de test Blend...",
     "walletFunded": "Portefeuille testnet financé",
@@ -134,6 +160,9 @@
     "switchWallet": "Changer de portefeuille",
     "connected": "Connecté",
     "readError": "Échec de la vérification du statut administrateur.",
+    "signIn": "Se connecter comme administrateur",
+    "signing": "En attente de la signature du portefeuille...",
+    "walletCannotSign": "Ce portefeuille ne peut pas signer la connexion admin. Utilisez Freighter.",
     "loading": "Chargement...",
     "keeperHealth": {
       "title": "État des keepers",
@@ -155,7 +184,18 @@
       "status": "Statut",
       "active": "Actif",
       "paused": "En pause",
-      "loadError": "Impossible de charger l'état du coffre."
+      "loadError": "Impossible de charger l'état du coffre.",
+      "pause": "Mettre le coffre en pause",
+      "unpause": "Reprendre le coffre",
+      "confirmPausePrompt": "La pause arrête les nouveaux dépôts jusqu'à la reprise du coffre.",
+      "confirmUnpausePrompt": "La reprise permet aux dépôts de recommencer.",
+      "typeToConfirm": "Saisissez {{text}} pour confirmer.",
+      "buildingTx": "Préparation de la transaction...",
+      "signingTx": "En attente de la signature de votre portefeuille...",
+      "success": "L'état du coffre a été mis à jour.",
+      "viewTx": "Voir la transaction",
+      "close": "Fermer",
+      "pauseFailed": "La transaction de pause a échoué. Réessayez."
     }
   },
 
@@ -216,6 +256,9 @@
   },
 
   "status": {
+    "stale": "Données obsolètes",
+    "lastUpdated": "Mis à jour",
+    "offlineBanner": "Vous êtes hors ligne. Certaines données peuvent être obsolètes.",
     "title": "État du contrat",
     "subtitle": "Vérifiez ce qui est réellement déployé et en contrôle de ce coffre, sans lire le code source ni interroger le RPC directement.",
     "network": "Réseau",

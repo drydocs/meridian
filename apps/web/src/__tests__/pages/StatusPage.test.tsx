@@ -11,7 +11,9 @@ vi.mock("../../components/admin/VaultStatePanel", () => ({
   VaultStatePanel: () => <div data-testid="vault-state-panel" />,
 }));
 vi.mock("../../components/dashboard/AdminActionHistory", () => ({
-  AdminActionHistory: () => <div data-testid="admin-action-history" />,
+  AdminActionHistory: ({ source }: { source?: string }) => (
+    <div data-testid="admin-action-history" data-source={source} />
+  ),
 }));
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({
@@ -82,6 +84,10 @@ describe("StatusPage", () => {
 
     expect(screen.getByTestId("vault-state-panel")).toBeDefined();
     expect(screen.getByTestId("admin-action-history")).toBeDefined();
+    // The status page has no admin session, so it reads the public history.
+    expect(
+      screen.getByTestId("admin-action-history").getAttribute("data-source")
+    ).toBe("public");
   });
 
   it("shows the migration cooldown as a fixed protocol parameter", () => {
