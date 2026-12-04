@@ -34,9 +34,25 @@ backward-compatible access.
 
 The codes, their causes and the recommended client action for each are listed in the [API Error Reference](./api-errors.md).
 
+## Idempotency
+
+The transaction routes `POST /api/v1/tx/deposit`, `withdraw`, `add-trustline`, `set-paused`, and `submit` accept an optional `Idempotency-Key` header, so a client can retry after a timeout without building or submitting twice. The key is 1 to 255 letters, digits, or `. _ : -`; use a fresh random value for each logical operation.
+
+| Situation                                                      | Response                                                     |
+| -------------------------------------------------------------- | ------------------------------------------------------------ |
+| First request with a key                                       | Runs normally and stores a successful response for 24 hours  |
+| Repeat with the same key and body                              | The stored response, without building or submitting again    |
+| Same key, different body                                       | `409`                                                        |
+| Same key while the first request is still running              | `409`                                                        |
+| First request failed (any non-2xx response)                    | The key is released, so a retry with the same key runs again |
+| Key does not match the allowed pattern                         | `400`                                                        |
+| Redis unavailable, or not configured on a deployed environment | `503`; the request does not run                              |
+
+Keys are scoped per route and per network. Requests without the header behave as before. The store is Upstash Redis on deployed environments; local development without Upstash credentials uses an in-memory store that is lost on restart.
+
 ## Endpoints
 
-The machine-readable OpenAPI specification lives at [`docs/openapi.yaml`](https://github.com/drydocs/meridian/blob/main/docs/openapi.yaml).
+The machine-readable OpenAPI specification lives at [`docs/openapi.yaml`](https://github.com/drydocs/meridian/blob/main/docs/openapi.yaml). It is an OpenAPI 3.1 document covering every public `/api/v1` route, and CI fails when a handler and the document disagree. The "Updating the OpenAPI schema" section of `CONTRIBUTING.md` explains how to change it.
 
 ### `GET /api/v1/config`
 
@@ -199,11 +215,12 @@ Builds an unsigned Soroban deposit transaction.
 ```json
 {
   "xdr": "AAAAAgAAAAA...",
-  "fee": "12345"
+  "fee": "12345",
+  "simulationResult": "995000000"
 }
 ```
 
-The `xdr` field is a base64-encoded unsigned `TransactionEnvelope`. The `fee` is the assembled transaction's total fee in stroops, including the inclusion fee. The client must forward the XDR to the wallet for signing before submitting.
+The `xdr` field is a base64-encoded unsigned `TransactionEnvelope`. The `fee` is the assembled transaction's total fee in stroops, including the inclusion fee. `simulationResult` is the contract call's simulated return amount in stroops (shares minted for a deposit, USDC paid out for a withdrawal), from the same simulation used to assemble the XDR and fee. The client must show the simulation result before forwarding the XDR to the wallet for signing.
 
 ### `POST /api/v1/tx/withdraw`
 
@@ -219,7 +236,7 @@ Builds an unsigned Soroban withdraw transaction.
 }
 ```
 
-**Response:** same shape as deposit: `{ xdr, fee }`.
+**Response:** same shape as deposit: `{ xdr, fee, simulationResult }`.
 
 For both deposit and withdraw, an omitted `min_shares_out` or `min_usdc_out` is no longer treated as zero. The API prices the action with the same simulation as `POST /api/v1/tx/quote` and applies the quote's `recommendedMinimum` (the expected output less the default slippage), so the transaction is protected without the client choosing a floor.
 
@@ -271,6 +288,22 @@ Builds an unsigned transaction that adds a trustline for each classic Stellar as
 { "xdr": "AAAAAgAAAAA..." }
 ```
 
+### `POST /api/v1/tx/set-paused`
+
+Builds an unsigned transaction that calls the vault's `set_paused` function, for the admin dashboard's pause and unpause controls. The route does not check who is asking. The vault contract accepts the call only from its admin account, so `walletAddress` must be the vault admin and a different account gets a transaction that fails.
+
+**Request**
+
+```json
+{ "walletAddress": "G...", "vaultId": "meridian-usdc", "paused": true }
+```
+
+**Response**
+
+```json
+{ "xdr": "AAAAAgAAAAA...", "fee": "100" }
+```
+
 ### `POST /api/v1/tx/submit`
 
 Submits a wallet-signed XDR to the Stellar network.
@@ -317,9 +350,29 @@ Read-only status of both scheduled keepers, for the admin dashboard's Keeper Hea
 
 `lastSuccessMs` is `null` until that keeper's endpoint (`/api/v1/keepers/accrue` or `/rebalance`) has completed a run with zero failures at least once. See `keeper-heartbeat.ts` for the definition. `healthy` is `false` whenever `lastSuccessMs` is `null` or more than 2x the keeper's own schedule interval old, matching `.github/workflows/keepers.yml`'s cron cadence.
 
+### `GET /api/v1/vaults?view=state`
+
+Public coordinator vault state used by deposit and withdraw slippage calculations and by the public status page. It returns the active adapter, total shares, total assets and the pause flag. Responses are edge-cacheable for 10 seconds.
+
+### `GET /api/v1/vaults?view=history`
+
+The coordinator vault's admin action history, newest first, 50 actions per page. It is public: the actions are on-chain operations that anyone can read from Horizon, and the status page shows them to depositors. Pass `vaultId` (required) and, for the next page, the `cursor` from the previous response's `nextCursor`. A repeated `cursor` parameter returns 400, and an unknown vault returns 404. Responses are edge-cacheable for 30 seconds.
+
+### Admin sign-in
+
+Admin sign-in is a challenge, sign and verify exchange with the wallet. No password or API key is involved.
+
+1. `POST /api/v1/admin/challenge` accepts `{ "address": "G..." }` and returns `{ "challenge", "expiresAt" }`. The challenge is single use and expires after 5 minutes.
+2. The wallet signs the challenge as a SEP-53 message (Freighter's `signMessage`). A signature over the raw challenge text is rejected.
+3. `POST /api/v1/admin/verify` accepts `{ "address", "challenge", "signature" }` with the base64 signature. It checks the signature, consumes the challenge, reads the live `get_admin()` and returns `{ "token", "expiresAt" }` only when the address is the current admin. A wrong signature or an expired or reused challenge returns 401, and a wallet that is not the admin returns 403.
+
+The token is sent as `Authorization: Bearer <token>` and lasts 15 minutes. Every protected request re-reads `get_admin()`, so rotating the admin revokes access immediately. A missing, malformed or expired token returns 401 and a token for a former admin returns 403. A scheme other than `Bearer` is treated as a missing token.
+
+The server needs `MERIDIAN_ADMIN_SESSION_SECRET` set to at least 32 characters. Without a long enough secret, `verify` returns 503 and no session can be issued. Vercel also needs Upstash Redis so a challenge issued by one serverless invocation can be consumed by another.
+
 ### `GET /api/v1/admin/vault-state`
 
-Read-only coordinator vault state for the admin dashboard's Vault State card ([#615](https://github.com/drydocs/meridian/issues/615)): active adapter/protocol, total shares, total assets, and the pause flag. It is public, for the same reason as `/api/v1/keepers/health`, and it exposes the same on-chain data `/api/v1/vaults` already surfaces, just reshaped for the admin view.
+Coordinator vault state for the admin dashboard's Vault State card ([#615](https://github.com/drydocs/meridian/issues/615)), behind the admin session: active adapter and protocol, total shares, total assets, and the pause flag. The same state is public at `GET /api/v1/vaults?view=state`.
 
 **Response**
 
@@ -333,7 +386,11 @@ Read-only coordinator vault state for the admin dashboard's Vault State card ([#
 }
 ```
 
-Returns 404 if no Meridian coordinator vault is configured for the current network, or 503 if the on-chain read fails.
+Returns 401 or 403 when the session check fails, 404 if no Meridian coordinator vault is configured for the current network, or 503 if the on-chain read fails.
+
+### `GET /api/v1/admin/history`
+
+The same page as `GET /api/v1/vaults?view=history` (same `vaultId` and `cursor` parameters), behind the admin session and never cached. Returns 401 or 403 when the session check fails.
 
 ## Serverless vs Fastify
 

@@ -41,7 +41,7 @@ function renderWithdrawTab(
       amount=""
       onAmountChange={onAmountChange}
       onAmountKeyDown={onAmountKeyDown}
-      bestVault={VAULT}
+      vault={VAULT}
       position={POSITION}
       hasPosition={true}
       isWithdrawing={false}
@@ -126,5 +126,37 @@ describe("WithdrawTab", () => {
     });
 
     expect(onAmountChange).toHaveBeenCalledWith("15");
+  });
+});
+
+describe("WithdrawTab idSuffix", () => {
+  it("suffixes the control ids so several positions can render together", () => {
+    render(
+      <WithdrawTab
+        amount="500"
+        onAmountChange={vi.fn()}
+        onAmountKeyDown={vi.fn()}
+        vault={VAULT}
+        idSuffix="meridian-usdc"
+        position={POSITION}
+        hasPosition
+        isWithdrawing={false}
+        isSigning
+        onCancel={vi.fn()}
+        onSubmit={vi.fn()}
+      />
+    );
+    expect(
+      screen.getByTestId("vault-withdraw-max-meridian-usdc")
+    ).toBeDefined();
+    expect(
+      screen.getByTestId("vault-withdraw-submit-meridian-usdc")
+    ).toBeDefined();
+    expect(
+      screen.getByTestId("vault-withdraw-cancel-meridian-usdc")
+    ).toBeDefined();
+    expect(
+      screen.getByTestId("withdraw-amount-error-meridian-usdc")
+    ).toBeDefined();
   });
 });

@@ -20,6 +20,12 @@ export const ErrorCode = {
   TIMEOUT: "TIMEOUT",
   /** The vault deployment or its on-chain state cannot serve the request. */
   UNSUPPORTED: "UNSUPPORTED",
+  /** The injected signer rejected the transaction or failed to sign it. */
+  SIGNING: "SIGNING",
+  /** The signed transaction was rejected at submission or failed on-chain. */
+  SUBMISSION: "SUBMISSION",
+  /** Confirmation polling ran out of time before the outcome was known. */
+  CONFIRMATION_TIMEOUT: "CONFIRMATION_TIMEOUT",
   /** Anything the SDK could not classify. */
   UNKNOWN: "UNKNOWN",
 } as const;
@@ -112,6 +118,33 @@ export class TimeoutError extends MeridianError {
 export class UnsupportedError extends MeridianError {
   constructor(message: string, options: MeridianErrorOptions = {}) {
     super(ErrorCode.UNSUPPORTED, message, options);
+  }
+}
+
+/** The injected signer rejected or failed to sign the transaction. */
+export class SigningError extends MeridianError {
+  constructor(message: string, options: MeridianErrorOptions = {}) {
+    super(ErrorCode.SIGNING, message, options);
+  }
+}
+
+/** The signed transaction was rejected at submission or failed on-chain. */
+export class SubmissionError extends MeridianError {
+  constructor(message: string, options: MeridianErrorOptions = {}) {
+    super(ErrorCode.SUBMISSION, message, options);
+  }
+}
+
+/**
+ * Confirmation polling ran out of time. The transaction may still land, so
+ * `details.hash` carries the hash to check instead of resubmitting.
+ */
+export class ConfirmationTimeoutError extends MeridianError {
+  constructor(message: string, options: MeridianErrorOptions = {}) {
+    super(ErrorCode.CONFIRMATION_TIMEOUT, message, {
+      defaultRetryable: true,
+      ...options,
+    });
   }
 }
 

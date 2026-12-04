@@ -48,7 +48,7 @@ function mockActions(actions: ReturnType<typeof action>[]) {
 // Real catalogues so the assertions cover the shipped en.json / fr.json.
 function renderHistory(
   lng: "en" | "fr" = "en",
-  props: { network?: "testnet" | "mainnet" } = {}
+  props: { network?: "testnet" | "mainnet"; source?: "public" | "admin" } = {}
 ) {
   const i18n = createInstance();
   void i18n.init({
@@ -63,6 +63,7 @@ function renderHistory(
       <AdminActionHistory
         vaultId="blend-usdc-fixed"
         network={props.network ?? "testnet"}
+        {...(props.source ? { source: props.source } : {})}
       />
     </I18nextProvider>
   );
@@ -81,7 +82,14 @@ describe("AdminActionHistory", () => {
     mockActions([]);
     renderHistory();
 
-    expect(useAdminHistory).toHaveBeenCalledWith("blend-usdc-fixed");
+    expect(useAdminHistory).toHaveBeenCalledWith("blend-usdc-fixed", "admin");
+  });
+
+  it("reads the public history when the source is public", () => {
+    mockActions([]);
+    renderHistory("en", { source: "public" });
+
+    expect(useAdminHistory).toHaveBeenCalledWith("blend-usdc-fixed", "public");
   });
 
   it("shows a loading skeleton while the history loads", () => {

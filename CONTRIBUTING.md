@@ -20,6 +20,7 @@ This document is the single source of truth for contributing. Please read it in 
 - [Commit Convention](#commit-convention)
 - [Code Standards](#code-standards)
 - [Pull Request Process](#pull-request-process)
+- [GitHub Actions Security](#github-actions-security)
 - [Running Checks Locally](#running-checks-locally)
 - [Getting Help](#getting-help)
 
@@ -358,6 +359,20 @@ pnpm check:wasm-size -- --build --base-ref main  # plus the delta from main
 
 **Updating a budget.** When a contract grows on purpose, raise its number in `wasm-size-budgets.json` in the same PR and say in the PR description what grew and why; reviewers treat the budget change as an explicit sign-off on the larger binary. For a new contract, add an entry. Budgets are set to roughly the current size plus 10%, rounded up to a whole KiB, so routine changes don't need an update but significant growth gets a deliberate review.
 
+#### Reproducible contract builds
+
+Contract CI builds every contract twice in clean target directories and fails unless both builds produce the same SHA-256 for every released WASM ([#1421](https://github.com/drydocs/meridian/issues/1421)). The verified build is staged into `packages/contracts/target/wasm32v1-none/release`, and a hash manifest recording the Rust compiler, Soroban SDK, Stellar CLI and target versions is written to `packages/contracts/target/reproducible-build.json` and published as the `reproducible-build-manifest` artifact. The Rust toolchain is pinned in `packages/contracts/rust-toolchain.toml`; the Stellar CLI pin and the Rust and Soroban SDK versions of the pinned build toolchain are recorded in `packages/shared/deployed-contracts.json` under `toolchain`.
+
+To run the same check locally:
+
+```bash
+pnpm verify:reproducible-build -- --build
+# verify WASM built elsewhere against its published manifest:
+pnpm verify:reproducible-build -- --no-build --manifest path/to/reproducible-build.json
+```
+
+The deploy scripts run this before uploading. `SKIP_BUILD=1` does not skip verification: it requires `REPRODUCIBLE_BUILD_MANIFEST` (default `packages/contracts/target/reproducible-build.json`) and refuses any WASM that is missing from it or whose hash differs. WASM is not byte-identical across operating systems, so use Linux (CI) for mainnet artifacts.
+
 ---
 
 ## Pull Request Process
@@ -414,6 +429,27 @@ All GitHub Actions workflows under `.github/workflows/` define explicit concurre
 
 ---
 
+## GitHub Actions Security
+
+Every action reference in `.github/workflows/` must use a full 40-character commit SHA, followed by a comment containing the upstream release tag or ref. Version tags alone are mutable and are not accepted.
+
+### Updating an action pin
+
+1. Identify the intended release from the action's official Releases page.
+2. Resolve the release tag to its commit SHA. If the tag points to an annotated tag object, dereference it to the underlying commit.
+3. Replace the `uses:` reference with the full commit SHA and retain the human-readable release comment, for example:
+
+   ```yaml
+   - uses: actions/checkout@<40-character-commit-sha> # v7.0.1
+   ```
+
+4. Review the action's release notes and confirm any changed inputs or permissions. Some actions use the ref name as an implicit input; when pinning those, pass the selected toolchain or tool explicitly (for example, `toolchain: stable` or `tool: cargo-llvm-cov`).
+5. Run the workflow lint checks locally where possible and open a pull request with the pin and version comment changed together.
+
+Dependabot is configured for the `github-actions` ecosystem in `.github/dependabot.yml` and checks for updates weekly. Keep that update enabled: Dependabot should update both the SHA and its version comment in the same change. Review its proposed release notes and permission changes before merging; do not replace a SHA with a floating tag to resolve a dependency alert.
+
+The `GitHub Actions Security` workflow runs `actionlint` and `zizmor` on pull requests and pushes to `main`. Fix new findings rather than suppressing them; any narrowly scoped suppression must include a clear reason next to the affected workflow configuration.
+
 ## Running Checks Locally
 
 Run all checks before pushing. CI will catch failures, but fixing them locally is faster.
@@ -441,7 +477,25 @@ pnpm --filter @meridian/stellar-sdk-helpers exec vitest run src/tx.test.ts
 cargo fmt --all
 cargo clippy --all-targets -- -D warnings
 cargo test --all
+cargo build --target wasm32v1-none --release
+
+# Regenerate TypeScript contract bindings after any contract ABI/spec change
+pnpm generate:bindings
 ```
+
+### Dependency audit and license checks
+
+CI runs `pnpm audit:js` for JavaScript and `cargo audit` for Rust on every pull request. Both fail on high or critical advisories. The JavaScript gate checks [`scripts/audit-allowlist.json`](scripts/audit-allowlist.json), and the license gate checks JavaScript and Rust dependency licenses against [`scripts/license-allowlist.json`](scripts/license-allowlist.json).
+
+Run the checks locally:
+
+```bash
+pnpm audit:js
+pnpm license:check
+(cd packages/contracts && cargo audit)
+```
+
+Add a license to the allowlist only when it is compatible with the project's MIT license. Exceptions require an owner and an expiry date in `scripts/license-allowlist.json`. JavaScript advisory exceptions require an owner and an expiry date in `scripts/audit-allowlist.json`, and Rust advisory exceptions require the same in `packages/contracts/.cargo/audit.toml`. Do not add secrets to the allowlist or workflow.
 
 ### Adding a new API error code
 
@@ -451,6 +505,14 @@ When introducing a new error code or status mapping in `packages/api-core`:
 2. Add the code, status, trigger condition, retry guidance, and recommended client action to the catalog in [`apps/docs/architecture/api-errors.md`](apps/docs/architecture/api-errors.md).
 3. If introducing a new user-fixable Soroban contract error mapping, add it to `USER_FIXABLE_CONTRACT_ERRORS` in `packages/api-core/src/tx.ts` and document it in the Contract Simulation Errors table.
 4. Run `pnpm --filter @meridian/docs test` to verify the catalog is complete.
+
+### Updating the OpenAPI schema
+
+[`docs/openapi.yaml`](docs/openapi.yaml) is the OpenAPI 3.1 description of every public `/api/v1` route. Update it in the same pull request whenever a route, status code, request body, or response body changes:
+
+1. Add or edit the path under `paths`, with the status codes the handler can return and the request and response schemas. List every key the handler always returns under `required` in the response schema.
+2. Reuse the shared entries under `components` instead of repeating schemas, and keep every `$ref` pointing at an entry that exists.
+3. Run `pnpm --filter @meridian/api test`. `api/__tests__/openapi.test.ts` checks the document structure, resolves every internal reference, and fails when a route under `api/v1` is missing from the document or the document lists a route that does not exist. The conformance suite in `api/__tests__/conformance.test.ts` fails when a handler returns a status code or omits a required key that the document does not describe.
 
 ### Docs checks
 
@@ -477,6 +539,20 @@ This suite is a blocking CI check. Tests that depend on live testnet RPC or othe
 (such as the vault-list APY/TVL/route assertions) stub the API with `page.route()` to keep the
 suite deterministic. Real testnet RPC is still exercised in the deposit/withdraw tx-build specs, which
 accept valid RPC failure states as expected outcomes. Before merging a PR, this job must pass (see #535).
+
+### Fuzz and property tests
+
+CI runs a bounded set of fuzz cases on every pull request (256 seeded random cases per target), so every run is deterministic:
+
+- `packages/stellar-sdk-helpers/src/fuzz-decoders.test.ts` covers ScVal decoding and the signed transaction parser used by `submitTx`. Invalid input must return `null` or reject with a typed `Error`.
+- `packages/api-core/src/request-fuzz.test.ts` covers the request body schemas and `handleSubmitRequest`. Invalid input must produce `{ success: false }` or a 400 response and never an uncaught exception.
+
+For a longer local run, set `FUZZ_TRIALS` to the number of random cases per target:
+
+```sh
+FUZZ_TRIALS=20000 pnpm --filter @meridian/stellar-sdk-helpers test fuzz-decoders
+FUZZ_TRIALS=20000 pnpm --filter @meridian/api-core test request-fuzz
+```
 
 ---
 
