@@ -7,6 +7,7 @@ import { usePositions } from "../../hooks/usePositions";
 import { useVaultActions } from "../../hooks/useVaultActions";
 import { useWalletConnect } from "../../hooks/useWalletConnect";
 import { useUsdcBalance } from "../../hooks/useUsdcBalance";
+import { APP_NETWORK } from "@meridian/shared";
 
 const refetchPositions = vi.fn();
 const deposit = vi.fn(async () => true);
@@ -89,7 +90,8 @@ beforeEach(() => {
   useWalletStore.setState({
     publicKey: "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5",
     connected: true,
-    network: "testnet",
+    network: APP_NETWORK.network,
+    walletNetwork: APP_NETWORK.network,
   });
   mockVaultsLoaded();
   mockPositions({ isError: false });
@@ -333,9 +335,31 @@ describe("VaultPanel — deposit", () => {
   });
 });
 
+const OTHER_VAULT = {
+  ...VAULT,
+  id: "blend-usdc-fixed",
+  protocol: "blend",
+  label: "Blend Fixed",
+  apy: 5,
+};
+const OTHER_POSITION = {
+  ...POSITION,
+  vaultId: "blend-usdc-fixed",
+  shares: 20,
+  deposited: 40,
+  earned: 2,
+};
+
+function mockVaultList(recommendedVaultId: string | null = "meridian-usdc") {
+  vi.mocked(useVaults).mockReturnValue({
+    data: { vaults: [VAULT, OTHER_VAULT], recommendedVaultId },
+    isLoading: false,
+  } as ReturnType<typeof useVaults>);
+}
+
 describe("VaultPanel — withdraw", () => {
   it.each([null, "unavailable-vault"])(
-    "does not fall back to a position when the recommendation is %s",
+    "still lists the position when the recommendation is %s",
     (recommendedVaultId) => {
       vi.mocked(useVaults).mockReturnValue({
         data: { vaults: [VAULT], recommendedVaultId },
@@ -344,11 +368,11 @@ describe("VaultPanel — withdraw", () => {
       mockPositions({ data: [POSITION] });
       render(<VaultPanel />);
 
+      expect(screen.getByTestId("position-meridian-usdc")).toBeDefined();
       fireEvent.click(screen.getByTestId("vault-tab-withdraw"));
-      expect(screen.queryByText("vaultPanel.yourPosition")).toBeNull();
-      expect(screen.getByText("vaultPanel.position")).toBeDefined();
-      expect(screen.queryByTestId("vault-withdraw-submit")).toBeNull();
-      expect(withdraw).not.toHaveBeenCalled();
+      expect(
+        screen.getByTestId("vault-withdraw-submit-meridian-usdc")
+      ).toBeDefined();
     }
   );
 
@@ -360,7 +384,7 @@ describe("VaultPanel — withdraw", () => {
     fireEvent.change(screen.getByPlaceholderText("0.00"), {
       target: { value: "10" },
     });
-    fireEvent.click(screen.getByTestId("vault-withdraw-submit"));
+    fireEvent.click(screen.getByTestId("vault-withdraw-submit-meridian-usdc"));
 
     await waitFor(() => {
       expect(withdraw).toHaveBeenCalledWith(
@@ -378,45 +402,104 @@ describe("VaultPanel — withdraw", () => {
 
     fireEvent.click(screen.getByTestId("vault-tab-withdraw"));
     expect(screen.getByText("vaultPanel.position")).toBeDefined();
-    expect(screen.queryByTestId("vault-withdraw-submit")).toBeNull();
+    expect(screen.queryByTestId(/^vault-withdraw-submit/)).toBeNull();
   });
 
-  it("withdraws from the recommended vault when another position is listed first", async () => {
-    mockPositions({
-      isError: false,
-      data: [
-        { ...POSITION, vaultId: "blend-usdc-fixed", shares: 10, deposited: 10 },
-        POSITION,
-      ],
-    });
+  it("lists every position with its vault and the recommended badge on one", () => {
+    mockVaultList();
+    mockPositions({ isError: false, data: [OTHER_POSITION, POSITION] });
+    render(<VaultPanel />);
+
+    const recommended = screen.getByTestId("position-meridian-usdc");
+    const other = screen.getByTestId("position-blend-usdc-fixed");
+    expect(recommended.textContent).toContain("USDC Vault");
+    expect(recommended.textContent).toContain("vaultPanel.recommended");
+    expect(other.textContent).toContain("Blend Fixed");
+    expect(other.textContent).not.toContain("vaultPanel.recommended");
+  });
+
+  it("withdraws a non-recommended position against its own vault", async () => {
+    mockVaultList();
+    mockPositions({ isError: false, data: [POSITION, OTHER_POSITION] });
     render(<VaultPanel />);
 
     fireEvent.click(screen.getByTestId("vault-tab-withdraw"));
-    fireEvent.change(screen.getByPlaceholderText("0.00"), {
-      target: { value: "10" },
-    });
-    fireEvent.click(screen.getByTestId("vault-withdraw-submit"));
+    const inputs = screen.getAllByPlaceholderText("0.00");
+    expect(inputs).toHaveLength(2);
+    fireEvent.change(inputs[1]!, { target: { value: "15" } });
+    fireEvent.click(
+      screen.getByTestId("vault-withdraw-submit-blend-usdc-fixed")
+    );
 
     await waitFor(() => {
+      expect(withdraw).toHaveBeenCalledTimes(1);
       expect(withdraw).toHaveBeenCalledWith(
-        "10",
-        "meridian-usdc",
+        "15",
+        "blend-usdc-fixed",
         "USDC",
         undefined
       );
     });
   });
-  it("does not offer a withdraw from a different vault when the recommended vault has no position", () => {
-    mockPositions({
-      isError: false,
-      data: [{ ...POSITION, vaultId: "blend-usdc-fixed" }],
-    });
+
+  it("keeps each position's amount separate and checks it against that position's shares", () => {
+    mockVaultList();
+    mockPositions({ isError: false, data: [POSITION, OTHER_POSITION] });
     render(<VaultPanel />);
 
     fireEvent.click(screen.getByTestId("vault-tab-withdraw"));
-    expect(screen.getByText("vaultPanel.position")).toBeDefined();
-    expect(screen.queryByTestId("vault-withdraw-submit")).toBeNull();
+    const inputs = screen.getAllByPlaceholderText("0.00") as HTMLInputElement[];
+    // 30 is within the 50 shares of the first position, over the 20 of the second.
+    fireEvent.change(inputs[0]!, { target: { value: "30" } });
+    fireEvent.change(inputs[1]!, { target: { value: "30" } });
+
+    expect(inputs[0]!.value).toBe("30");
+    expect(
+      screen.queryByTestId("withdraw-amount-error-meridian-usdc")
+    ).toBeNull();
+    expect(
+      screen.getByTestId("withdraw-amount-error-blend-usdc-fixed")
+    ).toBeDefined();
+    expect(
+      screen
+        .getByTestId("vault-withdraw-submit-blend-usdc-fixed")
+        .hasAttribute("disabled")
+    ).toBe(true);
+    expect(
+      screen
+        .getByTestId("vault-withdraw-submit-meridian-usdc")
+        .hasAttribute("disabled")
+    ).toBe(false);
+  });
+
+  it("lists a position whose vault is missing from the vault list but cannot withdraw it", () => {
+    mockPositions({
+      isError: false,
+      data: [{ ...POSITION, vaultId: "retired-vault" }],
+    });
+    render(<VaultPanel />);
+
+    expect(screen.getByTestId("position-retired-vault")).toBeDefined();
+    fireEvent.click(screen.getByTestId("vault-tab-withdraw"));
+    fireEvent.change(screen.getByPlaceholderText("0.00"), {
+      target: { value: "10" },
+    });
+    expect(
+      screen
+        .getByTestId("vault-withdraw-submit-retired-vault")
+        .hasAttribute("disabled")
+    ).toBe(true);
     expect(withdraw).not.toHaveBeenCalled();
+  });
+
+  it("names the recommended vault as the deposit target", () => {
+    mockVaultList();
+    mockPositions({ isError: false, data: [OTHER_POSITION] });
+    render(<VaultPanel />);
+
+    expect(screen.getByTestId("deposit-target").textContent).toContain(
+      "USDC Vault"
+    );
   });
 });
 
@@ -426,6 +509,7 @@ describe("VaultPanel — over-balance deposit guard (#1063)", () => {
       balance: 10,
       refetch: vi.fn(),
     });
+
     render(<VaultPanel />);
 
     const amountInput = screen.getByPlaceholderText("0.00");
@@ -472,6 +556,36 @@ describe("VaultPanel — over-balance deposit guard (#1063)", () => {
 
     // The presence of the error proves the balance prop was received.
     expect(screen.getByTestId("deposit-amount-error")).toBeDefined();
+  });
+});
+
+describe("VaultPanel — network mismatch", () => {
+  it("keeps vault data visible and disables deposit and withdrawal signing actions", () => {
+    const otherNetwork =
+      APP_NETWORK.network === "mainnet" ? "testnet" : "mainnet";
+    useWalletStore.setState({ walletNetwork: otherNetwork });
+    mockPositions({ isError: false, data: [POSITION] });
+    render(<VaultPanel />);
+
+    expect(screen.getByText("vaultPanel.apy")).toBeDefined();
+    fireEvent.change(screen.getByPlaceholderText("0.00"), {
+      target: { value: "10" },
+    });
+    expect(
+      (screen.getByTestId("vault-deposit-submit") as HTMLButtonElement).disabled
+    ).toBe(true);
+
+    fireEvent.click(screen.getByTestId("vault-tab-withdraw"));
+    fireEvent.change(screen.getByPlaceholderText("0.00"), {
+      target: { value: "10" },
+    });
+    expect(
+      (
+        screen.getByTestId(
+          "vault-withdraw-submit-meridian-usdc"
+        ) as HTMLButtonElement
+      ).disabled
+    ).toBe(true);
   });
 });
 

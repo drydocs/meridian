@@ -126,19 +126,33 @@ export function assertDocumentedResponse(
     spec,
     (content["application/json"] as JsonObject).schema
   );
-  if (!isObject(schema) || !Array.isArray(schema.required)) return;
+  if (!isObject(schema)) return;
+
+  // A oneOf body has to satisfy at least one branch; the error names the
+  // branch that was closest.
+  const branches = Array.isArray(schema.oneOf)
+    ? (schema.oneOf as unknown[]).map((branch) => dereference(spec, branch))
+    : [schema];
+  const requirements = branches
+    .filter(isObject)
+    .map((branch) => branch.required)
+    .filter((required): required is string[] => Array.isArray(required));
+  if (requirements.length === 0) return;
 
   if (!isObject(response.body)) {
     throw new Error(
       `${label} returned ${response.status} with a non-object body, but the document requires an object`
     );
   }
-  const missing = (schema.required as string[]).filter(
-    (key) => !(key in (response.body as JsonObject))
+  const body = response.body;
+  const missingPerBranch = requirements.map((required) =>
+    required.filter((key) => !(key in body))
   );
-  if (missing.length > 0) {
-    throw new Error(
-      `${label} returned ${response.status} without documented required keys: ${missing.join(", ")}`
-    );
-  }
+  if (missingPerBranch.some((missing) => missing.length === 0)) return;
+  const closest = missingPerBranch.reduce((best, missing) =>
+    missing.length < best.length ? missing : best
+  );
+  throw new Error(
+    `${label} returned ${response.status} without documented required keys: ${closest.join(", ")}`
+  );
 }

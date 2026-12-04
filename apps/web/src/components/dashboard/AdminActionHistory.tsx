@@ -49,14 +49,17 @@ function formatTimestamp(iso: string, t: TFunction, locale: string): string {
 interface AdminActionHistoryProps {
   vaultId: string;
   network: "testnet" | "mainnet";
+  // "public" reads the route that needs no session (status page).
+  source?: "public" | "admin";
 }
 
 export function AdminActionHistory({
   vaultId,
   network,
+  source = "admin",
 }: AdminActionHistoryProps) {
   const { t, i18n } = useTranslation();
-  const { data, isLoading, isError } = useAdminHistory(vaultId);
+  const { data, isLoading, isError } = useAdminHistory(vaultId, source);
 
   const actions = data?.actions ?? [];
 

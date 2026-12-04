@@ -13,8 +13,16 @@ vi.mock("@meridian/stellar-sdk-helpers", async (importOriginal) => ({
   TransactionOutcomeUnknownError: (
     await importOriginal<typeof import("@meridian/stellar-sdk-helpers")>()
   ).TransactionOutcomeUnknownError,
-  buildDepositTx: vi.fn(async () => ({ xdr: "DEPOSIT_XDR", fee: "100" })),
-  buildWithdrawTx: vi.fn(async () => ({ xdr: "WITHDRAW_XDR", fee: "100" })),
+  buildDepositTx: vi.fn(async () => ({
+    xdr: "DEPOSIT_XDR",
+    fee: "100",
+    simulationResult: "95000000",
+  })),
+  buildWithdrawTx: vi.fn(async () => ({
+    xdr: "WITHDRAW_XDR",
+    fee: "100",
+    simulationResult: "49500000",
+  })),
   buildSetPausedTx: vi.fn(async () => ({ xdr: "PAUSE_XDR", fee: "100" })),
   buildAddTrustlineTx: vi.fn(async () => ({ xdr: "TRUST_XDR" })),
   submitTx: vi.fn(async () => ({ hash: "HASH" })),
@@ -58,6 +66,7 @@ import {
   TransactionOutcomeUnknownError,
 } from "@meridian/stellar-sdk-helpers";
 import { trackPositionHistoryUser } from "./position-tracking";
+import { createInMemoryIdempotencyStore } from "./idempotency";
 
 const PUBKEY = "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5";
 
@@ -168,7 +177,15 @@ describe("handleDepositRequest", () => {
     vi.mocked(buildDepositTx).mockImplementationOnce(
       () =>
         new Promise((resolve) =>
-          setTimeout(() => resolve({ xdr: "DEPOSIT_XDR", fee: "100" }), 5_000)
+          setTimeout(
+            () =>
+              resolve({
+                xdr: "DEPOSIT_XDR",
+                fee: "100",
+                simulationResult: "95000000",
+              }),
+            5_000
+          )
         )
     );
 
@@ -213,7 +230,11 @@ describe("handleDepositRequest", () => {
       riskAcknowledged: true,
     });
     expect(result.status).toBe(200);
-    expect(result.body).toEqual({ xdr: "DEPOSIT_XDR", fee: "100" });
+    expect(result.body).toEqual({
+      xdr: "DEPOSIT_XDR",
+      fee: "100",
+      simulationResult: "95000000",
+    });
     expect(result.error).toBeUndefined();
     expect(buildDepositTx).toHaveBeenCalledWith(
       "blend-usdc-fixed",
@@ -278,7 +299,11 @@ describe("handleWithdrawRequest", () => {
       vaultId: "blend-usdc-fixed",
       shares: "5",
     });
-    expect(result.body).toEqual({ xdr: "WITHDRAW_XDR", fee: "100" });
+    expect(result.body).toEqual({
+      xdr: "WITHDRAW_XDR",
+      fee: "100",
+      simulationResult: "49500000",
+    });
     expect(buildWithdrawTx).toHaveBeenCalledWith(
       "blend-usdc-fixed",
       PUBKEY,
@@ -626,5 +651,104 @@ describe("handleQuoteRequest", () => {
         })
       ).status
     ).toBe(500);
+  });
+});
+
+describe("Idempotency-Key handling", () => {
+  const depositBody = {
+    walletAddress: PUBKEY,
+    vaultId: "meridian-usdc",
+    amount: "10",
+    riskAcknowledged: true,
+  };
+
+  it("builds a deposit once for a repeated key and replays the response", async () => {
+    const store = createInMemoryIdempotencyStore();
+    const options = { idempotencyKey: "deposit-1", store };
+
+    const first = await handleDepositRequest(depositBody, options);
+    const replay = await handleDepositRequest(depositBody, options);
+
+    expect(replay).toEqual(first);
+    expect(buildDepositTx).toHaveBeenCalledOnce();
+  });
+
+  it("rejects a reused key with a different deposit amount", async () => {
+    const store = createInMemoryIdempotencyStore();
+    const options = { idempotencyKey: "deposit-2", store };
+    await handleDepositRequest(depositBody, options);
+
+    const result = await handleDepositRequest(
+      { ...depositBody, amount: "11" },
+      options
+    );
+
+    expect(result.status).toBe(409);
+    expect(buildDepositTx).toHaveBeenCalledOnce();
+  });
+
+  it("submits a signed transaction once for a repeated key", async () => {
+    const store = createInMemoryIdempotencyStore();
+    const options = { idempotencyKey: "submit-1", store };
+
+    await handleSubmitRequest({ xdr: "SIGNED" }, options);
+    const replay = await handleSubmitRequest({ xdr: "SIGNED" }, options);
+
+    expect(replay.body).toEqual({ hash: "HASH" });
+    expect(submitTx).toHaveBeenCalledOnce();
+  });
+
+  it("allows a retry with the same key after a failed submission", async () => {
+    const store = createInMemoryIdempotencyStore();
+    const options = { idempotencyKey: "submit-2", store };
+    vi.mocked(submitTx).mockRejectedValueOnce(new Error("rpc down"));
+
+    expect((await handleSubmitRequest({ xdr: "SIGNED" }, options)).status).toBe(
+      500
+    );
+    expect((await handleSubmitRequest({ xdr: "SIGNED" }, options)).status).toBe(
+      200
+    );
+    expect(submitTx).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    [
+      "withdraw",
+      handleWithdrawRequest,
+      { walletAddress: PUBKEY, vaultId: "meridian-usdc", shares: "5" },
+      buildWithdrawTx,
+    ],
+    [
+      "add-trustline",
+      handleAddTrustlineRequest,
+      { walletAddress: PUBKEY },
+      buildAddTrustlineTx,
+    ],
+    [
+      "set-paused",
+      handleSetPausedRequest,
+      { walletAddress: PUBKEY, vaultId: "meridian-usdc", paused: true },
+      buildSetPausedTx,
+    ],
+  ] as const)(
+    "builds %s once for a repeated key",
+    async (_name, handler, body, builder) => {
+      const options = {
+        idempotencyKey: "build-1",
+        store: createInMemoryIdempotencyStore(),
+      };
+
+      await handler(body as never, options);
+      await handler(body as never, options);
+
+      expect(builder).toHaveBeenCalledOnce();
+    }
+  );
+
+  it("does not apply idempotency to a request without a key", async () => {
+    await handleDepositRequest(depositBody);
+    await handleDepositRequest(depositBody);
+    expect(buildDepositTx).toHaveBeenCalledTimes(2);
   });
 });

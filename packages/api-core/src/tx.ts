@@ -25,6 +25,7 @@ import {
 } from "@meridian/stellar-sdk-helpers";
 import { UpstreamDeadlineError } from "@meridian/shared";
 import { trackPositionHistoryUser } from "./position-tracking";
+import { runIdempotently, type IdempotencyOptions } from "./idempotency";
 import type { RouteResult } from "./types";
 import {
   deadlineResult,
@@ -91,9 +92,7 @@ function txFailureResult(err: unknown, fallback: string): RouteResult {
     : txErrorResult(err, fallback);
 }
 
-export async function handleDepositRequest(
-  body: unknown
-): Promise<RouteResult> {
+async function depositRequest(body: unknown): Promise<RouteResult> {
   const parsed = DepositRequestSchema.safeParse(body);
   if (!parsed.success) {
     return { status: 400, body: { error: formatZodError(parsed.error) } };
@@ -133,9 +132,7 @@ export async function handleDepositRequest(
   }
 }
 
-export async function handleWithdrawRequest(
-  body: unknown
-): Promise<RouteResult> {
+async function withdrawRequest(body: unknown): Promise<RouteResult> {
   const parsed = WithdrawRequestSchema.safeParse(body);
   if (!parsed.success) {
     return { status: 400, body: { error: formatZodError(parsed.error) } };
@@ -175,9 +172,7 @@ export async function handleWithdrawRequest(
   }
 }
 
-export async function handleAddTrustlineRequest(
-  body: unknown
-): Promise<RouteResult> {
+async function addTrustlineRequest(body: unknown): Promise<RouteResult> {
   const parsed = TrustlineRequestSchema.safeParse(body);
   if (!parsed.success) {
     return { status: 400, body: { error: formatZodError(parsed.error) } };
@@ -200,9 +195,7 @@ export async function handleAddTrustlineRequest(
  * unless the source account is its admin, so a non-admin gets a transaction
  * that fails simulation or submission.
  */
-export async function handleSetPausedRequest(
-  body: unknown
-): Promise<RouteResult> {
+async function setPausedRequest(body: unknown): Promise<RouteResult> {
   const parsed = SetPausedRequestSchema.safeParse(body);
   if (!parsed.success) {
     return { status: 400, body: { error: formatZodError(parsed.error) } };
@@ -220,7 +213,7 @@ export async function handleSetPausedRequest(
   }
 }
 
-export async function handleSubmitRequest(body: unknown): Promise<RouteResult> {
+async function submitRequest(body: unknown): Promise<RouteResult> {
   const parsed = SubmitRequestSchema.safeParse(body);
   if (!parsed.success) {
     return { status: 400, body: { error: formatZodError(parsed.error) } };
@@ -293,4 +286,49 @@ export async function handleQuoteRequest(body: unknown): Promise<RouteResult> {
     }
     return txFailureResult(err, "Failed to simulate transaction quote");
   }
+}
+
+// The five routes below accept an `Idempotency-Key` (see idempotency.ts), so a
+// retry after a timeout replays the first response instead of building or
+// submitting again. `quote` is a read-only estimate and is not keyed.
+
+export function handleDepositRequest(
+  body: unknown,
+  options: IdempotencyOptions = {}
+): Promise<RouteResult> {
+  return runIdempotently("deposit", body, options, () => depositRequest(body));
+}
+
+export function handleWithdrawRequest(
+  body: unknown,
+  options: IdempotencyOptions = {}
+): Promise<RouteResult> {
+  return runIdempotently("withdraw", body, options, () =>
+    withdrawRequest(body)
+  );
+}
+
+export function handleAddTrustlineRequest(
+  body: unknown,
+  options: IdempotencyOptions = {}
+): Promise<RouteResult> {
+  return runIdempotently("add-trustline", body, options, () =>
+    addTrustlineRequest(body)
+  );
+}
+
+export function handleSetPausedRequest(
+  body: unknown,
+  options: IdempotencyOptions = {}
+): Promise<RouteResult> {
+  return runIdempotently("set-paused", body, options, () =>
+    setPausedRequest(body)
+  );
+}
+
+export function handleSubmitRequest(
+  body: unknown,
+  options: IdempotencyOptions = {}
+): Promise<RouteResult> {
+  return runIdempotently("submit", body, options, () => submitRequest(body));
 }

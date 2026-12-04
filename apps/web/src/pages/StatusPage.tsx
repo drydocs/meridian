@@ -135,6 +135,7 @@ export function StatusPage() {
           <AdminActionHistory
             vaultId="meridian-usdc"
             network={APP_NETWORK.network}
+            source="public"
           />
         </ErrorBoundary>
 

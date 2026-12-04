@@ -1,0 +1,76 @@
+[package]
+name = "meridian-contracts-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2021"
+
+# Separate workspace: cargo-fuzz injects sanitizer flags that must not reach the
+# real contracts workspace. Its own Cargo.lock is committed so runs are
+# reproducible.
+[workspace]
+members = []
+
+[package.metadata]
+cargo-fuzz = true
+
+[features]
+default = ["libfuzzer"]
+# The libFuzzer driver only builds under cargo-fuzz on Linux and macOS. The
+# harness and its tests build without it: `cargo test --no-default-features`.
+libfuzzer = ["dep:libfuzzer-sys"]
+
+[dependencies]
+arbitrary = { version = "1", features = ["derive"] }
+libfuzzer-sys = { version = "0.4", optional = true }
+meridian-vault = { path = "../vault", features = ["testutils"] }
+meridian-musdc-token = { path = "../musdc-token", features = ["testutils"] }
+meridian-blend-adapter = { path = "../blend-adapter" }
+soroban-sdk = { version = "22.0.0", features = ["testutils", "alloc"] }
+
+[[bin]]
+name = "fuzz_deposit"
+path = "fuzz_targets/fuzz_deposit.rs"
+test = false
+doc = false
+bench = false
+required-features = ["libfuzzer"]
+
+[[bin]]
+name = "fuzz_withdraw"
+path = "fuzz_targets/fuzz_withdraw.rs"
+test = false
+doc = false
+bench = false
+required-features = ["libfuzzer"]
+
+[[bin]]
+name = "fuzz_on_transfer"
+path = "fuzz_targets/fuzz_on_transfer.rs"
+test = false
+doc = false
+bench = false
+required-features = ["libfuzzer"]
+
+[[bin]]
+name = "fuzz_set_adapter"
+path = "fuzz_targets/fuzz_set_adapter.rs"
+test = false
+doc = false
+bench = false
+required-features = ["libfuzzer"]
+
+[[bin]]
+name = "fuzz_begin_migration"
+path = "fuzz_targets/fuzz_begin_migration.rs"
+test = false
+doc = false
+bench = false
+required-features = ["libfuzzer"]
+
+[[bin]]
+name = "fuzz_migrate_adapter"
+path = "fuzz_targets/fuzz_migrate_adapter.rs"
+test = false
+doc = false
+bench = false
+required-features = ["libfuzzer"]

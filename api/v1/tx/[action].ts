@@ -61,7 +61,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   const parsed = await readJsonBody(req, res);
   if (!parsed.ok) return;
 
-  const result = await ACTIONS[action](parsed.body);
+  const rawKey = req.headers["idempotency-key"];
+  const result = await ACTIONS[action](
+    parsed.body,
+    typeof rawKey === "string" ? { idempotencyKey: rawKey } : {}
+  );
   if (result.error) {
     logError("tx.failed", req, result.error, { action });
   }

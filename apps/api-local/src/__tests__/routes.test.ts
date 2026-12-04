@@ -296,7 +296,11 @@ describe("POST /api/v1/tx/deposit", () => {
 
   it("returns 200 with xdr and fee from the SDK", async () => {
     const app = buildApp();
-    vi.mocked(buildDepositTx).mockResolvedValue({ xdr: "TXXDR", fee: "100" });
+    vi.mocked(buildDepositTx).mockResolvedValue({
+      xdr: "TXXDR",
+      fee: "100",
+      simulationResult: "95000000",
+    });
 
     const res = await app.inject({
       method: "POST",
@@ -308,9 +312,62 @@ describe("POST /api/v1/tx/deposit", () => {
     expect(res.json()).toMatchObject({ xdr: "TXXDR", fee: "100" });
   });
 
+  it("builds once for a repeated Idempotency-Key and replays the response", async () => {
+    const app = buildApp();
+    vi.mocked(buildDepositTx).mockClear();
+    vi.mocked(buildDepositTx).mockResolvedValue({
+      xdr: "TXXDR",
+      fee: "100",
+      simulationResult: "95000000",
+    });
+    const request = () =>
+      app.inject({
+        method: "POST",
+        url: "/api/v1/tx/deposit",
+        headers: {
+          "content-type": "application/json",
+          "idempotency-key": "local-deposit-1",
+        },
+        body: JSON.stringify(validBody),
+      });
+
+    const first = await request();
+    const replay = await request();
+
+    expect(replay.statusCode).toBe(200);
+    expect(replay.json()).toEqual(first.json());
+    expect(buildDepositTx).toHaveBeenCalledTimes(1);
+  });
+
+  it("rejects a reused Idempotency-Key with a different body", async () => {
+    const app = buildApp();
+    vi.mocked(buildDepositTx).mockResolvedValue({
+      xdr: "TXXDR",
+      fee: "100",
+      simulationResult: "95000000",
+    });
+    const post = (amount: string) =>
+      app.inject({
+        method: "POST",
+        url: "/api/v1/tx/deposit",
+        headers: {
+          "content-type": "application/json",
+          "idempotency-key": "local-deposit-2",
+        },
+        body: JSON.stringify({ ...validBody, amount }),
+      });
+
+    await post("10");
+    expect((await post("11")).statusCode).toBe(409);
+  });
+
   it("forwards min_shares_out when provided", async () => {
     const app = buildApp();
-    vi.mocked(buildDepositTx).mockResolvedValue({ xdr: "TXXDR", fee: "100" });
+    vi.mocked(buildDepositTx).mockResolvedValue({
+      xdr: "TXXDR",
+      fee: "100",
+      simulationResult: "95000000",
+    });
 
     await app.inject({
       method: "POST",
@@ -379,6 +436,7 @@ describe("POST /api/v1/tx/withdraw", () => {
     vi.mocked(buildWithdrawTx).mockResolvedValue({
       xdr: "WITHDRAWXDR",
       fee: "100",
+      simulationResult: "49500000",
     });
 
     const res = await app.inject({
@@ -396,6 +454,7 @@ describe("POST /api/v1/tx/withdraw", () => {
     vi.mocked(buildWithdrawTx).mockResolvedValue({
       xdr: "WITHDRAWXDR",
       fee: "100",
+      simulationResult: "49500000",
     });
 
     await app.inject({
@@ -738,7 +797,11 @@ describe("rate limiting policies", () => {
   }
 
   beforeEach(() => {
-    vi.mocked(buildDepositTx).mockResolvedValue({ xdr: "TXXDR", fee: "100" });
+    vi.mocked(buildDepositTx).mockResolvedValue({
+      xdr: "TXXDR",
+      fee: "100",
+      simulationResult: "95000000",
+    });
     vi.mocked(submitTx).mockResolvedValue({
       hash: "abc123",
       status: "SUCCESS",

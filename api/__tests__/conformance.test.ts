@@ -95,10 +95,12 @@ vi.mock("@meridian/stellar-sdk-helpers", async (importOriginal) => {
     buildDepositTx: vi.fn(async () => ({
       xdr: "AAAA_CONFORMANCE_DEPOSIT_XDR",
       fee: "100",
+      simulationResult: "95000000",
     })),
     buildWithdrawTx: vi.fn(async () => ({
       xdr: "AAAA_CONFORMANCE_WITHDRAW_XDR",
       fee: "100",
+      simulationResult: "49500000",
     })),
     // Prices the slippage floor when a build request omits its minimum.
     quoteVaultAction: vi.fn(async ({ action }: { action: string }) => ({
@@ -118,7 +120,10 @@ vi.mock("@meridian/stellar-sdk-helpers", async (importOriginal) => {
     })),
     assertRequiredTrustlines: vi.fn().mockResolvedValue(undefined),
     fetchCoordinatorState: vi.fn(async () => FIXTURE_COORDINATOR_STATE),
-    getAdminActionHistory: vi.fn(async () => FIXTURE_ADMIN_ACTIONS),
+    getAdminActionHistoryPage: vi.fn(async () => ({
+      actions: FIXTURE_ADMIN_ACTIONS,
+      nextCursor: null,
+    })),
     loadKeeperHeartbeatStore: vi.fn(() => ({})),
     getKeeperHeartbeat: vi.fn(async () => 1700000000000),
     isKeeperHealthy: vi.fn(() => true),
@@ -202,14 +207,16 @@ function normalizeBody(body: unknown): unknown {
 
 function parseUrl(rawUrl: string): {
   pathname: string;
-  query: Record<string, string>;
+  query: Record<string, string | string[]>;
 } {
   const [pathname, search] = rawUrl.split("?");
-  const query: Record<string, string> = {};
+  const query: Record<string, string | string[]> = {};
   if (search) {
     const sp = new URLSearchParams(search);
     for (const [k, v] of sp.entries()) {
-      query[k] = v;
+      // Vercel hands a repeated parameter to the handler as an array.
+      const previous = query[k];
+      query[k] = previous === undefined ? v : [...[previous].flat(), v];
     }
   }
   return { pathname: pathname ?? "", query };
@@ -689,13 +696,13 @@ describe("Cross-Implementation API Conformance Suite (#1298)", () => {
     });
 
     describe("10. /api/v1/admin/vault-state", () => {
-      it("success: returns coordinator vault state with no-store header", async () => {
+      it("rejects unauthenticated access with no-store header", async () => {
         const { vercel, fastify } = await assertConformance(
           { method: "GET", url: "/api/v1/admin/vault-state" },
           { checkCacheControl: true }
         );
-        expect(vercel.status).toBe(200);
-        expect(fastify.status).toBe(200);
+        expect(vercel.status).toBe(401);
+        expect(fastify.status).toBe(401);
         expect(vercel.headers["cache-control"]).toBe("no-store");
       });
 
@@ -710,7 +717,7 @@ describe("Cross-Implementation API Conformance Suite (#1298)", () => {
     });
 
     describe("11. /api/v1/admin/history", () => {
-      it("success: returns admin action history with 30s CDN cache header", async () => {
+      it("rejects unauthenticated access with no-store header", async () => {
         const { vercel, fastify } = await assertConformance(
           {
             method: "GET",
@@ -718,11 +725,9 @@ describe("Cross-Implementation API Conformance Suite (#1298)", () => {
           },
           { checkCacheControl: true }
         );
-        expect(vercel.status).toBe(200);
-        expect(fastify.status).toBe(200);
-        expect(vercel.headers["cache-control"]).toBe(
-          "public, s-maxage=30, stale-while-revalidate=120"
-        );
+        expect(vercel.status).toBe(401);
+        expect(fastify.status).toBe(401);
+        expect(vercel.headers["cache-control"]).toBe("no-store");
       });
 
       it("error: returns 400 when vaultId query parameter is omitted", async () => {
@@ -733,6 +738,94 @@ describe("Cross-Implementation API Conformance Suite (#1298)", () => {
         expect(vercel.status).toBe(400);
         expect(fastify.status).toBe(400);
       });
+
+      it("error: returns 400 when the cursor parameter is repeated", async () => {
+        const { vercel, fastify } = await assertConformance({
+          method: "GET",
+          url: "/api/v1/admin/history?vaultId=meridian-usdc&cursor=a&cursor=b",
+        });
+        expect(vercel.status).toBe(400);
+        expect(fastify.status).toBe(400);
+      });
+    });
+  });
+
+  describe("Public admin views on /api/v1/vaults", () => {
+    it("view=state: serves the coordinator vault state with the edge cache header", async () => {
+      const { vercel, fastify } = await assertConformance(
+        { method: "GET", url: "/api/v1/vaults?view=state" },
+        { checkCacheControl: true }
+      );
+      expect(vercel.status).toBe(200);
+      expect(fastify.status).toBe(200);
+      expect(vercel.headers["cache-control"]).toBe(
+        "public, s-maxage=10, stale-while-revalidate=30"
+      );
+    });
+
+    it("view=history: returns the next cursor slot on every page without a session", async () => {
+      const { vercel, fastify } = await assertConformance(
+        {
+          method: "GET",
+          url: "/api/v1/vaults?view=history&vaultId=meridian-usdc&cursor=abc",
+        },
+        { checkCacheControl: true }
+      );
+      expect(vercel.status).toBe(200);
+      expect(fastify.status).toBe(200);
+      expect(vercel.body).toHaveProperty("nextCursor", null);
+      expect(vercel.headers["cache-control"]).toBe(
+        "public, s-maxage=30, stale-while-revalidate=120"
+      );
+    });
+
+    it("view=history: returns 400 when vaultId is omitted", async () => {
+      const { vercel, fastify } = await assertConformance({
+        method: "GET",
+        url: "/api/v1/vaults?view=history",
+      });
+      expect(vercel.status).toBe(400);
+      expect(fastify.status).toBe(400);
+    });
+
+    it("view=history: returns 400 when the cursor parameter is repeated", async () => {
+      const { vercel, fastify } = await assertConformance({
+        method: "GET",
+        url: "/api/v1/vaults?view=history&vaultId=meridian-usdc&cursor=a&cursor=b",
+      });
+      expect(vercel.status).toBe(400);
+      expect(fastify.status).toBe(400);
+    });
+  });
+
+  describe("Admin sign-in routes", () => {
+    it("challenge: returns 400 when the address is missing", async () => {
+      const { vercel, fastify } = await assertConformance({
+        method: "POST",
+        url: "/api/v1/admin/challenge",
+        body: {},
+      });
+      expect(vercel.status).toBe(400);
+      expect(fastify.status).toBe(400);
+    });
+
+    it("verify: returns 400 when a field is missing", async () => {
+      const { vercel, fastify } = await assertConformance({
+        method: "POST",
+        url: "/api/v1/admin/verify",
+        body: { address: "G" },
+      });
+      expect(vercel.status).toBe(400);
+      expect(fastify.status).toBe(400);
+    });
+
+    it.each(["challenge", "verify"])("%s: returns 405 on GET", async (name) => {
+      const { vercel, fastify } = await assertConformance({
+        method: "GET",
+        url: `/api/v1/admin/${name}`,
+      });
+      expect(vercel.status).toBe(405);
+      expect(fastify.status).toBe(405);
     });
   });
 
