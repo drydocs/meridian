@@ -170,7 +170,7 @@ jobs:
           node-version-file: .node-version
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2
+      - uses: taiki-e/install-action@b581dad4aab2de49d9f6c9a8dfadeeef765c8960 # v2
         with:
           tool: lychee
       - name: Lint Markdown
@@ -320,7 +320,7 @@ jobs:
       - name: JavaScript audit
         run: pnpm audit:js
       - name: Install cargo-audit
-        uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2
+        uses: taiki-e/install-action@b581dad4aab2de49d9f6c9a8dfadeeef765c8960 # v2
         with:
           tool: cargo-audit
       - name: Rust audit
@@ -373,7 +373,7 @@ jobs:
         working-directory: packages/contracts/fuzz
         run: cargo test --locked --no-default-features
       - name: Install cargo-llvm-cov
-        uses: taiki-e/install-action@d7fc31c26763d448f2a8836afda46149eac7705d # cargo-llvm-cov
+        uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # cargo-llvm-cov
       - name: Install LLVM coverage tools
         run: rustup component add llvm-tools-preview
       - name: Measure contract coverage
