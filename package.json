@@ -33,7 +33,7 @@
     "@stellar/stellar-sdk": "^14.6.1"
   },
   "devDependencies": {
-    "@types/node": "^26.6.6",
+    "@types/node": "^26.6.11",
     "esbuild": "^0.28.2",
     "turbo": "^2.11.10",
     "tsx": "^4.23.15",
