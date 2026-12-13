@@ -18,6 +18,7 @@ import { useTranslation } from "react-i18next";
 import { PROTOCOL_LABEL } from "../../lib/protocolLabels";
 import { formatApy, formatCompactUsd, parseMoneyInput } from "../../lib/format";
 import { DataFreshness } from "../ui/DataFreshness";
+import { Notice } from "../ui/Notice";
 import { ActivityHistory } from "./ActivityHistory";
 import type { LocalActivity } from "../../store/activity";
 
@@ -339,17 +340,14 @@ export function VaultPanel() {
       {/* Position load error — deposit/withdraw stay usable, only the
           position summary is affected. */}
       {connected && positionsError && (
-        <div className="mx-4 my-5 rounded-xl border border-amber-800/70 bg-amber-950/20 px-4 py-3.5 flex flex-wrap items-center justify-between gap-3 sm:mx-7">
-          <p className="text-sm text-amber-400">
-            {t("vaultPanel.positionsError")}
-          </p>
-          <button
-            onClick={() => void refetchPositions()}
-            className="inline-flex min-h-11 shrink-0 items-center rounded-lg border border-amber-800/70 px-3 py-1.5 text-xs font-medium text-amber-300 hover:border-amber-700 hover:text-amber-200 transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-amber-500 focus-visible:outline-none"
-          >
-            {t("common.retry")}
-          </button>
-        </div>
+        <Notice
+          tone="warning"
+          className="mx-4 my-5 sm:mx-7"
+          actionLabel={t("common.retry")}
+          onAction={() => void refetchPositions()}
+        >
+          {t("vaultPanel.positionsError")}
+        </Notice>
       )}
 
       {/* Tab switcher */}

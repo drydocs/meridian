@@ -28,9 +28,9 @@ export function VaultListEmptyState({
       <div
         data-testid="vault-empty-failure"
         role="alert"
-        className={`rounded-2xl border border-rose-800/60 bg-rose-950/20 px-4 py-6 text-center text-paper sm:px-6 sm:py-8 ${className}`}
+        className={`rounded-2xl border border-red-800/70 bg-red-950/20 px-4 py-6 text-center text-paper sm:px-6 sm:py-8 ${className}`}
       >
-        <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-rose-900/40 text-rose-300">
+        <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-red-900/40 text-red-300">
           <svg
             className="h-6 w-6"
             fill="none"
@@ -46,7 +46,7 @@ export function VaultListEmptyState({
             />
           </svg>
         </div>
-        <h3 className="text-base font-semibold text-rose-200">
+        <h3 className="text-base font-semibold text-red-200">
           {t("vaultPanel.emptyState.failureTitle", "Failed to load vaults")}
         </h3>
         <p className="mt-1 text-sm text-gray-400">
@@ -61,7 +61,7 @@ export function VaultListEmptyState({
               type="button"
               onClick={onRetry}
               data-testid="vault-empty-retry-button"
-              className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-rose-600 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-rose-500 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-600 transition-colors duration-150"
+              className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-red-800/70 px-4 py-2 text-sm font-medium text-red-300 hover:border-red-700 hover:text-red-200 transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-red-500 focus-visible:outline-none"
             >
               <svg
                 className="h-4 w-4"

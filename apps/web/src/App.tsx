@@ -168,6 +168,9 @@ function Dashboard({ online }: { online: boolean }) {
         className="relative z-10 max-w-xl mx-auto px-safe sm:px-6 pt-4 sm:pt-10 pb-safe sm:pb-10 outline-none"
       >
         <h1 className="sr-only">{t("header.title")}</h1>
+        <div className="mb-4 empty:hidden">
+          <NetworkMismatchGate />
+        </div>
         <ErrorBoundary showHome onReset={() => setResetKey((k) => k + 1)}>
           <div key={resetKey}>
             <VaultPanel />
@@ -290,7 +293,6 @@ export default function App() {
       >
         {t("common.skipToContent")}
       </a>
-      <NetworkMismatchGate />
       {page}
       <Toasts />
     </QueryClientProvider>

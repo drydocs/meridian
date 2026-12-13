@@ -182,7 +182,7 @@ export function WalletConnect() {
 
   if (connected && publicKey) {
     return (
-      <div className="flex max-w-full flex-wrap items-center gap-1.5 text-xs border border-gray-700 rounded-lg px-2 py-2 text-gray-300 hover:border-gray-600 hover:text-paper transition-colors duration-150 sm:gap-2 sm:px-3 sm:text-sm">
+      <div className="flex max-w-full flex-wrap items-center gap-1.5 text-xs border border-gray-700 rounded-lg px-2 py-0 text-gray-300 hover:border-gray-600 hover:text-paper transition-colors duration-150 sm:gap-2 sm:px-3 sm:text-sm">
         <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0" />
         <span className="min-w-0 truncate">{shortenAddress(publicKey)}</span>
         <button
@@ -231,7 +231,7 @@ export function WalletConnect() {
         disabled={status === "connecting"}
         aria-haspopup="menu"
         aria-expanded={pickerOpen}
-        className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-gray-700 pl-3 pr-2 py-2 text-xs font-medium text-gray-300 hover:border-gray-600 hover:text-paper transition-colors duration-150 disabled:opacity-50 disabled:cursor-not-allowed focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:outline-none sm:pl-4 sm:pr-3 sm:text-sm"
+        className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-emerald-700 hover:bg-emerald-600 pl-3 pr-2 py-2 text-xs font-semibold text-white transition-colors duration-150 disabled:bg-gray-800 disabled:text-gray-500 disabled:cursor-not-allowed focus-visible:ring-2 focus-visible:ring-emerald-400 focus-visible:outline-none sm:pl-4 sm:pr-3 sm:text-sm"
       >
         {status === "connecting"
           ? t("common.connecting")
