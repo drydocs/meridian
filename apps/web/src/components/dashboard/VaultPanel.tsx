@@ -19,6 +19,7 @@ import { PROTOCOL_LABEL } from "../../lib/protocolLabels";
 import { formatApy, formatCompactUsd, parseMoneyInput } from "../../lib/format";
 import { DataFreshness } from "../ui/DataFreshness";
 import { Notice } from "../ui/Notice";
+import { ApyDial } from "../ui/ApyDial";
 import { ActivityHistory } from "./ActivityHistory";
 import type { LocalActivity } from "../../store/activity";
 
@@ -214,19 +215,9 @@ export function VaultPanel() {
   }
 
   return (
-    <div className="rounded-2xl border border-gray-800 bg-deep overflow-hidden shadow-xl shadow-black/40">
+    <div className="rounded-[2rem] border border-gray-800 bg-deep overflow-hidden">
       {/* Hero — identity + stats */}
-      <div className="px-4 pt-5 pb-5 sm:px-7 sm:pt-7 sm:pb-6">
-        {/* Identity row */}
-        <div className="flex items-center justify-between mb-5 sm:mb-8">
-          <div className="text-right">
-            <p className="text-xs text-gray-400 mb-0.5">
-              {t("vaultPanel.network")}
-            </p>
-            <p className="text-xs font-semibold text-gray-300">Stellar</p>
-          </div>
-        </div>
-
+      <div className="px-4 pt-6 pb-5 sm:px-7 sm:pt-8 sm:pb-6">
         {/* Stats row or empty state */}
         {vaultsLoading ? (
           <div
@@ -248,39 +239,34 @@ export function VaultPanel() {
         ) : !vaults || vaults.length === 0 ? (
           <VaultListEmptyState kind="no-vaults" />
         ) : bestVault ? (
-          <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-            <div>
-              <p className="text-xs text-gray-400 mb-1.5">
-                {t("vaultPanel.apy")}
-              </p>
-              <div className="flex items-baseline gap-0.5">
-                <span className="text-4xl font-black text-emerald-400 tabular-nums tracking-tight sm:text-5xl">
-                  {formatApy(bestVault.apy, i18n.language)}
-                </span>
-                <span className="text-lg font-bold text-emerald-600 sm:text-xl">
-                  %
-                </span>
+          <div className="space-y-5">
+            <div className="grid grid-cols-1 items-center justify-items-center gap-4 sm:grid-cols-2">
+              <ApyDial apy={bestVault.apy} className="h-24 w-auto sm:h-28" />
+              <div className="text-center">
+                <p className="text-xs font-medium text-gray-400 mb-1.5">
+                  {t("vaultPanel.apy")}
+                </p>
+                <div className="flex items-baseline justify-center gap-0.5">
+                  <span className="text-5xl font-extrabold text-paper tabular-nums tracking-tight sm:text-6xl">
+                    {formatApy(bestVault.apy, i18n.language)}
+                  </span>
+                  <span className="text-xl font-bold text-settled sm:text-2xl">
+                    %
+                  </span>
+                </div>
+                <DataFreshness
+                  updatedAt={vaultsUpdatedAt}
+                  isStale={vaultsStale}
+                  className="mt-2 justify-center"
+                />
               </div>
-              <DataFreshness
-                updatedAt={vaultsUpdatedAt}
-                isStale={vaultsStale}
-                className="mt-1"
-              />
             </div>
-            <div className="pb-1 sm:text-center">
-              <p className="text-xs text-gray-400 mb-1.5">
+            <div className="rounded-3xl border border-gray-800 bg-night/45 px-5 py-4">
+              <p className="text-xs font-medium text-gray-400 mb-1.5">
                 {t("vaultPanel.tvl")}
               </p>
-              <p className="text-base font-bold text-paper sm:text-lg">
+              <p className="text-lg font-bold text-paper">
                 {formatCompactUsd(bestVault.tvl, i18n.language)}
-              </p>
-            </div>
-            <div className="pb-1 sm:text-right">
-              <p className="text-xs text-gray-400 mb-1.5">
-                {t("vaultPanel.route")}
-              </p>
-              <p className="text-base font-bold text-paper sm:text-lg">
-                {PROTOCOL_LABEL[bestVault.protocol] ?? bestVault.protocol}
               </p>
             </div>
           </div>
@@ -342,6 +328,7 @@ export function VaultPanel() {
       {connected && positionsError && (
         <Notice
           tone="warning"
+          glyph="partial"
           className="mx-4 my-5 sm:mx-7"
           actionLabel={t("common.retry")}
           onAction={() => void refetchPositions()}
@@ -355,7 +342,7 @@ export function VaultPanel() {
         <div
           role="tablist"
           aria-label={t("vaultPanel.tabs.actions", "Vault actions")}
-          className="flex border-b border-gray-800"
+          className="mx-4 mt-1 grid grid-cols-2 rounded-full border border-gray-800 bg-night/60 p-1 sm:mx-7"
         >
           {(["deposit", "withdraw"] as Tab[]).map((tabId) => (
             <button
@@ -376,9 +363,9 @@ export function VaultPanel() {
                   document.getElementById(`vault-tab-${nextTab}`)?.focus();
                 }
               }}
-              className={`flex-1 py-3 text-sm font-semibold transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-settled focus-visible:outline-none ${
+              className={`rounded-full py-3 text-sm font-semibold transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-settled focus-visible:outline-none ${
                 tab === tabId
-                  ? "text-paper border-b-2 border-settled"
+                  ? "bg-paper text-night"
                   : "text-gray-400 hover:text-gray-200"
               }`}
             >
@@ -417,7 +404,7 @@ export function VaultPanel() {
                 <button
                   onClick={() => void handleConnect()}
                   disabled={connectStatus === "connecting"}
-                  className="w-full rounded-xl bg-emerald-700 hover:bg-emerald-600 disabled:bg-gray-800 disabled:text-gray-500 text-white text-sm font-semibold py-3 transition-all duration-150 disabled:cursor-not-allowed focus-visible:ring-2 focus-visible:ring-emerald-400 focus-visible:outline-none"
+                  className="w-full rounded-full bg-settled hover:bg-emerald-400 disabled:bg-gray-800 disabled:text-gray-500 text-night text-base font-semibold min-h-14 transition-colors duration-150 disabled:cursor-not-allowed focus-visible:ring-2 focus-visible:ring-paper focus-visible:outline-none"
                 >
                   {connectStatus === "connecting"
                     ? t("common.connecting")
@@ -428,7 +415,7 @@ export function VaultPanel() {
                     type="button"
                     data-testid="vault-connect-cancel"
                     onClick={cancelConnect}
-                    className="w-full rounded-xl border border-gray-700 text-gray-400 hover:border-gray-600 hover:text-paper text-sm font-medium min-h-11 py-2.5 transition-colors duration-150"
+                    className="w-full rounded-full border border-gray-600/70 bg-paper/[0.07] text-paper hover:bg-paper/10 text-sm font-medium min-h-11 py-2.5 transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-settled focus-visible:outline-none"
                   >
                     {t("common.cancel")}
                   </button>
@@ -481,7 +468,7 @@ export function VaultPanel() {
                 {bestVault && (
                   <p
                     data-testid="deposit-target"
-                    className="mb-4 rounded-lg border border-emerald-500/20 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-300"
+                    className="mb-4 rounded-2xl border border-emerald-500/20 bg-emerald-500/10 px-4 py-2.5 text-xs text-emerald-300"
                   >
                     {t("vaultPanel.depositTarget")} {bestVault.label}
                   </p>

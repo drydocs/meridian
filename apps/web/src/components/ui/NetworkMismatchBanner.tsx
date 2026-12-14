@@ -27,6 +27,7 @@ export function NetworkMismatchBanner() {
   return (
     <Notice
       tone="warning"
+      glyph="offset"
       role={walletNetwork ? "alert" : "status"}
       testId="network-mismatch-banner"
       actionLabel={

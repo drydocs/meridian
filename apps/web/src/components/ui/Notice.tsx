@@ -1,9 +1,12 @@
 import type { ReactNode } from "react";
+import { ConvergenceGlyph, type GlyphKind } from "./ConvergenceGlyph";
 
 export type NoticeTone = "warning" | "error";
 
 interface NoticeProps {
   tone?: NoticeTone;
+  /** The state glyph drawn from the Meridian mark. */
+  glyph: GlyphKind;
   /** `alert` interrupts assistive tech and suits a failure; `status` is polite. */
   role?: "alert" | "status";
   testId?: string;
@@ -15,27 +18,23 @@ interface NoticeProps {
   actionTestId?: string;
 }
 
-// One look for every failure and warning in the dashboard: the amber and red
-// tints, borders and bordered action button the position and balance errors
-// already used, so the vault, position and network notices read as one family.
-const TONES: Record<NoticeTone, { box: string; text: string; action: string }> =
-  {
-    warning: {
-      box: "border-amber-800/70 bg-amber-950/20",
-      text: "text-amber-300",
-      action:
-        "border-amber-800/70 text-amber-300 hover:border-amber-700 hover:text-amber-200 focus-visible:ring-amber-500",
-    },
-    error: {
-      box: "border-red-800/70 bg-red-950/20",
-      text: "text-red-300",
-      action:
-        "border-red-800/70 text-red-300 hover:border-red-700 hover:text-red-200 focus-visible:ring-red-500",
-    },
-  };
+// One look for every warning and failure in the dashboard: a rounded card with
+// the state glyph on its own tile, one sentence, and one pill action. No glow,
+// no shadow; the tint and the glyph carry the state.
+const TONES: Record<NoticeTone, { box: string; tile: string }> = {
+  warning: {
+    box: "border-amber-700/40 bg-amber-950/30",
+    tile: "border-amber-700/40",
+  },
+  error: {
+    box: "border-red-700/40 bg-red-950/30",
+    tile: "border-red-700/40",
+  },
+};
 
 export function Notice({
   tone = "warning",
+  glyph,
   role = "alert",
   testId,
   className = "",
@@ -50,9 +49,14 @@ export function Notice({
     <div
       role={role}
       data-testid={testId}
-      className={`flex flex-wrap items-center justify-between gap-3 rounded-xl border px-4 py-3.5 ${styles.box} ${className}`}
+      className={`flex items-center gap-3 rounded-3xl border p-3 pr-4 ${styles.box} ${className}`}
     >
-      <p className={`min-w-0 flex-1 basis-56 text-sm ${styles.text}`}>
+      <div
+        className={`flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl border bg-night/70 ${styles.tile}`}
+      >
+        <ConvergenceGlyph kind={glyph} className="h-9 w-9" />
+      </div>
+      <p className="min-w-0 flex-1 text-sm leading-snug text-gray-200">
         {children}
       </p>
       {actionLabel && onAction && (
@@ -61,7 +65,7 @@ export function Notice({
           onClick={onAction}
           disabled={actionDisabled}
           data-testid={actionTestId}
-          className={`inline-flex min-h-11 shrink-0 items-center rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-60 focus-visible:ring-2 focus-visible:outline-none ${styles.action}`}
+          className="inline-flex min-h-11 shrink-0 items-center rounded-full border border-gray-600/70 bg-paper/[0.07] px-4 text-sm font-medium text-paper transition-colors duration-150 hover:bg-paper/10 disabled:cursor-not-allowed disabled:opacity-60 focus-visible:ring-2 focus-visible:ring-settled focus-visible:outline-none"
         >
           {actionLabel}
         </button>

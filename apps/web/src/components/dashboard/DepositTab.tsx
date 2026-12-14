@@ -145,7 +145,7 @@ export function DepositTab({
         disabled={
           error !== null || !bestVault || isDepositing || isNetworkBlocked
         }
-        className="w-full rounded-xl bg-emerald-700 hover:bg-emerald-600 disabled:bg-gray-800 disabled:text-gray-500 text-white text-sm font-semibold py-3.5 transition-all duration-150 disabled:cursor-not-allowed focus-visible:ring-2 focus-visible:ring-emerald-400 focus-visible:outline-none"
+        className="w-full rounded-full bg-settled hover:bg-emerald-400 disabled:bg-gray-800 disabled:text-gray-500 text-night text-base font-semibold min-h-14 transition-colors duration-150 disabled:cursor-not-allowed focus-visible:ring-2 focus-visible:ring-paper focus-visible:outline-none"
       >
         {isDepositing ? t("vaultPanel.waiting") : t("vaultPanel.deposit")}
       </button>
@@ -154,7 +154,7 @@ export function DepositTab({
           type="button"
           data-testid="vault-deposit-cancel"
           onClick={onCancel}
-          className="w-full rounded-xl border border-gray-700 text-gray-400 hover:border-gray-600 hover:text-paper text-sm font-medium min-h-11 py-2.5 transition-colors duration-150"
+          className="w-full rounded-full border border-gray-600/70 bg-paper/[0.07] text-paper hover:bg-paper/10 text-sm font-medium min-h-11 py-2.5 transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-settled focus-visible:outline-none"
         >
           {t("common.cancel")}
         </button>

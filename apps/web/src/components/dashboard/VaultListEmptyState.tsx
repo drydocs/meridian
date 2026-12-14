@@ -1,4 +1,5 @@
 import { useTranslation } from "react-i18next";
+import { ConvergenceGlyph } from "../ui/ConvergenceGlyph";
 
 export type VaultListEmptyStateKind = "no-vaults" | "failure";
 
@@ -28,58 +29,29 @@ export function VaultListEmptyState({
       <div
         data-testid="vault-empty-failure"
         role="alert"
-        className={`rounded-2xl border border-red-800/70 bg-red-950/20 px-4 py-6 text-center text-paper sm:px-6 sm:py-8 ${className}`}
+        className={`flex flex-col items-center rounded-3xl border border-red-700/40 bg-red-950/30 px-4 py-8 text-center text-paper sm:px-6 ${className}`}
       >
-        <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-red-900/40 text-red-300">
-          <svg
-            className="h-6 w-6"
-            fill="none"
-            viewBox="0 0 24 24"
-            stroke="currentColor"
-            aria-hidden="true"
-          >
-            <path
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              strokeWidth={2}
-              d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"
-            />
-          </svg>
+        <div className="mb-5 flex h-28 w-28 items-center justify-center rounded-[2rem] border border-red-700/40 bg-night/70">
+          <ConvergenceGlyph kind="break" className="h-20 w-20" />
         </div>
-        <h3 className="text-base font-semibold text-red-200">
+        <h3 className="text-xl font-extrabold tracking-tight text-paper">
           {t("vaultPanel.emptyState.failureTitle", "Failed to load vaults")}
         </h3>
-        <p className="mt-1 text-sm text-gray-400">
+        <p className="mt-2 max-w-xs text-sm text-gray-400">
           {t(
             "vaultPanel.emptyState.failureDescription",
             "We couldn't retrieve the latest vault data. Check your network connection and try again."
           )}
         </p>
         {onRetry && (
-          <div className="mt-5">
-            <button
-              type="button"
-              onClick={onRetry}
-              data-testid="vault-empty-retry-button"
-              className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-red-800/70 px-4 py-2 text-sm font-medium text-red-300 hover:border-red-700 hover:text-red-200 transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-red-500 focus-visible:outline-none"
-            >
-              <svg
-                className="h-4 w-4"
-                fill="none"
-                viewBox="0 0 24 24"
-                stroke="currentColor"
-                aria-hidden="true"
-              >
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  strokeWidth={2}
-                  d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"
-                />
-              </svg>
-              {t("common.retry", "Retry")}
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={onRetry}
+            data-testid="vault-empty-retry-button"
+            className="mt-5 inline-flex min-h-11 items-center rounded-full border border-gray-600/70 bg-paper/[0.07] px-5 text-sm font-medium text-paper transition-colors duration-150 hover:bg-paper/10 focus-visible:ring-2 focus-visible:ring-settled focus-visible:outline-none"
+          >
+            {t("common.retry", "Retry")}
+          </button>
         )}
       </div>
     );

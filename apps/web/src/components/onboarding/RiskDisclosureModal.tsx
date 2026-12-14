@@ -100,7 +100,7 @@ export function RiskDisclosureModal({
     >
       <section
         data-testid="risk-disclosure"
-        className="relative max-h-[calc(100dvh-2rem)] w-full max-w-md overflow-y-auto rounded-2xl border border-gray-800 bg-deep p-5 space-y-4 shadow-2xl shadow-black/60 sm:p-6"
+        className="relative max-h-[calc(100dvh-2rem)] w-full max-w-md overflow-y-auto rounded-2xl border border-gray-800 bg-deep p-5 space-y-4 sm:p-6"
       >
         <button
           type="button"

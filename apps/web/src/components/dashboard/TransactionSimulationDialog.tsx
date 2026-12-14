@@ -53,7 +53,7 @@ export function TransactionSimulationDialog() {
         aria-modal="true"
         aria-labelledby="transaction-simulation-title"
         data-testid="transaction-simulation-dialog"
-        className="w-full max-w-md rounded-2xl border border-gray-700 bg-deep p-6 shadow-2xl"
+        className="w-full max-w-md rounded-2xl border border-gray-700 bg-deep p-6"
       >
         <h2
           id="transaction-simulation-title"

@@ -38,7 +38,7 @@ export function Toasts() {
           onMouseLeave={() => resumeTimer(toast.id)}
           onFocus={() => pauseTimer(toast.id)}
           onBlur={() => resumeTimer(toast.id)}
-          className={`flex items-start gap-2 sm:items-center sm:gap-3 rounded-xl border px-3 py-3 sm:px-4 text-sm shadow-lg sm:backdrop-blur-sm animate-in fade-in slide-in-from-right-4 duration-200 ${STYLES[toast.kind]}`}
+          className={`flex items-start gap-2 sm:items-center sm:gap-3 rounded-xl border px-3 py-3 sm:px-4 text-sm sm:backdrop-blur-sm animate-in fade-in slide-in-from-right-4 duration-200 ${STYLES[toast.kind]}`}
         >
           <span
             className="pt-0.5 sm:pt-0 font-bold shrink-0"
