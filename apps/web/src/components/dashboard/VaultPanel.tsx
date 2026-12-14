@@ -363,7 +363,7 @@ export function VaultPanel() {
                   document.getElementById(`vault-tab-${nextTab}`)?.focus();
                 }
               }}
-              className={`rounded-full py-3 text-sm font-semibold transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-settled focus-visible:outline-none ${
+              className={`rounded-full py-3 text-sm font-semibold focus-visible:ring-2 focus-visible:ring-settled focus-visible:outline-none ${
                 tab === tabId
                   ? "bg-paper text-night"
                   : "text-gray-400 hover:text-gray-200"
