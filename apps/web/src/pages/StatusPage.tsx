@@ -101,7 +101,7 @@ export function StatusPage() {
           <p className="text-sm text-gray-400">{t("status.subtitle")}</p>
         </div>
 
-        <div className="rounded-2xl border border-gray-800 bg-deep overflow-hidden shadow-xl shadow-black/40 px-6">
+        <div className="rounded-2xl border border-gray-800 bg-deep overflow-hidden px-6">
           <h2 className="text-sm font-semibold text-gray-400 uppercase tracking-wider pt-6 pb-1">
             {t("status.addresses.title")}
           </h2>
@@ -112,7 +112,7 @@ export function StatusPage() {
           <VaultStatePanel />
         </ErrorBoundary>
 
-        <div className="rounded-2xl border border-gray-800 bg-deep overflow-hidden shadow-xl shadow-black/40 px-6 py-6">
+        <div className="rounded-2xl border border-gray-800 bg-deep overflow-hidden px-6 py-6">
           <h2 className="text-sm font-semibold text-gray-400 uppercase tracking-wider mb-4">
             {t("status.parameters.title")}
           </h2>
@@ -139,7 +139,7 @@ export function StatusPage() {
           />
         </ErrorBoundary>
 
-        <div className="rounded-2xl border border-gray-800 bg-deep overflow-hidden shadow-xl shadow-black/40 px-6 py-6">
+        <div className="rounded-2xl border border-gray-800 bg-deep overflow-hidden px-6 py-6">
           <h2 className="text-sm font-semibold text-gray-400 uppercase tracking-wider mb-2">
             {t("status.audit.title")}
           </h2>

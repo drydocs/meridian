@@ -64,7 +64,7 @@ export function AdminActionHistory({
   const actions = data?.actions ?? [];
 
   return (
-    <div className="rounded-2xl border border-gray-800 bg-deep overflow-hidden shadow-xl shadow-black/40">
+    <div className="rounded-2xl border border-gray-800 bg-deep overflow-hidden">
       <div className="px-7 pt-7 pb-4">
         <h2 className="text-sm font-semibold text-gray-400 uppercase tracking-wider">
           {t("adminHistory.title", "Admin Action History")}

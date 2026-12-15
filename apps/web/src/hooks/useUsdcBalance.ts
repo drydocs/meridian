@@ -22,7 +22,9 @@ export async function fetchSpendableBalance(
   publicKey: string,
   network: string
 ): Promise<number | undefined> {
-  const account = await fetchBalances(publicKey, network);
+  const account = await fetchBalances(publicKey, network, {
+    missingAsEmpty: true,
+  });
   if (!account) {
     throw new Error(`Failed to fetch balance from Horizon for ${publicKey}`);
   }

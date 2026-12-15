@@ -13,7 +13,7 @@ export function VaultStatePanel({ admin = false }: { admin?: boolean }) {
     : publicQuery;
 
   return (
-    <div className="rounded-2xl border border-gray-800 bg-deep overflow-hidden shadow-xl shadow-black/40">
+    <div className="rounded-2xl border border-gray-800 bg-deep overflow-hidden">
       <div className="px-6 pt-5 pb-4 border-b border-gray-800">
         <p className="text-sm font-semibold text-paper">
           {t("admin.vaultState.title")}

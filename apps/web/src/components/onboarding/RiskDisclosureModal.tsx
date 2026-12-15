@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { X } from "lucide-react";
 
@@ -87,7 +88,7 @@ export function RiskDisclosureModal({
     }
   };
 
-  return (
+  return createPortal(
     <div
       ref={dialogRef}
       tabIndex={-1}
@@ -100,7 +101,7 @@ export function RiskDisclosureModal({
     >
       <section
         data-testid="risk-disclosure"
-        className="relative max-h-[calc(100dvh-2rem)] w-full max-w-md overflow-y-auto rounded-2xl border border-gray-800 bg-deep p-5 space-y-4 shadow-2xl shadow-black/60 sm:p-6"
+        className="relative max-h-[calc(100dvh-2rem)] w-full max-w-md overflow-y-auto rounded-2xl border border-gray-800 bg-deep p-5 space-y-4 sm:p-6"
       >
         <button
           type="button"
@@ -148,6 +149,7 @@ export function RiskDisclosureModal({
           {t("riskDisclosure.continue")}
         </button>
       </section>
-    </div>
+    </div>,
+    document.body
   );
 }

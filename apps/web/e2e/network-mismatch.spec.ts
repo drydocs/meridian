@@ -45,14 +45,14 @@ test.describe("network mismatch banner", () => {
     const banner = page.getByTestId("network-mismatch-banner");
     await expect(banner).toBeVisible();
 
-    // getNetwork() reads mock.network at call time, so Retry picks this up.
+    // getNetwork() reads mock.network at call time, so Recheck picks this up.
     await page.evaluate((network) => {
       (
         window as unknown as { __E2E_MOCK_WALLET__: { network: string } }
       ).__E2E_MOCK_WALLET__.network = network;
     }, DEFAULT_E2E_NETWORK);
 
-    await banner.getByRole("button", { name: "Retry", exact: true }).click();
+    await banner.getByRole("button", { name: "Recheck", exact: true }).click();
     await expect(banner).toHaveCount(0);
   });
 

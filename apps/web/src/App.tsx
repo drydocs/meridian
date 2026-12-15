@@ -143,19 +143,21 @@ function Dashboard({ online }: { online: boolean }) {
         </svg>
       )}
 
-      <header className="sticky top-0 z-50 border-b border-gray-800 bg-night pt-safe pb-2 sm:bg-night/95 sm:pb-4 sm:backdrop-blur-sm">
-        <div className="max-w-xl mx-auto px-safe sm:px-6 min-h-16 sm:min-h-20 flex flex-wrap items-center sm:items-end justify-between gap-2 sm:gap-3 pb-2 sm:pb-4">
-          <span className="font-extrabold text-base sm:text-lg tracking-tight text-paper">
-            {t("header.title")}
-          </span>
-          <div className="flex min-w-0 flex-wrap items-center justify-end gap-2">
-            <WalletConnect />
-            <button
-              onClick={toggleLanguage}
-              className="inline-flex min-h-11 min-w-11 items-center justify-center text-xs sm:text-sm border border-gray-700 rounded-lg px-3 py-2 text-gray-300 hover:border-gray-600 hover:text-paper transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:outline-none"
-            >
-              {i18n.language === "en" ? "FR" : "EN"}
-            </button>
+      <header className="sticky top-0 z-50 pt-safe">
+        <div className="max-w-xl mx-auto px-safe sm:px-6 pt-2 sm:pt-4">
+          <div className="flex items-center justify-between gap-2 rounded-full border border-gray-700/80 bg-deep/95 py-2 pl-5 pr-2 backdrop-blur-sm">
+            <span className="font-extrabold text-base sm:text-lg tracking-tight text-paper">
+              {t("header.title")}
+            </span>
+            <div className="flex min-w-0 items-center justify-end gap-2">
+              <WalletConnect />
+              <button
+                onClick={toggleLanguage}
+                className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-gray-700 bg-paper/[0.04] text-xs font-semibold text-gray-300 hover:text-paper hover:border-gray-600 transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-settled focus-visible:outline-none"
+              >
+                {i18n.language === "en" ? "FR" : "EN"}
+              </button>
+            </div>
           </div>
         </div>
       </header>
@@ -165,9 +167,12 @@ function Dashboard({ online }: { online: boolean }) {
       <main
         id="main-content"
         tabIndex={-1}
-        className="relative z-10 max-w-xl mx-auto px-safe sm:px-6 pt-4 sm:pt-10 pb-safe sm:pb-10 outline-none"
+        className="relative z-10 max-w-xl mx-auto px-safe sm:px-6 pt-4 sm:pt-6 pb-safe sm:pb-10 outline-none"
       >
         <h1 className="sr-only">{t("header.title")}</h1>
+        <div className="mb-4 empty:hidden">
+          <NetworkMismatchGate />
+        </div>
         <ErrorBoundary showHome onReset={() => setResetKey((k) => k + 1)}>
           <div key={resetKey}>
             <VaultPanel />
@@ -257,6 +262,9 @@ export default function App() {
           </div>
         }
       >
+        <div className="mx-auto max-w-xl px-4 pt-4 empty:hidden">
+          <NetworkMismatchGate />
+        </div>
         <AdminLogin />
       </Suspense>
     ) : route === "status" ? (
@@ -290,7 +298,6 @@ export default function App() {
       >
         {t("common.skipToContent")}
       </a>
-      <NetworkMismatchGate />
       {page}
       <Toasts />
     </QueryClientProvider>

@@ -182,8 +182,8 @@ export function WalletConnect() {
 
   if (connected && publicKey) {
     return (
-      <div className="flex max-w-full flex-wrap items-center gap-1.5 text-xs border border-gray-700 rounded-lg px-2 py-2 text-gray-300 hover:border-gray-600 hover:text-paper transition-colors duration-150 sm:gap-2 sm:px-3 sm:text-sm">
-        <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0" />
+      <div className="flex max-w-full min-w-0 items-center gap-1 rounded-full border border-gray-700 bg-paper/[0.04] pl-4 pr-3 text-xs text-gray-300 sm:gap-2 sm:text-sm">
+        <span className="h-2 w-2 shrink-0 rounded-full bg-settled" />
         <span className="min-w-0 truncate">{shortenAddress(publicKey)}</span>
         <button
           onClick={handleCopy}
@@ -193,12 +193,12 @@ export function WalletConnect() {
           aria-label={
             copied ? t("walletConnect.copied") : t("walletConnect.copyAddress")
           }
-          className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded text-gray-400 hover:text-paper transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:outline-none"
+          className="hidden h-11 w-11 shrink-0 items-center justify-center rounded text-gray-400 hover:text-paper transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:outline-none sm:inline-flex"
         >
           {copied ? <Check size={14} /> : <Copy size={14} />}
         </button>
 
-        <span className="text-gray-500" aria-hidden="true">
+        <span className="hidden text-gray-500 sm:inline" aria-hidden="true">
           ·
         </span>
         <button
@@ -231,7 +231,7 @@ export function WalletConnect() {
         disabled={status === "connecting"}
         aria-haspopup="menu"
         aria-expanded={pickerOpen}
-        className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-gray-700 pl-3 pr-2 py-2 text-xs font-medium text-gray-300 hover:border-gray-600 hover:text-paper transition-colors duration-150 disabled:opacity-50 disabled:cursor-not-allowed focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:outline-none sm:pl-4 sm:pr-3 sm:text-sm"
+        className="hidden min-h-11 items-center gap-1.5 rounded-full bg-settled hover:bg-emerald-400 pl-4 pr-3 text-xs font-semibold text-night transition-colors duration-150 disabled:bg-gray-800 disabled:text-gray-500 disabled:cursor-not-allowed focus-visible:ring-2 focus-visible:ring-paper focus-visible:outline-none sm:inline-flex sm:pl-5 sm:pr-4 sm:text-sm"
       >
         {status === "connecting"
           ? t("common.connecting")
@@ -254,7 +254,7 @@ export function WalletConnect() {
         <div
           data-testid="wallet-connect-timeout"
           role="status"
-          className="absolute right-0 top-full mt-2 w-64 max-w-[calc(100vw-1.5rem)] rounded-xl border border-amber-800/70 bg-amber-950/90 p-3 text-xs text-amber-200 shadow-xl z-20"
+          className="absolute right-0 top-full mt-2 w-64 max-w-[calc(100vw-1.5rem)] rounded-xl border border-amber-800/70 bg-amber-950/90 p-3 text-xs text-amber-200 z-20"
         >
           <p className="font-semibold mb-1">{t("walletConnect.timedOut")}</p>
           <p className="mb-2 leading-snug">{t("walletConnect.timedOutHint")}</p>
@@ -286,7 +286,7 @@ export function WalletConnect() {
           aria-label={t("walletConnect.chooseWallet")}
           onKeyDown={handleMenuKeyDown}
           data-testid="wallet-picker-menu"
-          className="absolute right-0 top-full mt-2 w-56 max-w-[calc(100vw-1.5rem)] rounded-xl border border-gray-800 bg-deep shadow-xl shadow-black/40 overflow-hidden z-10"
+          className="absolute right-0 top-full mt-2 w-56 max-w-[calc(100vw-1.5rem)] rounded-xl border border-gray-800 bg-deep overflow-hidden z-10"
         >
           {WALLETS.map((w) => {
             const installed = installedById[w.id];

@@ -34,9 +34,7 @@ test.describe("position load error", () => {
     await acknowledgeRiskDisclosure(page);
 
     await expect(
-      page.getByText(
-        "Couldn't load your position. Deposits and withdrawals still work."
-      )
+      page.getByText("Deposits and withdrawals still work.")
     ).toBeVisible();
 
     // Deposit stays usable while the position read is failing.

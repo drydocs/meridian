@@ -1,4 +1,5 @@
 import { useEffect } from "react";
+import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { useTransactionReviewStore } from "../../store/transactionReview";
 
@@ -43,7 +44,7 @@ export function TransactionSimulationDialog() {
     </div>
   );
 
-  return (
+  return createPortal(
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4"
       data-testid="transaction-simulation-backdrop"
@@ -53,7 +54,7 @@ export function TransactionSimulationDialog() {
         aria-modal="true"
         aria-labelledby="transaction-simulation-title"
         data-testid="transaction-simulation-dialog"
-        className="w-full max-w-md rounded-2xl border border-gray-700 bg-deep p-6 shadow-2xl"
+        className="w-full max-w-md rounded-2xl border border-gray-700 bg-deep p-6"
       >
         <h2
           id="transaction-simulation-title"
@@ -143,6 +144,7 @@ export function TransactionSimulationDialog() {
           ) : null}
         </div>
       </section>
-    </div>
+    </div>,
+    document.body
   );
 }

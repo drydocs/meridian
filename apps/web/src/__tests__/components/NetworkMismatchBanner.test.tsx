@@ -74,7 +74,9 @@ describe("NetworkMismatchBanner", () => {
     );
     expect(screen.queryByRole("alert")).toBeNull();
 
-    fireEvent.click(screen.getByRole("button", { name: "common.retry" }));
+    fireEvent.click(
+      screen.getByRole("button", { name: "walletConnect.recheck" })
+    );
 
     await waitFor(() => {
       expect(screen.queryByTestId("network-mismatch-banner")).toBeNull();

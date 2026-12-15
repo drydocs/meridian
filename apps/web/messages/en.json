@@ -22,7 +22,10 @@
     "timedOutHint": "The wallet window may be behind your browser. Check for it and try again.",
     "accountChanged": "Wallet account switched to {{address}}",
     "networkChanged": "Wallet network switched to {{network}}",
-    "networkMismatch": "Wallet network mismatch: wallet is on {{walletNetwork}}, but app requires {{appNetwork}}",
+    "networkMismatchTitle": "Wrong network",
+    "networkMismatch": "Your wallet is on {{walletNetwork}}. Switch it to {{appNetwork}} to deposit.",
+    "networkUnknownTitle": "Network unknown",
+    "recheck": "Recheck",
     "networkUnknown": "Your wallet did not report its network. Make sure it is set to {{appNetwork}}.",
     "unknownNetwork": "unknown",
     "networkCheckFailed": "Could not check the wallet network. Please retry.",
@@ -78,7 +81,8 @@
       "cancel": "Cancel",
       "confirm": "Continue to wallet"
     },
-    "positionsError": "Couldn't load your position. Deposits and withdrawals still work.",
+    "positionsErrorTitle": "Position unavailable",
+    "positionsError": "Deposits and withdrawals still work.",
     "balanceError": "Couldn't load your balance.",
     "retryBalance": "Retry loading balance",
     "validation": {
