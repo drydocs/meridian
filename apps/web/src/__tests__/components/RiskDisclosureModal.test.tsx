@@ -75,8 +75,10 @@ describe("RiskDisclosureModal", () => {
 });
 
 describe("RiskDisclosureModal focus management", () => {
+  let trigger: HTMLButtonElement | undefined;
+
   function renderWithTrigger() {
-    const trigger = document.createElement("button");
+    trigger = document.createElement("button");
     trigger.textContent = "open";
     document.body.appendChild(trigger);
     trigger.focus();
@@ -85,7 +87,7 @@ describe("RiskDisclosureModal focus management", () => {
   }
 
   afterEach(() => {
-    document.body.innerHTML = "";
+    trigger?.remove();
   });
 
   it("moves focus into the dialog when it opens", () => {

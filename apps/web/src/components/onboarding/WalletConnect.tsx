@@ -231,7 +231,7 @@ export function WalletConnect() {
         disabled={status === "connecting"}
         aria-haspopup="menu"
         aria-expanded={pickerOpen}
-        className="inline-flex min-h-11 items-center gap-1.5 rounded-full bg-settled hover:bg-emerald-400 pl-4 pr-3 text-xs font-semibold text-night transition-colors duration-150 disabled:bg-gray-800 disabled:text-gray-500 disabled:cursor-not-allowed focus-visible:ring-2 focus-visible:ring-paper focus-visible:outline-none sm:pl-5 sm:pr-4 sm:text-sm"
+        className="hidden min-h-11 items-center gap-1.5 rounded-full bg-settled hover:bg-emerald-400 pl-4 pr-3 text-xs font-semibold text-night transition-colors duration-150 disabled:bg-gray-800 disabled:text-gray-500 disabled:cursor-not-allowed focus-visible:ring-2 focus-visible:ring-paper focus-visible:outline-none sm:inline-flex sm:pl-5 sm:pr-4 sm:text-sm"
       >
         {status === "connecting"
           ? t("common.connecting")

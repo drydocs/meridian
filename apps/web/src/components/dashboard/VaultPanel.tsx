@@ -16,7 +16,7 @@ import { WithdrawTab } from "./WithdrawTab";
 import { RiskDisclosureModal } from "../onboarding/RiskDisclosureModal";
 import { useTranslation } from "react-i18next";
 import { PROTOCOL_LABEL } from "../../lib/protocolLabels";
-import { formatApy, formatCompactUsd, parseMoneyInput } from "../../lib/format";
+import { formatApy, parseMoneyInput } from "../../lib/format";
 import { DataFreshness } from "../ui/DataFreshness";
 import { Notice } from "../ui/Notice";
 import { ApyDial } from "../ui/ApyDial";
@@ -261,14 +261,6 @@ export function VaultPanel() {
                 />
               </div>
             </div>
-            <div className="rounded-3xl border border-gray-800 bg-night/45 px-5 py-4">
-              <p className="text-xs font-medium text-gray-400 mb-1.5">
-                {t("vaultPanel.tvl")}
-              </p>
-              <p className="text-lg font-bold text-paper">
-                {formatCompactUsd(bestVault.tvl, i18n.language)}
-              </p>
-            </div>
           </div>
         ) : (
           <p className="text-sm text-gray-400">
@@ -329,6 +321,7 @@ export function VaultPanel() {
         <Notice
           tone="warning"
           glyph="partial"
+          title={t("vaultPanel.positionsErrorTitle")}
           className="mx-4 my-5 sm:mx-7"
           actionLabel={t("common.retry")}
           onAction={() => void refetchPositions()}

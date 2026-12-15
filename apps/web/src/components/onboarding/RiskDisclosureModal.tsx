@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { X } from "lucide-react";
 
@@ -87,7 +88,7 @@ export function RiskDisclosureModal({
     }
   };
 
-  return (
+  return createPortal(
     <div
       ref={dialogRef}
       tabIndex={-1}
@@ -148,6 +149,7 @@ export function RiskDisclosureModal({
           {t("riskDisclosure.continue")}
         </button>
       </section>
-    </div>
+    </div>,
+    document.body
   );
 }

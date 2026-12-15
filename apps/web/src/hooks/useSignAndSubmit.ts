@@ -43,7 +43,7 @@ export function useSignAndSubmit() {
             t("walletConnect.networkMismatch", {
               walletNetwork: currentNetwork,
               appNetwork: APP_NETWORK.network,
-              defaultValue: `Wallet network mismatch: wallet is on ${currentNetwork}, but app requires ${APP_NETWORK.network}`,
+              defaultValue: `Wallet network mismatch. Your wallet is on ${currentNetwork}, but Meridian requires ${APP_NETWORK.network}.`,
             })
           );
         }

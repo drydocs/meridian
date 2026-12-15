@@ -262,6 +262,9 @@ export default function App() {
           </div>
         }
       >
+        <div className="mx-auto max-w-xl px-4 pt-4 empty:hidden">
+          <NetworkMismatchGate />
+        </div>
         <AdminLogin />
       </Suspense>
     ) : route === "status" ? (

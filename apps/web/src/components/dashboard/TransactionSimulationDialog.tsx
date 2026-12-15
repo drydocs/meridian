@@ -1,4 +1,5 @@
 import { useEffect } from "react";
+import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { useTransactionReviewStore } from "../../store/transactionReview";
 
@@ -43,7 +44,7 @@ export function TransactionSimulationDialog() {
     </div>
   );
 
-  return (
+  return createPortal(
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4"
       data-testid="transaction-simulation-backdrop"
@@ -143,6 +144,7 @@ export function TransactionSimulationDialog() {
           ) : null}
         </div>
       </section>
-    </div>
+    </div>,
+    document.body
   );
 }

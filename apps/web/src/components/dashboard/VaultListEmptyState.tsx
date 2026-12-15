@@ -29,9 +29,9 @@ export function VaultListEmptyState({
       <div
         data-testid="vault-empty-failure"
         role="alert"
-        className={`flex flex-col items-center rounded-3xl border border-red-700/40 bg-red-950/30 px-4 py-8 text-center text-paper sm:px-6 ${className}`}
+        className={`flex flex-col items-center rounded-3xl border border-gray-800 bg-night/60 px-4 py-8 text-center text-paper sm:px-6 ${className}`}
       >
-        <div className="mb-5 flex h-28 w-28 items-center justify-center rounded-[2rem] border border-red-700/40 bg-night/70">
+        <div className="mb-5 flex h-28 w-28 items-center justify-center rounded-[2rem] border border-gray-800 bg-deep">
           <ConvergenceGlyph kind="break" className="h-20 w-20" />
         </div>
         <h3 className="text-xl font-extrabold tracking-tight text-paper">

@@ -49,6 +49,16 @@ describe("ConvergenceGlyph", () => {
 });
 
 describe("Notice", () => {
+  it("renders the error tone and omits the button without an action", () => {
+    render(
+      <Notice tone="error" glyph="break" testId="notice">
+        Vaults failed
+      </Notice>
+    );
+    expect(screen.getByTestId("notice").className).toContain("#f0686f");
+    expect(screen.queryByRole("button")).toBeNull();
+  });
+
   it("shows its message with the alert role by default", () => {
     render(
       <Notice glyph="break" testId="notice">

@@ -22,7 +22,10 @@
     "timedOutHint": "La fenêtre du portefeuille est peut-être derrière votre navigateur. Vérifiez-la et réessayez.",
     "accountChanged": "Compte de portefeuille changé pour {{address}}",
     "networkChanged": "Réseau de portefeuille changé pour {{network}}",
-    "networkMismatch": "Incompatibilité de réseau : le portefeuille est sur {{walletNetwork}}, mais l'application requiert {{appNetwork}}",
+    "networkMismatchTitle": "Mauvais réseau",
+    "networkMismatch": "Votre portefeuille est sur {{walletNetwork}}. Passez-le sur {{appNetwork}} pour déposer.",
+    "networkUnknownTitle": "Réseau inconnu",
+    "recheck": "Revérifier",
     "networkUnknown": "Votre portefeuille n'a pas indiqué son réseau. Vérifiez qu'il est réglé sur {{appNetwork}}.",
     "unknownNetwork": "inconnu",
     "networkCheckFailed": "Impossible de vérifier le réseau du portefeuille. Veuillez réessayer.",
@@ -78,7 +81,8 @@
       "cancel": "Annuler",
       "confirm": "Continuer vers le portefeuille"
     },
-    "positionsError": "Impossible de charger votre position. Les dépôts et retraits fonctionnent toujours.",
+    "positionsErrorTitle": "Position indisponible",
+    "positionsError": "Les dépôts et retraits fonctionnent toujours.",
     "balanceError": "Impossible de charger votre solde.",
     "retryBalance": "Réessayer de charger le solde",
     "validation": {

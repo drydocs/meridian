@@ -50,6 +50,15 @@ export function ApyDial({
           data-testid="apy-dial-fill"
         />
       )}
+      {fraction > 0 && (
+        <path
+          d={`M26 100 A74 74 0 0 1 ${point(74, fraction * 0.7)}`}
+          stroke="#3b82f6"
+          strokeWidth={7}
+          strokeLinecap="round"
+          data-testid="apy-dial-entry"
+        />
+      )}
       <circle cx="100" cy="92" r="9" fill="#10b981" />
     </svg>
   );

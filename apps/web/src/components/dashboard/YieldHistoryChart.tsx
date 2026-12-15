@@ -13,6 +13,7 @@ import { usePositionHistory } from "../../hooks/usePositionHistory";
 import { formatDate, formatUsd } from "../../lib/format";
 import { PROTOCOL_LABEL } from "../../lib/protocolLabels";
 import { toChartData } from "../../lib/yieldHistory";
+import { Notice } from "../ui/Notice";
 
 const RANGES = [
   { days: 7, labelKey: "yieldHistory.range7" },
@@ -96,17 +97,14 @@ export function YieldHistoryChart({ publicKey }: YieldHistoryChartProps) {
           className="h-40 w-full bg-gray-800 rounded animate-pulse"
         />
       ) : isError ? (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-800/70 bg-amber-950/20 px-4 py-3.5">
-          <p className="text-sm text-amber-400">
-            {t("yieldHistory.loadError")}
-          </p>
-          <button
-            onClick={() => void refetch()}
-            className="inline-flex min-h-11 shrink-0 items-center rounded-lg border border-amber-800/70 px-3 py-1.5 text-xs font-medium text-amber-300 hover:border-amber-700 hover:text-amber-200 transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-amber-500 focus-visible:outline-none"
-          >
-            {t("common.retry")}
-          </button>
-        </div>
+        <Notice
+          tone="warning"
+          glyph="partial"
+          actionLabel={t("common.retry")}
+          onAction={() => void refetch()}
+        >
+          {t("yieldHistory.loadError")}
+        </Notice>
       ) : !hasHistory ? (
         <p data-testid="yield-history-empty" className="text-sm text-gray-400">
           {t("yieldHistory.empty")}

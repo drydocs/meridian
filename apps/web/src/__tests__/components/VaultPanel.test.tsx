@@ -647,11 +647,11 @@ describe("VaultPanel — refetches USDC balance after a successful deposit (#106
 });
 
 describe("VaultPanel hero", () => {
-  it("shows the APY dial and TVL and no route or network label", () => {
+  it("shows the APY dial and no TVL, route or network label", () => {
     render(<VaultPanel />);
 
     expect(screen.getByTestId("apy-dial")).toBeDefined();
-    expect(screen.getByText("vaultPanel.tvl")).toBeDefined();
+    expect(screen.queryByText("vaultPanel.tvl")).toBeNull();
     expect(screen.queryByText("vaultPanel.route")).toBeNull();
     expect(screen.queryByText("vaultPanel.network")).toBeNull();
   });

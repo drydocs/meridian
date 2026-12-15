@@ -28,10 +28,17 @@ export function NetworkMismatchBanner() {
     <Notice
       tone="warning"
       glyph="offset"
+      title={t(
+        walletNetwork
+          ? "walletConnect.networkMismatchTitle"
+          : "walletConnect.networkUnknownTitle"
+      )}
       role={walletNetwork ? "alert" : "status"}
       testId="network-mismatch-banner"
       actionLabel={
-        isRetrying ? t("walletConnect.checkingNetwork") : t("common.retry")
+        isRetrying
+          ? t("walletConnect.checkingNetwork")
+          : t("walletConnect.recheck")
       }
       onAction={() => void handleRetry()}
       actionDisabled={isRetrying}
