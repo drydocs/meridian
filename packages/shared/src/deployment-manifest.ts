@@ -1,6 +1,19 @@
 import { z } from "zod";
 
+// Manifest-vocabulary networks: exactly the keys recorded in
+// deployed-contracts.json's `contracts` object and in CONTRACT_ADDRESSES.
+// Consumers iterate this list and index both maps by network, so it must not
+// grow values that exist in only one of them.
 export const DEPLOYMENT_NETWORKS = ["testnet", "mainnet"] as const;
+
+// Deploy-script vocabulary (#1621): the networks a deployment script may
+// target. Adds "localnet" for the CI deploy rehearsal, which records its
+// result to MANIFEST_OUT instead of the checked-in manifest.
+export const DEPLOYMENT_SCRIPT_NETWORKS = [
+  "testnet",
+  "mainnet",
+  "localnet",
+] as const;
 
 const addressSchema = z.string().regex(/^[CG][A-Z2-7]{55}$/);
 const hashSchema = z.string().regex(/^[0-9a-f]{64}$/);

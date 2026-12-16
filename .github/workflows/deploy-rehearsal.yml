@@ -1,0 +1,130 @@
+name: Deploy Rehearsal
+
+# Runs the deploy scripts against a local Stellar network on pull requests and
+# pushes to main that touch the deploy path, and lints every shell script with
+# shellcheck (#1621).
+#
+# On a pull request: the rehearsal sets continue-on-error: true so a failure
+# never marks the PR failed; it shows in the job summary instead.
+# On a push to main: the rehearsal fails the job when the rehearsal fails.
+# The shellcheck step fails pull requests normally (it is fast and low-noise).
+
+permissions: {}
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "scripts/deploy-*.sh"
+      - "scripts/redeploy-*.sh"
+      - "scripts/lib/**"
+      - "scripts/write-deployment-manifest.ts"
+      - "scripts/localnet-rehearsal.sh"
+      - "scripts/localnet-smoke.ts"
+      - "packages/contracts/**"
+      - ".github/workflows/deploy-rehearsal.yml"
+  pull_request:
+    branches: [main]
+    paths:
+      - "scripts/deploy-*.sh"
+      - "scripts/redeploy-*.sh"
+      - "scripts/lib/**"
+      - "scripts/write-deployment-manifest.ts"
+      - "scripts/localnet-rehearsal.sh"
+      - "scripts/localnet-smoke.ts"
+      - "packages/contracts/**"
+      - ".github/workflows/deploy-rehearsal.yml"
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  shellcheck:
+    permissions:
+      contents: read
+    name: shellcheck
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install shellcheck
+        run: sudo apt-get install -y shellcheck
+      - name: Lint shell scripts
+        run: |
+          shellcheck scripts/*.sh scripts/lib/*.sh
+
+  rehearsal:
+    permissions:
+      contents: read
+    name: Localnet Rehearsal
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # On a PR a failed rehearsal leaves the PR checks green and writes the
+    # output to the job summary. On main it fails the job.
+    continue-on-error: ${{ github.event_name == 'pull_request' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+
+      - name: Set up Rust toolchain
+        uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          toolchain: 1.100.0
+          targets: wasm32v1-none
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: packages/contracts
+
+      - name: Install Stellar CLI
+        env:
+          STELLAR_CLI_VERSION: v30.0.1
+          STELLAR_CLI_SHA256: 48c70074020e09af0a3ebbd2bf62d53c9aec47935e49a112d3cd90fb4e37658f
+        run: |
+          mkdir -p "$HOME/.local/bin"
+          TARBALL="$(mktemp)"
+          curl -fsSL "https://github.com/stellar/stellar-cli/releases/download/${STELLAR_CLI_VERSION}/stellar-cli-30.0.1-x86_64-unknown-linux-gnu.tar.gz" -o "$TARBALL"
+          echo "${STELLAR_CLI_SHA256}  ${TARBALL}" | sha256sum -c -
+          tar -xzf "$TARBALL" -C "$HOME/.local/bin"
+          rm -f "$TARBALL"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Run localnet rehearsal
+        id: rehearsal
+        run: |
+          set -o pipefail
+          bash scripts/localnet-rehearsal.sh 2>&1 | tee /tmp/rehearsal-output.txt
+          EXIT_CODE=${PIPESTATUS[0]}
+          {
+            echo "## Localnet Rehearsal"
+            echo ""
+            if [ "$EXIT_CODE" -eq 0 ]; then
+              echo "✅ Rehearsal passed."
+            else
+              echo "❌ Rehearsal failed — see output below."
+            fi
+            echo ""
+            echo '```'
+            tail -100 /tmp/rehearsal-output.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit "$EXIT_CODE"
+
+      - name: Verify deployed-contracts.json is unchanged
+        run: |
+          if ! git diff --exit-code -- packages/shared/deployed-contracts.json; then
+            echo "ERROR: localnet rehearsal modified deployed-contracts.json" >&2
+            echo "The rehearsal must write to MANIFEST_OUT only." >&2
+            exit 1
+          fi
+          echo "deployed-contracts.json is unchanged — OK"

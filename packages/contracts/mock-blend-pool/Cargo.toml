@@ -1,0 +1,16 @@
+[package]
+name = "meridian-mock-blend-pool"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Deployable mock Blend pool for local network rehearsals and integration tests."
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+meridian-blend-adapter = { path = "../blend-adapter" }
+soroban-sdk = { version = "22.0.0", features = ["alloc"] }
+
+[dev-dependencies]
+soroban-sdk = { version = "22.0.0", features = ["testutils", "alloc"] }
