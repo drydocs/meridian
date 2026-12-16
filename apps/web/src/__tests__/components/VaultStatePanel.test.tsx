@@ -34,7 +34,7 @@ beforeEach(() => vi.clearAllMocks());
 describe("VaultStatePanel", () => {
   it("shows an error state with a retry button when the fetch fails", () => {
     mock({ isError: true });
-    render(<VaultStatePanel />);
+    render(<VaultStatePanel vaultId="test-vault" />);
 
     expect(screen.getByText("admin.vaultState.loadError")).toBeDefined();
     fireEvent.click(screen.getByText("common.retry"));
@@ -51,7 +51,7 @@ describe("VaultStatePanel", () => {
         paused: false,
       },
     });
-    render(<VaultStatePanel />);
+    render(<VaultStatePanel vaultId="test-vault" />);
 
     expect(screen.getByText("Blend Capital")).toBeDefined();
     expect(screen.getByText("1,234.50")).toBeDefined();
@@ -71,7 +71,7 @@ describe("VaultStatePanel", () => {
         paused: true,
       },
     });
-    render(<VaultStatePanel />);
+    render(<VaultStatePanel vaultId="test-vault" />);
 
     const badge = screen.getByTestId("vault-state-badge");
     expect(badge.textContent).toBe("admin.vaultState.paused");
@@ -88,7 +88,7 @@ describe("VaultStatePanel", () => {
         paused: false,
       },
     });
-    render(<VaultStatePanel />);
+    render(<VaultStatePanel vaultId="test-vault" />);
 
     expect(screen.getByText("unknown-protocol")).toBeDefined();
   });

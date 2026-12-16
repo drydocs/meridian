@@ -17,6 +17,12 @@ vi.mock("../../components/admin/TreasuryPanel", () => ({
 vi.mock("../../components/dashboard/AdminActionHistory", () => ({
   AdminActionHistory: () => <div data-testid="admin-action-history" />,
 }));
+vi.mock("../../components/admin/VaultSelect", () => ({
+  VaultSelect: () => <div data-testid="vault-select" />,
+}));
+vi.mock("../../hooks/useVaults", () => ({
+  useVaults: () => ({ data: undefined }),
+}));
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({
     t: (key: string) => key,

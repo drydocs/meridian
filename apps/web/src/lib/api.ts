@@ -325,8 +325,14 @@ export const api = {
       "/api/v1/keepers/health"
     ),
   getReadiness: () => apiFetch<{ status: string }>("/api/v1/health/ready"),
-  getPublicVaultState: () => apiFetch<VaultState>("/api/v1/vaults?view=state"),
-  getVaultState: () => apiFetch<VaultState>("/api/v1/admin/vault-state"),
+  getPublicVaultState: (vaultId?: string) =>
+    apiFetch<VaultState>(
+      `/api/v1/vaults?view=state${vaultId ? `&vault=${encodeURIComponent(vaultId)}` : ""}`
+    ),
+  getVaultState: (vaultId?: string) =>
+    apiFetch<VaultState>(
+      `/api/v1/admin/vault-state${vaultId ? `?vault=${encodeURIComponent(vaultId)}` : ""}`
+    ),
   getGovernanceState: () =>
     apiFetch<AdminGovernanceState>("/api/v1/admin/governance"),
   buildCancelMigration: (body: { walletAddress: string; vaultId: string }) =>
