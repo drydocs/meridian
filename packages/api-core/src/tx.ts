@@ -2,6 +2,7 @@ import {
   APP_NETWORK,
   DepositRequestSchema,
   WithdrawRequestSchema,
+  WithdrawAssetsRequestSchema,
   TrustlineRequestSchema,
   SetPausedRequestSchema,
   SubmitRequestSchema,
@@ -13,6 +14,7 @@ import {
 import {
   buildDepositTx,
   buildWithdrawTx,
+  buildWithdrawAssetsTx,
   buildAddTrustlineTx,
   buildSetPausedTx,
   submitTx,
@@ -44,6 +46,8 @@ const USER_FIXABLE_CONTRACT_ERRORS: Record<number, string> = {
   7: "Insufficient shares for this withdrawal.",
   15: "Withdrawal returned less USDC than your minimum. Adjust slippage and retry.",
   18: "Slippage tolerance exceeded. Adjust slippage and retry.",
+  31: "That USDC amount needs more shares than your maximum allows. Try a smaller amount or retry.",
+  40: "This deposit would exceed the vault's deposit cap. Try a smaller amount.",
   41: "Insufficient liquidity in the underlying yield protocol for this withdrawal. Try a smaller amount or retry later.",
 };
 
@@ -172,6 +176,54 @@ async function withdrawRequest(body: unknown): Promise<RouteResult> {
   }
 }
 
+/**
+ * `max_shares_in` defaults to the quoted shares plus slippage. The quote
+ * already caps it at the holder's balance, so a full-balance request can never
+ * ask for more shares than the holder owns.
+ */
+async function withdrawAssetsRequest(body: unknown): Promise<RouteResult> {
+  const parsed = WithdrawAssetsRequestSchema.safeParse(body);
+  if (!parsed.success) {
+    return { status: 400, body: { error: formatZodError(parsed.error) } };
+  }
+
+  try {
+    const { walletAddress, vaultId, assets, max_shares_in } = parsed.data;
+    const result = await withUpstreamDeadline(async () => {
+      await assertRequiredTrustlines(walletAddress, APP_NETWORK);
+      let protectedMaximum = max_shares_in;
+      if (!protectedMaximum) {
+        const quote = await quoteVaultAction({
+          action: "withdraw_assets",
+          walletAddress,
+          vaultId,
+          assets,
+          network: APP_NETWORK,
+          slippageBps: DEFAULT_SLIPPAGE_BPS,
+        });
+        if (!quote.recommendedMaximum) {
+          throw new Error("Quote did not return a share cap");
+        }
+        protectedMaximum = quote.recommendedMaximum;
+      }
+      return buildWithdrawAssetsTx(
+        vaultId,
+        walletAddress,
+        assets,
+        protectedMaximum,
+        APP_NETWORK
+      );
+    }, "withdraw-assets preparation");
+    await trackPositionHistoryUser(walletAddress);
+    return { status: 200, body: result };
+  } catch (err) {
+    if (err instanceof MissingTrustlineError) {
+      return { status: 400, body: { error: err.message }, error: err };
+    }
+    return txFailureResult(err, "Failed to build withdraw-assets transaction");
+  }
+}
+
 async function addTrustlineRequest(body: unknown): Promise<RouteResult> {
   const parsed = TrustlineRequestSchema.safeParse(body);
   if (!parsed.success) {
@@ -262,7 +314,8 @@ export async function handleQuoteRequest(body: unknown): Promise<RouteResult> {
   }
 
   try {
-    const { action, walletAddress, vaultId, amount, shares } = parsed.data;
+    const { action, walletAddress, vaultId, amount, shares, assets } =
+      parsed.data;
     const quote = await withUpstreamDeadline(
       () =>
         quoteVaultAction({
@@ -271,6 +324,7 @@ export async function handleQuoteRequest(body: unknown): Promise<RouteResult> {
           vaultId,
           amount,
           shares,
+          assets,
           network: APP_NETWORK,
           slippageBps: DEFAULT_SLIPPAGE_BPS,
         }),
@@ -288,7 +342,7 @@ export async function handleQuoteRequest(body: unknown): Promise<RouteResult> {
   }
 }
 
-// The five routes below accept an `Idempotency-Key` (see idempotency.ts), so a
+// The six routes below accept an `Idempotency-Key` (see idempotency.ts), so a
 // retry after a timeout replays the first response instead of building or
 // submitting again. `quote` is a read-only estimate and is not keyed.
 
@@ -305,6 +359,15 @@ export function handleWithdrawRequest(
 ): Promise<RouteResult> {
   return runIdempotently("withdraw", body, options, () =>
     withdrawRequest(body)
+  );
+}
+
+export function handleWithdrawAssetsRequest(
+  body: unknown,
+  options: IdempotencyOptions = {}
+): Promise<RouteResult> {
+  return runIdempotently("withdraw-assets", body, options, () =>
+    withdrawAssetsRequest(body)
   );
 }
 

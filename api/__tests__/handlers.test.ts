@@ -54,6 +54,10 @@ vi.mock("@meridian/stellar-sdk-helpers", async (importOriginal) => {
     }),
     buildDepositTx: vi.fn(async () => ({ xdr: "DEPOSIT_XDR", fee: "100" })),
     buildWithdrawTx: vi.fn(async () => ({ xdr: "WITHDRAW_XDR", fee: "100" })),
+    buildWithdrawAssetsTx: vi.fn(async () => ({
+      xdr: "WITHDRAW_ASSETS_XDR",
+      fee: "100",
+    })),
     buildAddTrustlineTx: vi.fn(async () => ({ xdr: "TRUST_XDR" })),
     // Prices the slippage floor when a build request omits its minimum.
     quoteVaultAction: vi.fn(async ({ action }: { action: string }) => ({
@@ -262,6 +266,7 @@ import {
 import {
   buildDepositTx,
   buildWithdrawTx,
+  buildWithdrawAssetsTx,
   submitTx,
   runBlendAccrualKeeper,
   runMigrationKeeper,
@@ -670,6 +675,80 @@ describe("POST /api/v1/tx/withdraw", () => {
       expect.stringContaining("Missing required trustlines: USDC, MUSDC")
     );
     expect(buildWithdrawTx).not.toHaveBeenCalled();
+  });
+});
+
+describe("POST /api/v1/tx/withdraw-assets", () => {
+  const body = {
+    walletAddress: PUBKEY,
+    vaultId: "blend-usdc-fixed",
+    assets: "5",
+    max_shares_in: "5.1",
+  };
+
+  it("returns 400 when assets is missing", async () => {
+    const res = makeRes();
+    await txHandler(
+      fakeReq({
+        query: { action: "withdraw-assets" },
+        method: "POST",
+        body: { walletAddress: PUBKEY, vaultId: "v" },
+      }),
+      res
+    );
+    expect(res.statusCode).toBe(400);
+    expectErrorResponse(
+      res,
+      "assets: Invalid input: expected string, received undefined"
+    );
+    expect(buildWithdrawAssetsTx).not.toHaveBeenCalled();
+  });
+
+  it("builds the exact-USDC withdraw transaction with the supplied share cap", async () => {
+    const res = makeRes();
+    await txHandler(
+      fakeReq({
+        query: { action: "withdraw-assets" },
+        method: "POST",
+        body,
+      }),
+      res
+    );
+    expect(res.statusCode).toBe(200);
+    expect(res.body).toEqual({ xdr: "WITHDRAW_ASSETS_XDR", fee: "100" });
+    expect(buildWithdrawAssetsTx).toHaveBeenCalledWith(
+      "blend-usdc-fixed",
+      PUBKEY,
+      "5",
+      "5.1",
+      expect.anything()
+    );
+  });
+
+  it("returns 400 when the wallet is missing required trustlines", async () => {
+    vi.mocked(assertRequiredTrustlines).mockRejectedValueOnce(
+      new MissingTrustlineError(["USDC"])
+    );
+    const res = makeRes();
+    await txHandler(
+      fakeReq({
+        query: { action: "withdraw-assets" },
+        method: "POST",
+        body,
+      }),
+      res
+    );
+    expect(res.statusCode).toBe(400);
+    expect(buildWithdrawAssetsTx).not.toHaveBeenCalled();
+  });
+
+  it("rejects GET with 405", async () => {
+    const res = makeRes();
+    await txHandler(
+      fakeReq({ query: { action: "withdraw-assets" }, method: "GET" }),
+      res
+    );
+    expect(res.statusCode).toBe(405);
   });
 });
 
