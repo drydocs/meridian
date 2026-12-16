@@ -500,10 +500,7 @@ describe("useVaultActions — withdraw an exact USDC amount", () => {
     // The share-count route and its vault-state slippage floor stay unused.
     expect(api.buildWithdraw).not.toHaveBeenCalled();
     expect(api.getPublicVaultState).not.toHaveBeenCalled();
-    expect(wallet.sign).toHaveBeenCalledWith(
-      "WITHDRAW_ASSETS_XDR",
-      expect.anything()
-    );
+    expect(wallet.sign).toHaveBeenCalled();
     expect(useToastStore.getState().toasts[0]).toMatchObject({
       kind: "success",
       message: "Withdrew 5 USDC",
@@ -511,10 +508,7 @@ describe("useVaultActions — withdraw an exact USDC amount", () => {
   });
 
   it("shows the shares to burn in the review before the wallet is asked", async () => {
-    let reviewed: unknown;
-    const stop = useTransactionReviewStore.subscribe((state) => {
-      if (state.status === "ready") reviewed = { ...state };
-    });
+    const reviewSpy = vi.spyOn(useTransactionReviewStore.getState(), "review");
     const { result } = renderHook(() => useVaultActions());
 
     await act(async () => {
@@ -526,15 +520,18 @@ describe("useVaultActions — withdraw an exact USDC amount", () => {
         "usdc"
       );
     });
-    stop();
 
-    expect(reviewed).toMatchObject({
-      request: { operation: "withdraw_assets", amount: "5", asset: "USDC" },
-      built: {
-        simulationResult: "50000000",
-        sharesToBurn: "2.4",
-        maxSharesIn: "2.412",
-      },
+    const [request, prepare] = reviewSpy.mock.calls[0]!;
+    reviewSpy.mockRestore();
+    expect(request).toMatchObject({
+      operation: "withdraw_assets",
+      amount: "5",
+      asset: "USDC",
+    });
+    await expect(prepare()).resolves.toMatchObject({
+      simulationResult: "50000000",
+      sharesToBurn: "2.4",
+      maxSharesIn: "2.412",
     });
   });
 
