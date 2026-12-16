@@ -407,18 +407,37 @@ async function verifyBlendPools(network: DeploymentNetwork): Promise<string[]> {
 async function verifyLiveState(manifest: DeploymentManifest): Promise<void> {
   let failed = false;
   for (const network of DEPLOYMENT_NETWORKS) {
-    console.log("Reading live " + network + " deployment...");
-    const live = await fetchLiveDeployment(
-      manifest.contracts[network],
-      network
+    const deployment = manifest.contracts[network];
+    const activeAdapter = resolveActiveAdapter(deployment);
+    console.log(
+      "Reading live " +
+        network +
+        " deployment (active adapter: " +
+        activeAdapter.label +
+        " " +
+        activeAdapter.address +
+        ")..."
     );
-    const mismatches = deploymentStateMismatches(
-      manifest.contracts[network],
-      live
-    );
+    const live = await fetchLiveDeployment(deployment, network);
+    const mismatches = deploymentStateMismatches(deployment, live);
+    const liveAdapter = live.vault.storage.ADAPTER;
+    if (liveAdapter !== activeAdapter.address) {
+      const activeMismatch =
+        "vault.activeAdapter (" +
+        activeAdapter.label +
+        "): expected " +
+        activeAdapter.address +
+        ", found " +
+        String(liveAdapter ?? null);
+      if (!mismatches.some((m) => m.startsWith("vault.activeAdapter:"))) {
+        mismatches.push(activeMismatch);
+      }
+    }
     if (mismatches.length === 0) {
       console.log(
-        "  OK: bytecode, wiring, admin, treasury, and pause state match."
+        "  OK: bytecode, wiring, admin, treasury, pause state, and active " +
+          activeAdapter.label +
+          " match."
       );
     } else {
       failed = true;
