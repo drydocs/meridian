@@ -61,6 +61,21 @@ assertPolicyHashes(
   "Landing /index.html"
 );
 
+const landingFrHtml = readFileSync(
+  join(root, "apps/landing/fr/index.html"),
+  "utf8"
+);
+assertPolicyHashes(
+  policyFor("/fr"),
+  extractHashes(landingFrHtml, "landing fr index"),
+  "Landing /fr"
+);
+assertPolicyHashes(
+  policyFor("/fr/"),
+  extractHashes(landingFrHtml, "landing fr index"),
+  "Landing /fr/"
+);
+
 const docsDirectory = join(root, "apps/docs/.vitepress/dist");
 const docsHashes = new Set();
 const pages = htmlFiles(docsDirectory);

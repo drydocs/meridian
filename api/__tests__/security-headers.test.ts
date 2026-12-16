@@ -81,7 +81,12 @@ describe("vercel.json security headers", () => {
     }
   });
 
-  describe.each(["/", "/index.html"])("landing page %s", (source) => {
+  describe.each([
+    ["/", "apps/landing/index.html"],
+    ["/index.html", "apps/landing/index.html"],
+    ["/fr", "apps/landing/fr/index.html"],
+    ["/fr/", "apps/landing/fr/index.html"],
+  ])("landing page %s", (source, htmlPath) => {
     const headers = rule(source);
     const policy = need(headers, "Content-Security-Policy-Report-Only");
 
@@ -105,11 +110,8 @@ describe("vercel.json security headers", () => {
       );
     });
 
-    it("pins a hash for every inline script and style in apps/landing/index.html", () => {
-      const html = readFileSync(
-        new URL("apps/landing/index.html", root),
-        "utf8"
-      );
+    it(`pins a hash for every inline script and style in ${htmlPath}`, () => {
+      const html = readFileSync(new URL(htmlPath, root), "utf8");
       const hashes = inlineHashes(html);
       expect(hashes.length).toBeGreaterThan(0);
       for (const hash of hashes) expect(policy).toContain(hash);
