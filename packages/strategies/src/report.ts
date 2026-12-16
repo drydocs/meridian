@@ -204,7 +204,34 @@ function copyScenario(scenario: Scenario): Scenario {
     source: { ...scenario.source },
     costs: { ...scenario.costs },
     startingCapital: scenario.startingCapital,
-    strategy: { ...scenario.strategy, params: { ...scenario.strategy.params } },
+    ...(scenario.strategy
+      ? {
+          strategy: {
+            ...scenario.strategy,
+            params: { ...scenario.strategy.params },
+          },
+        }
+      : {}),
+    ...(scenario.composition
+      ? {
+          composition: {
+            members: scenario.composition.members.map((member) => ({
+              id: member.id,
+              allocation: member.allocation,
+              strategy: {
+                ...member.strategy,
+                params: { ...member.strategy.params },
+              },
+            })),
+            ...(scenario.composition.constraints
+              ? { constraints: { ...scenario.composition.constraints } }
+              : {}),
+            ...(scenario.composition.drift
+              ? { drift: { ...scenario.composition.drift } }
+              : {}),
+          },
+        }
+      : {}),
     seed: scenario.seed,
   };
 }
@@ -444,11 +471,15 @@ function runConfigMismatch(
   if (base.seed !== continuation.seed) return "seed";
   if (base.source.price !== continuation.source.price) return "source.price";
   if (base.source.rate !== continuation.source.rate) return "source.rate";
-  if (base.strategy.id !== continuation.strategy.id) return "strategy.id";
-  if (base.strategy.version !== continuation.strategy.version) {
+  if (base.strategy?.id !== continuation.strategy?.id) return "strategy.id";
+  if (base.strategy?.version !== continuation.strategy?.version) {
     return "strategy.version";
   }
-  if (!sameStringRecord(base.strategy.params, continuation.strategy.params)) {
+  if (
+    base.strategy &&
+    continuation.strategy &&
+    !sameStringRecord(base.strategy.params, continuation.strategy.params)
+  ) {
     return "strategy.params";
   }
   if (!sameAssets(base.assets, continuation.assets)) return "assets";

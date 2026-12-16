@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   DEFAULT_CASH_RATE_ANNUAL,
+  checkAllocationSum,
   defaultFormValues,
   hasParamFields,
   parseAssetList,
@@ -73,5 +74,33 @@ describe("scenario form helpers", () => {
 
     expect(market.regime).toBe("trending");
     expect(market.cashRateAnnual).toBe("0.07");
+  });
+
+  it("checks composition allocation sums and builds a composition scenario", () => {
+    const base = defaultFormValues();
+    expect(checkAllocationSum(base.members)).toEqual({
+      sum: "1",
+      valid: true,
+    });
+    expect(
+      checkAllocationSum([
+        { ...base.members[0]!, allocation: "0.4" },
+        { ...base.members[1]!, allocation: "0.4" },
+      ])
+    ).toEqual({
+      sum: "0.8",
+      valid: false,
+    });
+
+    const input = toScenarioInput({ ...base, mode: "composition" });
+    expect(input).toMatchObject({
+      composition: {
+        members: [
+          { id: "member-1", allocation: "0.5" },
+          { id: "member-2", allocation: "0.5" },
+        ],
+      },
+    });
+    expect(input).not.toHaveProperty("strategy");
   });
 });

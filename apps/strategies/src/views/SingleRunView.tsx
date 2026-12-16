@@ -8,19 +8,27 @@ import {
 import type { MarketRegime } from "@meridian/strategies";
 import {
   STRATEGY_PARAM_FIELDS,
+  checkAllocationSum,
   defaultFormValues,
+  defaultMember,
   defaultParams,
   hasParamFields,
   parseAssetList,
   presetValues,
   registeredStrategyIds,
   registeredVersion,
+  scenarioStrategyLabel,
   toScenarioInput,
   toSyntheticMarket,
 } from "../lib/scenario-form";
-import type { ScenarioFormValues } from "../lib/scenario-form";
+import type {
+  CompositionMemberFormValues,
+  ScenarioFormValues,
+  ScenarioMode,
+} from "../lib/scenario-form";
 import { formatDecimal } from "../lib/format";
 import { runScenario } from "../lib/scenario-run";
+import { CompositionAttributionPanel } from "../components/CompositionAttributionPanel";
 import { RiskMetricsPanel } from "../components/RiskMetricsPanel";
 import type { ScenarioRun, ScenarioRunError } from "../lib/scenario-run";
 
@@ -385,69 +393,291 @@ export function SingleRunView({
         <fieldset className="scenario-form__group">
           <legend className="scenario-form__legend">Strategy</legend>
           <div className="form-grid">
-            <Field
-              label="Strategy"
-              path="strategy.id"
-              error={errorFor(errors, "strategy.id")}
-            >
+            <Field label="Mode" path="mode" error={undefined} wide>
               {(props) => (
                 <select
                   {...props}
                   className="field__control"
-                  value={values.strategyId}
-                  onChange={selectStrategy}
-                  data-testid="input-strategyId"
+                  value={values.mode}
+                  onChange={(event) =>
+                    setValues((current) => ({
+                      ...current,
+                      mode: event.target.value as ScenarioMode,
+                    }))
+                  }
+                  data-testid="input-mode"
                 >
-                  {strategyIds.map((id) => (
-                    <option key={id} value={id}>
-                      {id}
-                    </option>
-                  ))}
+                  <option value="single">Single strategy</option>
+                  <option value="composition">Composed strategies</option>
                 </select>
               )}
             </Field>
-            {textInput("strategyVersion", "strategy.version", "Version")}
-            {hasParamFields(values.strategyId) ? (
-              paramFields.map((param) => (
+          </div>
+          {values.mode === "single" ? (
+            <div className="form-grid">
+              <Field
+                label="Strategy"
+                path="strategy.id"
+                error={errorFor(errors, "strategy.id")}
+              >
+                {(props) => (
+                  <select
+                    {...props}
+                    className="field__control"
+                    value={values.strategyId}
+                    onChange={selectStrategy}
+                    data-testid="input-strategyId"
+                  >
+                    {strategyIds.map((id) => (
+                      <option key={id} value={id}>
+                        {id}
+                      </option>
+                    ))}
+                  </select>
+                )}
+              </Field>
+              {textInput("strategyVersion", "strategy.version", "Version")}
+              {hasParamFields(values.strategyId) ? (
+                paramFields.map((param) => (
+                  <Field
+                    key={param.key}
+                    label={param.label}
+                    path={`strategy.params.${param.key}`}
+                    error={errorFor(errors, `strategy.params.${param.key}`)}
+                    hint={param.hint}
+                  >
+                    {(props) => (
+                      <input
+                        {...props}
+                        className="field__control field__control--mono"
+                        value={values.params[param.key] ?? ""}
+                        onChange={setParam(param.key)}
+                        data-testid={`input-param-${param.key}`}
+                      />
+                    )}
+                  </Field>
+                ))
+              ) : (
                 <Field
-                  key={param.key}
-                  label={param.label}
-                  path={`strategy.params.${param.key}`}
-                  error={errorFor(errors, `strategy.params.${param.key}`)}
-                  hint={param.hint}
+                  label="Params"
+                  path="strategy.params"
+                  error={errorFor(errors, "strategy.params")}
+                  hint="One key=value pair per line."
+                  wide
                 >
                   {(props) => (
-                    <input
+                    <textarea
                       {...props}
                       className="field__control field__control--mono"
-                      value={values.params[param.key] ?? ""}
-                      onChange={setParam(param.key)}
-                      data-testid={`input-param-${param.key}`}
+                      rows={4}
+                      value={values.paramsText}
+                      onChange={setField("paramsText")}
+                      data-testid="input-paramsText"
                     />
                   )}
                 </Field>
-              ))
-            ) : (
-              <Field
-                label="Params"
-                path="strategy.params"
-                error={errorFor(errors, "strategy.params")}
-                hint="One key=value pair per line."
-                wide
-              >
-                {(props) => (
-                  <textarea
-                    {...props}
-                    className="field__control field__control--mono"
-                    rows={4}
-                    value={values.paramsText}
-                    onChange={setField("paramsText")}
-                    data-testid="input-paramsText"
-                  />
-                )}
-              </Field>
-            )}
-          </div>
+              )}
+            </div>
+          ) : (
+            <div
+              className="composition-editor"
+              data-testid="composition-editor"
+            >
+              {(() => {
+                const sumCheck = checkAllocationSum(values.members);
+                const updateMember = (
+                  index: number,
+                  updater: (
+                    member: CompositionMemberFormValues
+                  ) => CompositionMemberFormValues
+                ) => {
+                  setValues((current) => ({
+                    ...current,
+                    members: current.members.map((m, i) =>
+                      i === index ? updater(m) : m
+                    ),
+                  }));
+                };
+                return (
+                  <>
+                    <div
+                      className="composition-editor__status"
+                      data-testid="allocation-sum-status"
+                      data-valid={String(sumCheck.valid)}
+                    >
+                      Allocation sum: {sumCheck.sum ?? "invalid"} (must equal 1)
+                    </div>
+                    {values.members.map((member, index) => {
+                      const memberParamFields =
+                        STRATEGY_PARAM_FIELDS[member.strategyId] ?? [];
+                      return (
+                        <div
+                          key={index}
+                          className="composition-member"
+                          data-testid={`composition-member-${index}`}
+                        >
+                          <div className="form-grid">
+                            <Field
+                              label="Member ID"
+                              path={`composition.members.${index}.id`}
+                              error={errorFor(
+                                errors,
+                                `composition.members.${index}.id`
+                              )}
+                            >
+                              {(props) => (
+                                <input
+                                  {...props}
+                                  className="field__control field__control--mono"
+                                  value={member.id}
+                                  onChange={(event) =>
+                                    updateMember(index, (m) => ({
+                                      ...m,
+                                      id: event.target.value,
+                                    }))
+                                  }
+                                  data-testid={`input-member-${index}-id`}
+                                />
+                              )}
+                            </Field>
+                            <Field
+                              label="Allocation"
+                              path={`composition.members.${index}.allocation`}
+                              error={errorFor(
+                                errors,
+                                `composition.members.${index}.allocation`
+                              )}
+                            >
+                              {(props) => (
+                                <input
+                                  {...props}
+                                  className="field__control field__control--mono"
+                                  value={member.allocation}
+                                  onChange={(event) =>
+                                    updateMember(index, (m) => ({
+                                      ...m,
+                                      allocation: event.target.value,
+                                    }))
+                                  }
+                                  data-testid={`input-member-${index}-allocation`}
+                                />
+                              )}
+                            </Field>
+                            <Field
+                              label="Strategy"
+                              path={`composition.members.${index}.strategy.id`}
+                              error={undefined}
+                            >
+                              {(props) => (
+                                <select
+                                  {...props}
+                                  className="field__control"
+                                  value={member.strategyId}
+                                  onChange={(event) => {
+                                    const nextId = event.target.value;
+                                    const asset =
+                                      parseAssetList(values.assets)[0] ?? "";
+                                    updateMember(index, (m) => ({
+                                      ...m,
+                                      strategyId: nextId,
+                                      strategyVersion:
+                                        registeredVersion(nextId) ?? "",
+                                      params: defaultParams(
+                                        nextId,
+                                        values.regime,
+                                        asset
+                                      ),
+                                      paramsText: "",
+                                    }));
+                                  }}
+                                  data-testid={`input-member-${index}-strategyId`}
+                                >
+                                  {strategyIds.map((id) => (
+                                    <option key={id} value={id}>
+                                      {id}
+                                    </option>
+                                  ))}
+                                </select>
+                              )}
+                            </Field>
+                            {hasParamFields(member.strategyId) &&
+                              memberParamFields.map((param) => (
+                                <Field
+                                  key={param.key}
+                                  label={param.label}
+                                  path={`composition.members.${member.id}.${param.key}`}
+                                  error={errorFor(
+                                    errors,
+                                    `composition.members.${member.id}.${param.key}`
+                                  )}
+                                >
+                                  {(props) => (
+                                    <input
+                                      {...props}
+                                      className="field__control field__control--mono"
+                                      value={member.params[param.key] ?? ""}
+                                      onChange={(event) =>
+                                        updateMember(index, (m) => ({
+                                          ...m,
+                                          params: {
+                                            ...m.params,
+                                            [param.key]: event.target.value,
+                                          },
+                                        }))
+                                      }
+                                      data-testid={`input-member-${index}-param-${param.key}`}
+                                    />
+                                  )}
+                                </Field>
+                              ))}
+                          </div>
+                          {values.members.length > 1 && (
+                            <button
+                              type="button"
+                              className="button button--secondary"
+                              onClick={() =>
+                                setValues((current) => ({
+                                  ...current,
+                                  members: current.members.filter(
+                                    (_, i) => i !== index
+                                  ),
+                                }))
+                              }
+                              data-testid={`remove-member-${index}`}
+                            >
+                              Remove member
+                            </button>
+                          )}
+                        </div>
+                      );
+                    })}
+                    <button
+                      type="button"
+                      className="button button--secondary"
+                      onClick={() => {
+                        const asset = parseAssetList(values.assets)[0] ?? "";
+                        setValues((current) => ({
+                          ...current,
+                          members: [
+                            ...current.members,
+                            defaultMember(
+                              current.members.length,
+                              current.regime,
+                              asset,
+                              "0"
+                            ),
+                          ],
+                        }));
+                      }}
+                      data-testid="add-member"
+                    >
+                      Add member
+                    </button>
+                  </>
+                );
+              })()}
+            </div>
+          )}
         </fieldset>
 
         <div className="scenario-form__actions">
@@ -483,8 +713,8 @@ export function SingleRunView({
           <div className="run-summary__header">
             <h3 className="run-summary__title">Run summary</h3>
             <span className="run-summary__meta">
-              {run.scenario.strategy.id}@{run.scenario.strategy.version} ·{" "}
-              {run.market.regime} · {run.result.snapshots.length} snapshots
+              {scenarioStrategyLabel(run.scenario)} · {run.market.regime} ·{" "}
+              {run.result.snapshots.length} snapshots
             </span>
           </div>
           <div className="run-summary__metrics">
@@ -515,6 +745,10 @@ export function SingleRunView({
             {formatDecimal(run.result.strategyEquity.toString())}.
           </p>
         </section>
+      )}
+
+      {run && error === null && run.attribution && (
+        <CompositionAttributionPanel attribution={run.attribution} />
       )}
 
       {run && error === null && (

@@ -1,5 +1,6 @@
 import { formatDecimal } from "../lib/format";
 import type { RunRecord } from "../lib/run-history";
+import { scenarioStrategyLabel } from "../lib/scenario-form";
 
 export function ComparisonView({
   records,
@@ -43,7 +44,7 @@ export function ComparisonView({
         <div className="panel comparison" data-testid="comparison-runs">
           {records.map((record) => (
             <article className="comparison-run" key={record.id}>
-              <h3>{record.scenario.strategy.id}</h3>
+              <h3>{scenarioStrategyLabel(record.scenario)}</h3>
               <p>
                 {record.scenario.window.start} to {record.scenario.window.end}
               </p>

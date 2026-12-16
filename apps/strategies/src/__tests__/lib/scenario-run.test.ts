@@ -76,7 +76,7 @@ describe("runScenario", () => {
       const { scenario, market, result } = expectRun(outcome);
 
       expect(result.strategyName).toBe("delta-neutral");
-      expect(scenario.strategy.version).toBe("1.0.0");
+      expect(scenario.strategy?.version).toBe("1.0.0");
       expect(market.regime).toBe(regime);
     }
   });

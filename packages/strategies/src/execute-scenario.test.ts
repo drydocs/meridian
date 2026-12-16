@@ -1,5 +1,12 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { executeScenario } from "./execute-scenario";
+import { ComposedStrategy } from "./composition";
+import {
+  runComposedBacktest,
+  serializeComposedAttribution,
+} from "./composition/backtest-runner";
+import { BuyAndHoldStrategy } from "./strategy";
+import { FixedPointDecimal } from "./types";
 import { scenarioClock } from "./regime-scenarios";
 import { parseScenario } from "./scenario";
 import type { Scenario } from "./scenario";
@@ -331,6 +338,146 @@ describe("executeScenario", () => {
     expect(outcome).toMatchObject({
       ok: false,
       error: { kind: "execution", message: "plain string failure" },
+    });
+  });
+
+  it("matches runComposedBacktest directly for a v3 two-member composition", async () => {
+    const { strategy: _unused, ...baseWithoutStrategy } = BASE_SCENARIO_INPUT;
+    const composedInput = {
+      ...baseWithoutStrategy,
+      schemaVersion: 3,
+      assets: ["USDC", "EURC"],
+      composition: {
+        members: [
+          {
+            id: "alpha",
+            strategy: {
+              id: "buy-and-hold",
+              version: "1.0.0",
+              params: { asset: "USDC" },
+            },
+            allocation: "0.6",
+          },
+          {
+            id: "beta",
+            strategy: {
+              id: "buy-and-hold",
+              version: "1.0.0",
+              params: { asset: "EURC" },
+            },
+            allocation: "0.4",
+          },
+        ],
+      },
+    };
+
+    const scenario = parseScenario(composedInput);
+    const rows = buildHistoricalRows(scenario);
+    const outcome = await executeScenario(scenario, {
+      historicalData: rows,
+      defiLlamaPools: [],
+    });
+
+    expect(outcome.ok).toBe(true);
+    if (!outcome.ok) throw new Error(outcome.error.message);
+    expect(outcome.value.attribution).toBeDefined();
+
+    const directStrategy = new ComposedStrategy([
+      {
+        id: "alpha",
+        strategy: new BuyAndHoldStrategy(),
+        allocation: FixedPointDecimal.fromString("0.6"),
+        config: { asset: "USDC" },
+      },
+      {
+        id: "beta",
+        strategy: new BuyAndHoldStrategy(),
+        allocation: FixedPointDecimal.fromString("0.4"),
+        config: { asset: "EURC" },
+      },
+    ]);
+    const direct = runComposedBacktest({
+      clock: scenarioClock(scenario),
+      assets: ["USDC", "EURC"],
+      prices: outcome.value.sources.prices,
+      strategy: directStrategy,
+      initialCash: FixedPointDecimal.fromString(scenario.startingCapital),
+      ...(outcome.value.sources.accrual
+        ? { accrual: outcome.value.sources.accrual }
+        : {}),
+      ...(outcome.value.sources.execution
+        ? { execution: outcome.value.sources.execution }
+        : {}),
+    });
+
+    expect(outcome.value.result.finalValue.toString()).toBe(
+      direct.finalValue.toString()
+    );
+    expect(outcome.value.result.totalFees.toString()).toBe(
+      direct.totalFees.toString()
+    );
+    expect(serializeComposedAttribution(outcome.value.attribution!)).toBe(
+      serializeComposedAttribution(direct.attribution)
+    );
+  });
+
+  it("returns member-qualified errors for composition member failures", async () => {
+    const { strategy: _unused, ...baseWithoutStrategy } = BASE_SCENARIO_INPUT;
+    const scenario = parseScenario(BASE_SCENARIO_INPUT);
+    const rows = buildHistoricalRows(scenario);
+
+    const unknownOutcome = await executeScenario(
+      {
+        ...baseWithoutStrategy,
+        schemaVersion: 3,
+        composition: {
+          members: [
+            {
+              id: "bad-member",
+              strategy: { id: "no-such", version: "1.0.0", params: {} },
+              allocation: "1",
+            },
+          ],
+        },
+      },
+      { historicalData: rows, defiLlamaPools: [] }
+    );
+    expect(unknownOutcome).toMatchObject({
+      ok: false,
+      error: { kind: "unknown-strategy" },
+    });
+    if (!unknownOutcome.ok) {
+      expect(unknownOutcome.error.message).toContain(
+        "composition.members.bad-member"
+      );
+    }
+
+    const badAssetOutcome = await executeScenario(
+      {
+        ...baseWithoutStrategy,
+        schemaVersion: 3,
+        composition: {
+          members: [
+            {
+              id: "eurc-leg",
+              strategy: {
+                id: "buy-and-hold",
+                version: "1.0.0",
+                params: { asset: "EURC" },
+              },
+              allocation: "1",
+            },
+          ],
+        },
+      },
+      { historicalData: rows, defiLlamaPools: [] }
+    );
+    expect(badAssetOutcome).toMatchObject({
+      ok: false,
+      error: {
+        kind: "strategy-params",
+        param: "composition.members.eurc-leg.asset",
+      },
     });
   });
 });
