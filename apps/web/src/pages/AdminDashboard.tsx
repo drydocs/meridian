@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { APP_NETWORK } from "@meridian/shared";
 import { KeeperHealthPanel } from "../components/admin/KeeperHealthPanel";
+import { TreasuryPanel } from "../components/admin/TreasuryPanel";
 import { VaultStatePanel } from "../components/admin/VaultStatePanel";
 import { VaultSelect } from "../components/admin/VaultSelect";
 import { AdminActionHistory } from "../components/dashboard/AdminActionHistory";
@@ -61,6 +62,10 @@ export function AdminDashboard() {
           <VaultStatePanel admin vaultId={selectedVaultId} />
         </ErrorBoundary>
       </div>
+
+      <ErrorBoundary>
+        <TreasuryPanel />
+      </ErrorBoundary>
 
       <AdminActionHistory
         vaultId={selectedVaultId}
