@@ -285,6 +285,26 @@
     "audit": {
       "title": "Security Audit",
       "notYetAvailable": "No independent security audit has been completed yet. A report will be linked here once one exists."
+    },
+    "service": {
+      "title": "Service Status",
+      "vaultPaused": "Deposits are paused. The vault administrator has halted new deposits.",
+      "overall": {
+        "operational": "Operational",
+        "degraded": "Degraded",
+        "outage": "Outage"
+      },
+      "api": {
+        "label": "API",
+        "operational": "Operational",
+        "degraded": "Degraded",
+        "unreachable": "Unreachable"
+      },
+      "keeper": {
+        "lastRun": "{{duration}} ago",
+        "stale": "Stale accrual",
+        "none": "No keeper data available."
+      }
     }
   },
 
