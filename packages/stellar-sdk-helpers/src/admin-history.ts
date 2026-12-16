@@ -1,4 +1,4 @@
-import { Address, rpc, xdr } from "@stellar/stellar-sdk";
+import { Address, rpc, scValToNative, xdr } from "@stellar/stellar-sdk";
 import { withRaceTimeout } from "@meridian/shared";
 import type { StellarNetwork } from "./types";
 
@@ -25,6 +25,9 @@ export type AdminActionType =
   | "set_adapter"
   | "migrate_adapter"
   | "begin_migration"
+  | "cancel_migration"
+  | "rescue_token"
+  | "set_total_deposit_cap"
   | "transfer_admin"
   | "accept_admin";
 
@@ -34,6 +37,9 @@ const ADMIN_FUNCTIONS = new Set<AdminActionType>([
   "set_adapter",
   "migrate_adapter",
   "begin_migration",
+  "cancel_migration",
+  "rescue_token",
+  "set_total_deposit_cap",
   "transfer_admin",
   "accept_admin",
 ]);
@@ -62,6 +68,8 @@ export function decodeScVal(
         return { switchName, value: scVal.sym().toString() };
       case "scvU64":
         return { switchName, value: scVal.u64().toString() };
+      case "scvI128":
+        return { switchName, value: String(scValToNative(scVal)) };
       case "scvBool":
         return { switchName, value: scVal.b() };
       case "scvString":
@@ -110,6 +118,28 @@ export function summarizeAction(
       return typeof adapter === "string"
         ? `Migration cooldown started for ${adapter.slice(0, 8)}...${adapter.slice(-4)}`
         : "Migration cooldown started";
+    }
+    case "cancel_migration": {
+      const adapter = params[2]?.value;
+      return typeof adapter === "string"
+        ? `migration to ${adapter.slice(0, 8)}...${adapter.slice(-4)} cancelled`
+        : "migration cancelled";
+    }
+    case "rescue_token": {
+      const token = params[2]?.value;
+      const to = params[3]?.value;
+      const amount = params[4]?.value;
+      return typeof token === "string" &&
+        typeof to === "string" &&
+        (typeof amount === "string" || typeof amount === "number")
+        ? `tokens rescued: ${amount} of ${token.slice(0, 8)}...${token.slice(-4)} sent to ${to.slice(0, 8)}...${to.slice(-4)}`
+        : "tokens rescued";
+    }
+    case "set_total_deposit_cap": {
+      const cap = params[2]?.value;
+      return typeof cap === "string" || typeof cap === "number"
+        ? `total deposit cap set to ${cap}`
+        : "total deposit cap updated";
     }
     case "transfer_admin": {
       const nominee = params[2]?.value;
@@ -377,7 +407,15 @@ export async function getAdminActionHistoryPage(
  * ──────────────────────────────────────────────────────────────────────── */
 
 export type RpcAdminActionType =
-  "paused" | "transfer" | "accept" | "adapter" | "migrate" | "mig_begin";
+  | "paused"
+  | "transfer"
+  | "accept"
+  | "adapter"
+  | "migrate"
+  | "mig_begin"
+  | "mig_canc"
+  | "rescue"
+  | "cap";
 
 export interface RpcAdminAction {
   /** The kind of admin action recorded on-chain. */
@@ -399,7 +437,10 @@ export type RpcAdminActionPayload =
   | { newAdmin: string }
   | { newAdapter: string }
   | { oldAdapter: string; newAdapter: string }
-  | { newAdapter: string; earliestLedger: number };
+  | { newAdapter: string; earliestLedger: number }
+  | { token: string; to: string; amount: string }
+  | { cap: string }
+  | { cancelledAdapter: string };
 
 export interface RpcAdminHistoryOptions {
   /** First ledger to scan. Defaults to 0 (genesis). Ignored when `cursor` is set. */
@@ -564,6 +605,45 @@ function parseAdminEvent(event: rpc.Api.EventResponse): RpcAdminAction | null {
       if (!newAdapter || earliestLedger === null) return null;
       return { ...base, payload: { newAdapter, earliestLedger } };
     }
+    case "mig_canc": {
+      const cancelledAdapter = parseScValAddress(value);
+      if (!cancelledAdapter) return null;
+      return { ...base, payload: { cancelledAdapter } };
+    }
+    case "cap": {
+      const cap = parseScValIntegerString(value);
+      if (cap === null) return null;
+      return { ...base, payload: { cap } };
+    }
+    case "rescue": {
+      // The value is a three-element vec: (token, to, amount).
+      if (value.switch().name !== "scvVec") return null;
+      const items = value.vec();
+      if (!items || items.length < 3) return null;
+      const token = parseScValAddress(items[0]!);
+      const to = parseScValAddress(items[1]!);
+      const amount = parseScValIntegerString(items[2]!);
+      if (!token || !to || amount === null) return null;
+      return { ...base, payload: { token, to, amount } };
+    }
+  }
+}
+
+function parseScValIntegerString(val: xdr.ScVal): string | null {
+  switch (val.switch().name) {
+    case "scvI128":
+    case "scvU128":
+    case "scvI64":
+    case "scvU64":
+    case "scvI32":
+    case "scvU32": {
+      const native = scValToNative(val);
+      return typeof native === "bigint" || typeof native === "number"
+        ? native.toString()
+        : null;
+    }
+    default:
+      return null;
   }
 }
 
@@ -611,6 +691,9 @@ function parseTopicAction(
     case "adapter":
     case "migrate":
     case "mig_begin":
+    case "mig_canc":
+    case "rescue":
+    case "cap":
       return symbol;
     default:
       return null;

@@ -305,4 +305,62 @@ describe("sharesBurnedFromSimulation", () => {
   it("returns undefined when no withdraw event was emitted", () => {
     expect(sharesBurnedFromSimulation([], VAULT_ID, CALLER)).toBeUndefined();
   });
+
+  it("decodes rescue, cap, and mig_canc admin events instead of returning unknown (#1577)", async () => {
+    const token = VAULT_ID;
+    const recipient = CALLER;
+    const adapter = OTHER_CONTRACT;
+    vi.spyOn(rpc.Server.prototype, "getEvents").mockResolvedValueOnce({
+      events: [
+        {
+          id: "100-0",
+          ledger: 100,
+          txHash: "TX1",
+          topic: [
+            xdr.ScVal.scvSymbol("admin"),
+            xdr.ScVal.scvSymbol("rescue"),
+            xdr.ScVal.scvU32(1),
+          ],
+          value: xdr.ScVal.scvVec([
+            Address.fromString(token).toScVal(),
+            Address.fromString(recipient).toScVal(),
+            nativeToScVal(250_000n, { type: "i128" }),
+          ]),
+        },
+        {
+          id: "101-0",
+          ledger: 101,
+          txHash: "TX2",
+          topic: [
+            xdr.ScVal.scvSymbol("admin"),
+            xdr.ScVal.scvSymbol("cap"),
+            xdr.ScVal.scvU32(1),
+          ],
+          value: nativeToScVal(5_000_000n, { type: "i128" }),
+        },
+        {
+          id: "102-0",
+          ledger: 102,
+          txHash: "TX3",
+          topic: [
+            xdr.ScVal.scvSymbol("admin"),
+            xdr.ScVal.scvSymbol("mig_canc"),
+            xdr.ScVal.scvU32(1),
+          ],
+          value: Address.fromString(adapter).toScVal(),
+        },
+      ],
+    } as never);
+
+    const page = await getVaultEvents("https://rpc.example", VAULT_ID, {
+      startLedger: 100,
+      endLedger: 110,
+    });
+
+    expect(page.events).toMatchObject([
+      { type: "rescue", token, to: recipient, amount: "250000" },
+      { type: "cap_changed", cap: "5000000" },
+      { type: "migration_cancelled", cancelledAdapter: adapter },
+    ]);
+  });
 });
