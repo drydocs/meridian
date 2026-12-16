@@ -5,9 +5,42 @@ import { useWalletStore } from "../store/wallet";
 import { wallet } from "../lib/wallet";
 import { api } from "../lib/api";
 import {
+  ReviewExpiredError,
   TransactionNotConfirmedError,
   WALLET_DISCONNECTED_ERROR,
 } from "../lib/errorMapper";
+
+// A transaction this close to its `maxTime` could expire while the wallet is
+// open or while it is submitted, so it is rebuilt instead of signed.
+export const EXPIRY_MARGIN_SECONDS = 20;
+
+/**
+ * Throws ReviewExpiredError when the transaction's `maxTime` is within the
+ * margin, or already past. A transaction with no time limit, or one that
+ * cannot be decoded here, passes: the network remains the authority.
+ */
+async function assertNotNearExpiry(
+  xdr: string,
+  passphrase: string
+): Promise<void> {
+  let maxTime: number;
+  try {
+    // Loaded on demand: the SDK is too large for the initial bundle.
+    const { TransactionBuilder } = await import("@stellar/stellar-sdk");
+    const tx = TransactionBuilder.fromXDR(xdr, passphrase);
+    const bounds =
+      "innerTransaction" in tx ? tx.innerTransaction.timeBounds : tx.timeBounds;
+    maxTime = Number(bounds?.maxTime ?? 0);
+  } catch {
+    return;
+  }
+  if (
+    maxTime > 0 &&
+    maxTime * 1000 - Date.now() < EXPIRY_MARGIN_SECONDS * 1000
+  ) {
+    throw new ReviewExpiredError();
+  }
+}
 
 export function useSignAndSubmit() {
   const { t } = useTranslation();
@@ -27,6 +60,7 @@ export function useSignAndSubmit() {
     const controller = new AbortController();
     controllerRef.current = controller;
     try {
+      await assertNotNearExpiry(xdr, passphrase);
       await revalidate(controller.signal);
       if (!useWalletStore.getState().connected) {
         // Throw a stable, locale-independent code instead of the translated
@@ -48,6 +82,8 @@ export function useSignAndSubmit() {
           );
         }
       }
+      // Revalidating the wallet can take a while; check again before it opens.
+      await assertNotNearExpiry(xdr, passphrase);
       const signedXdr = await wallet.sign(xdr, passphrase, {
         signal: controller.signal,
       });
