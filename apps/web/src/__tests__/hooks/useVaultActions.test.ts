@@ -152,8 +152,8 @@ function positionWrites(): unknown[][] {
 // Pulled from the source of truth rather than hardcoded, so these fixtures
 // don't drift out of sync the next time the vault (and its mUSDC issuer) is
 // redeployed, as happened with the previous hardcoded value in #514.
-const BLEND_TESTNET_USDC_ISSUER = USDC_ISSUER.testnet;
-const MUSDC_TESTNET_ISSUER = MUSDC_ISSUER.testnet;
+const APP_USDC_ISSUER = USDC_ISSUER[APP_NETWORK.network];
+const APP_MUSDC_ISSUER = MUSDC_ISSUER[APP_NETWORK.network];
 
 function bothTrustlinesHorizonResponse() {
   return new Response(
@@ -162,15 +162,19 @@ function bothTrustlinesHorizonResponse() {
         {
           asset_type: "credit_alphanum4",
           asset_code: "USDC",
-          asset_issuer: BLEND_TESTNET_USDC_ISSUER,
+          asset_issuer: APP_USDC_ISSUER,
           balance: "100.0000000",
         },
-        {
-          asset_type: "credit_alphanum4",
-          asset_code: "MUSDC",
-          asset_issuer: MUSDC_TESTNET_ISSUER,
-          balance: "0.0000000",
-        },
+        ...(APP_MUSDC_ISSUER
+          ? [
+              {
+                asset_type: "credit_alphanum4",
+                asset_code: "MUSDC",
+                asset_issuer: APP_MUSDC_ISSUER,
+                balance: "0.0000000",
+              },
+            ]
+          : []),
       ],
     }),
     { status: 200 }
@@ -190,7 +194,6 @@ beforeEach(() => {
   useWalletStore.setState({
     publicKey: KEY,
     connected: true,
-    network: "testnet",
   });
   useToastStore.setState({ toasts: [] });
   invalidateQueries.mockClear();
@@ -309,7 +312,6 @@ describe("useVaultActions — deposit", () => {
     useWalletStore.setState({
       publicKey: null,
       connected: false,
-      network: "testnet",
     });
     const { result } = renderHook(() => useVaultActions());
 
