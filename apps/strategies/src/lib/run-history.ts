@@ -44,7 +44,7 @@ export interface RunRecord {
   readonly riskMetrics: RunRiskMetrics;
 }
 
-interface SerializedRunRecord {
+export interface SerializedRunRecord {
   readonly version: number;
   readonly id: string;
   readonly createdAt: string;
@@ -164,13 +164,13 @@ function hydrateSnapshots(serialized: unknown): readonly BacktestSnapshot[] {
       timestamp: item.timestamp,
       cash: FixedPointDecimal.fromString(item.cash),
       positions,
-      ...(venues && venues.length > 0 ? { venues } : {}),
+      venues: venues ?? [],
       value: FixedPointDecimal.fromString(item.value),
     };
   });
 }
 
-function deserializeRecord(value: unknown): RunRecord | null {
+export function deserializeRecord(value: unknown): RunRecord | null {
   if (!isObject(value) || value.version !== RUN_HISTORY_VERSION) return null;
   if (
     typeof value.id !== "string" ||
@@ -241,7 +241,7 @@ function deserializeRecord(value: unknown): RunRecord | null {
   };
 }
 
-function serializeRecord(record: RunRecord): SerializedRunRecord {
+export function serializeRecord(record: RunRecord): SerializedRunRecord {
   return {
     version: RUN_HISTORY_VERSION,
     id: record.id,
