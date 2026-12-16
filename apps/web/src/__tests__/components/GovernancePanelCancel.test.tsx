@@ -48,7 +48,7 @@ const withMigration: AdminGovernanceState = {
 
 const cleared: AdminGovernanceState = { ...withMigration, migration: null };
 
-function mockState(data: AdminGovernanceState, refetch = vi.fn()) {
+function mockState(data: AdminGovernanceState, refetch: () => void) {
   vi.mocked(useGovernanceState).mockReturnValue({
     data,
     isLoading: false,
@@ -70,7 +70,7 @@ beforeEach(() => {
 describe("GovernancePanel after a cancel", () => {
   it("keeps the confirmation and explorer link once the refetch clears the migration", async () => {
     // The refetch finds no migration, which unmounts the cancel controls.
-    const refetch = vi.fn(() => mockState(cleared, refetch));
+    const refetch: () => void = vi.fn(() => mockState(cleared, refetch));
     mockState(withMigration, refetch);
     const { rerender } = render(<GovernancePanel />);
 
