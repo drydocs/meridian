@@ -302,12 +302,14 @@
     "receipt": "Reçu de transaction",
     "dismiss": "Fermer le reçu",
     "viewTx": "Voir tx",
+    "didNotFinish": "La signature de la transaction ne s'est pas terminée.",
     "actions": {
       "deposit": "Déposé",
       "withdraw": "Retiré"
     },
     "status": {
       "pending": "En attente",
+      "submitted": "Confirmation",
       "confirmed": "Confirmé",
       "failed": "Échec"
     }

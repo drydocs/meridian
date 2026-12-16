@@ -16,7 +16,7 @@ import {
   fetchFreshVaultState,
 } from "./useVaultState";
 import { useActivityStore } from "../store/activity";
-import { mapError } from "../lib/errorMapper";
+import { mapError, TransactionNotConfirmedError } from "../lib/errorMapper";
 import { WalletCancelledError } from "../lib/wallet";
 import { useTransactionReviewStore } from "../store/transactionReview";
 
@@ -213,6 +213,15 @@ export function useVaultActions() {
       return true;
     } catch (err) {
       const msg = mapError(err, t, "vaultActions.depositFailed").message;
+      if (err instanceof TransactionNotConfirmedError) {
+        updateActivity(activityId, {
+          status: "submitted",
+          transactionHash: err.hash,
+          error: undefined,
+        });
+        push("info", msg);
+        return false;
+      }
       if (err instanceof WalletCancelledError) {
         updateActivity(activityId, { status: "failed", error: msg });
         return false;
@@ -377,6 +386,15 @@ export function useVaultActions() {
       return true;
     } catch (err) {
       const msg = mapError(err, t, "vaultActions.withdrawalFailed").message;
+      if (err instanceof TransactionNotConfirmedError) {
+        updateActivity(activityId, {
+          status: "submitted",
+          transactionHash: err.hash,
+          error: undefined,
+        });
+        push("info", msg);
+        return false;
+      }
       if (err instanceof WalletCancelledError) {
         updateActivity(activityId, { status: "failed", error: msg });
         return false;

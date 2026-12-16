@@ -10,6 +10,7 @@ interface ActivityHistoryProps {
 
 const statusClass = {
   pending: "border-amber-500/30 bg-amber-500/10 text-amber-300",
+  submitted: "border-sky-500/30 bg-sky-500/10 text-sky-300",
   confirmed: "border-emerald-500/30 bg-emerald-500/10 text-emerald-300",
   failed: "border-red-500/30 bg-red-500/10 text-red-300",
 };
@@ -50,6 +51,9 @@ export function ActivityHistory({ onRetry }: ActivityHistoryProps) {
             <p className="mt-1 text-xs text-gray-500">
               {activity.vaultName ?? activity.vaultId}
             </p>
+            {activity.error && (
+              <p className="mt-1 text-xs text-amber-300/90">{activity.error}</p>
+            )}
           </div>
           <span
             className={`shrink-0 rounded-lg border px-2 py-1 text-xs ${statusClass[activity.status]}`}
