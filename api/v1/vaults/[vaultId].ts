@@ -1,15 +1,10 @@
 import type { VercelRequest, VercelResponse } from "@vercel/node";
 import { KNOWN_POOLS } from "@meridian/stellar-sdk-helpers";
 import { handleGetVaultById } from "@meridian/api-core";
-import {
-  applyCors,
-  checkRateLimit,
-  requireGetMethod,
-  sendResponse,
-  vaultReadCacheControl,
-} from "../../_lib/middleware.js";
-import { logError } from "../../_lib/logger.js";
+import { defineReadHandler } from "../../_lib/handler.js";
 import { createStrongETag, ifNoneMatchMatches } from "../../_lib/etag.js";
+import { vaultReadCacheControl, sendResponse } from "../../_lib/middleware.js";
+import { logError } from "../../_lib/logger.js";
 
 const KNOWN_VAULT_IDS = new Set(
   [
@@ -18,23 +13,20 @@ const KNOWN_VAULT_IDS = new Set(
   ].map((p) => p.id)
 );
 
-export default async function handler(req: VercelRequest, res: VercelResponse) {
-  if (applyCors(req, res)) return;
-  if (requireGetMethod(req, res)) return;
-  try {
-    if (!(await checkRateLimit(req, res, { route: "read" }))) return;
-  } catch (err) {
-    logError("vault.rate_limit_failed", req, err);
-    return sendResponse(req, res, 503, {
-      error: "Rate limiter unavailable; refusing to run",
-    });
-  }
+async function handleVaultDetail(
+  req: VercelRequest,
+  res: VercelResponse
+): Promise<void> {
   const raw = req.query["vaultId"];
   const vaultId = typeof raw === "string" ? raw : undefined;
-  if (!vaultId)
-    return sendResponse(req, res, 400, { error: "vaultId is required" });
-  if (!KNOWN_VAULT_IDS.has(vaultId))
-    return sendResponse(req, res, 404, { error: "vault not found", vaultId });
+  if (!vaultId) {
+    sendResponse(req, res, 400, { error: "vaultId is required" });
+    return;
+  }
+  if (!KNOWN_VAULT_IDS.has(vaultId)) {
+    sendResponse(req, res, 404, { error: "vault not found", vaultId });
+    return;
+  }
 
   const result = await handleGetVaultById(vaultId);
   if (result.error) {
@@ -49,10 +41,17 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     res.setHeader("Cache-Control", vaultReadCacheControl());
     res.setHeader("ETag", etag);
     if (ifNoneMatchMatches(req.headers["if-none-match"], etag)) {
-      return res.status(304).end();
+      res.status(304).end();
+      return;
     }
     res.setHeader("Content-Type", "application/json; charset=utf-8");
-    return res.status(200).send(body);
+    res.status(200).send(body);
+    return;
   }
-  return sendResponse(req, res, result.status, result.body);
+  sendResponse(req, res, result.status, result.body);
 }
+
+export default defineReadHandler(
+  "/api/v1/vaults/{vaultId}",
+  handleVaultDetail
+);

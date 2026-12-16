@@ -1,22 +1,19 @@
 import type { VercelRequest, VercelResponse } from "@vercel/node";
 import { handleGetConfig } from "@meridian/api-core";
-import {
-  applyCors,
-  checkRateLimit,
-  configCacheControl,
-  requireGetMethod,
-} from "../_lib/middleware.js";
+import { defineHandler, sendResponse } from "../_lib/handler.js";
+import { checkRateLimit, configCacheControl } from "../_lib/middleware.js";
 
-export default async function handler(req: VercelRequest, res: VercelResponse) {
-  if (applyCors(req, res)) return;
-  if (requireGetMethod(req, res)) return;
+async function handleConfig(
+  req: VercelRequest,
+  res: VercelResponse
+): Promise<void> {
+  // Rate limiting
   try {
     if (!(await checkRateLimit(req, res))) return;
-  } catch (err) {
-    console.error("[config] rate limit check failed:", err);
-    return res
-      .status(503)
-      .json({ error: "Rate limiter unavailable; refusing to run" });
+  } catch (_err) {
+    console.error("[config] rate limit check failed:", _err);
+    res.status(503).json({ error: "Rate limiter unavailable; refusing to run" });
+    return;
   }
 
   const result = await handleGetConfig();
@@ -27,5 +24,12 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     "Cache-Control",
     configCacheControl(result.error !== undefined)
   );
-  res.status(result.status).json(result.body);
+  sendResponse(req, res, result.status, result.body);
 }
+
+export default defineHandler({
+  route: "/api/v1/config",
+  methods: ["GET"],
+  rateLimit: false, // Handled manually inside
+  handler: handleConfig,
+});
