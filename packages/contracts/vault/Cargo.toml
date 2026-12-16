@@ -7,7 +7,7 @@ edition = "2021"
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
-adapter-common = { path = "../adapter-common" }
+adapter-common = { version = "0.1.0", path = "../adapter-common" }
 soroban-sdk = { version = "22.0.0", features = ["alloc"] }
 
 [dev-dependencies]

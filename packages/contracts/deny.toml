@@ -1,0 +1,26 @@
+# cargo-deny policy for the contracts workspaces (packages/contracts and
+# packages/contracts/fuzz). Enforced in the dependency-audit job of
+# .github/workflows/ci.yml with `cargo deny check bans sources`.
+#
+# RULE: every `ignore` entry added here to silence a check MUST carry a
+# `reason` string that names the owner responsible for it and an expiry date,
+# e.g.
+#   reason = "owner: @collinsezedike, expires: 2026-06-30 - GHSA-xxxx has no patched release on the 22 line"
+# An entry without an owner and an expiry date is removed at review.
+#
+# Licenses and advisories are out of scope: `pnpm license:check` and
+# `cargo audit` already cover them.
+
+[sources]
+# Only crates.io is trusted. A git dependency or an unregistered registry
+# entering Cargo.lock fails the `sources` check.
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = []
+
+[bans]
+# Duplicate crate versions are common in a Soroban dependency tree, so they
+# warn; a wildcard version requirement is never allowed.
+multiple-versions = "warn"
+wildcards = "deny"

@@ -326,6 +326,19 @@ jobs:
       - name: Rust audit
         working-directory: packages/contracts
         run: cargo audit
+      - name: Install cargo-deny
+        uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2
+        with:
+          tool: cargo-deny
+      # Sources are restricted to crates.io (no git dependencies, no unknown
+      # registries) and wildcard version requirements are banned; the policy
+      # lives in packages/contracts/deny.toml.
+      - name: Rust supply-chain gates
+        working-directory: packages/contracts
+        run: cargo deny check bans sources
+      - name: Rust supply-chain gates (fuzz crate)
+        working-directory: packages/contracts/fuzz
+        run: cargo deny check bans sources
       - name: License allowlist
         run: pnpm license:check
 
@@ -407,6 +420,31 @@ jobs:
           name: reproducible-build-manifest
           path: packages/contracts/target/reproducible-build.json
           if-no-files-found: warn
+      - name: Install cargo-cyclonedx
+        uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2
+        with:
+          tool: cargo-cyclonedx
+      # One CycloneDX JSON SBOM per workspace member, so a deployed WASM can be
+      # traced back to the exact crate versions that went into it.
+      - name: Generate contract SBOMs
+        working-directory: packages/contracts
+        run: |
+          mkdir -p target/sbom
+          members="$(cargo metadata --no-deps --format-version 1 | jq '.packages | length')"
+          cargo metadata --no-deps --format-version 1 \
+            | jq -r '.packages[].manifest_path' \
+            | while read -r manifest; do
+                cargo cyclonedx --manifest-path "$manifest" --format json --override-filename sbom < /dev/null
+                mv "$(dirname "$manifest")/sbom.json" "target/sbom/$(basename "$(dirname "$manifest")").json"
+              done
+          test "$(ls target/sbom/*.json | wc -l)" -eq "$members"
+      - name: Upload contracts SBOM
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: contracts-sbom
+          path: packages/contracts/target/sbom/*.json
+          if-no-files-found: error
       # Compares each contract's release WASM with its budget in
       # packages/contracts/wasm-size-budgets.json and, on PRs, with a build of
       # the base commit (same command, separate target dir). Fails when a

@@ -10,6 +10,6 @@ crate-type = ["rlib"]
 
 [dev-dependencies]
 soroban-sdk = { version = "22.0.0", features = ["testutils", "alloc"] }
-meridian-vault = { path = "../vault" }
-meridian-musdc-token = { path = "../musdc-token" }
-meridian-blend-adapter = { path = "../blend-adapter" }
+meridian-vault = { version = "0.1.0", path = "../vault" }
+meridian-musdc-token = { version = "0.1.0", path = "../musdc-token" }
+meridian-blend-adapter = { version = "0.1.0", path = "../blend-adapter" }
