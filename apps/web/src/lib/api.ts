@@ -1,4 +1,8 @@
-import type { ApiVault, PositionInfo } from "@meridian/stellar-sdk-helpers";
+import type {
+  ApiVault,
+  PositionInfo,
+  TreasurySummary,
+} from "@meridian/stellar-sdk-helpers";
 import {
   reportError,
   scrubSensitiveText,
@@ -8,6 +12,10 @@ import { clearAdminToken, getAdminToken } from "./adminSession";
 
 export type { ApiVault };
 export type ApiPosition = PositionInfo;
+export type {
+  TreasuryFeeRow,
+  TreasurySummary,
+} from "@meridian/stellar-sdk-helpers";
 
 export interface KeeperHealthEntry {
   id: "accrual" | "migration";
@@ -229,6 +237,12 @@ export const api = {
     ),
   getPublicVaultState: () => apiFetch<VaultState>("/api/v1/vaults?view=state"),
   getVaultState: () => apiFetch<VaultState>("/api/v1/admin/vault-state"),
+  getTreasurySummary: (cursor?: string) =>
+    apiFetch<TreasurySummary>(
+      cursor === undefined
+        ? "/api/v1/admin/treasury"
+        : `/api/v1/admin/treasury?cursor=${encodeURIComponent(cursor)}`
+    ),
   createAdminChallenge: (address: string) =>
     apiFetch<{ challenge: string; expiresAt: number }>(
       "/api/v1/admin/challenge",

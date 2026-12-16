@@ -180,6 +180,29 @@
       "overdueBy": "En retard de {{duration}}",
       "loadError": "Impossible de charger l'état des keepers."
     },
+    "treasury": {
+      "title": "Frais de trésorerie",
+      "treasury": "Adresse de la trésorerie",
+      "balance": "Solde mUSDC de la trésorerie",
+      "feeTotal": "Frais (USDC)",
+      "sharesTotal": "Parts de la trésorerie (mUSDC)",
+      "loadError": "Impossible de charger les frais de trésorerie.",
+      "empty": "Aucun événement de frais de performance sur cette période.",
+      "loadMore": "Charger plus d'événements",
+      "downloadCsv": "Télécharger le CSV",
+      "mismatchWarning_one": "{{count}} événement de frais a été versé à une adresse qui n'est pas la trésorerie actuelle.",
+      "mismatchWarning_many": "{{count}} événements de frais ont été versés à une adresse qui n'est pas la trésorerie actuelle.",
+      "mismatchWarning_other": "{{count}} événements de frais ont été versés à une adresse qui n'est pas la trésorerie actuelle.",
+      "mismatchBadge": "Pas la trésorerie actuelle",
+      "columns": {
+        "ledger": "Ledger",
+        "tx": "Transaction",
+        "caller": "Appelant",
+        "treasury": "Trésorerie",
+        "fee": "Frais",
+        "shares": "Parts"
+      }
+    },
     "vaultState": {
       "title": "État du coffre",
       "adapter": "Adaptateur",
