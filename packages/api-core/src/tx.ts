@@ -4,6 +4,7 @@ import {
   WithdrawRequestSchema,
   WithdrawAssetsRequestSchema,
   TrustlineRequestSchema,
+  CancelMigrationRequestSchema,
   SetPausedRequestSchema,
   SubmitRequestSchema,
   QuoteRequestSchema,
@@ -16,6 +17,7 @@ import {
   buildWithdrawTx,
   buildWithdrawAssetsTx,
   buildAddTrustlineTx,
+  buildCancelMigrationTx,
   buildSetPausedTx,
   submitTx,
   ContractSimulationError,
@@ -265,6 +267,30 @@ async function setPausedRequest(body: unknown): Promise<RouteResult> {
   }
 }
 
+/**
+ * Builds the unsigned `cancel_migration` transaction for the admin dashboard.
+ * As with `set_paused`, the vault contract decides who may cancel: it rejects
+ * any source account that is not its admin, and `NoPendingMigration` when
+ * there is nothing to cancel.
+ */
+async function cancelMigrationRequest(body: unknown): Promise<RouteResult> {
+  const parsed = CancelMigrationRequestSchema.safeParse(body);
+  if (!parsed.success) {
+    return { status: 400, body: { error: formatZodError(parsed.error) } };
+  }
+
+  try {
+    const { walletAddress, vaultId } = parsed.data;
+    const result = await withUpstreamDeadline(
+      () => buildCancelMigrationTx(vaultId, walletAddress, APP_NETWORK),
+      "cancel migration transaction"
+    );
+    return { status: 200, body: result };
+  } catch (err) {
+    return txFailureResult(err, "Failed to build cancel migration transaction");
+  }
+}
+
 async function submitRequest(body: unknown): Promise<RouteResult> {
   const parsed = SubmitRequestSchema.safeParse(body);
   if (!parsed.success) {
@@ -386,6 +412,15 @@ export function handleSetPausedRequest(
 ): Promise<RouteResult> {
   return runIdempotently("set-paused", body, options, () =>
     setPausedRequest(body)
+  );
+}
+
+export function handleCancelMigrationRequest(
+  body: unknown,
+  options: IdempotencyOptions = {}
+): Promise<RouteResult> {
+  return runIdempotently("cancel-migration", body, options, () =>
+    cancelMigrationRequest(body)
   );
 }
 

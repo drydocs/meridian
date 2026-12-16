@@ -187,6 +187,37 @@
       "overdueBy": "En retard de {{duration}}",
       "loadError": "Impossible de charger l'état des keepers."
     },
+    "governance": {
+      "title": "Gouvernance",
+      "loadError": "Impossible de charger l'état de gouvernance.",
+      "migration": "Migration en attente",
+      "noMigration": "Aucune migration en attente.",
+      "status": {
+        "cooling": "Délai en cours",
+        "ready": "Prête à être exécutée"
+      },
+      "unrecognised": "Cette cible ne fait pas partie des adaptateurs configurés. Si vous n'avez pas lancé cette migration, annulez-la et suivez le guide de réponse aux incidents.",
+      "target": "Adaptateur cible",
+      "snapshotAssets": "Actifs de la cible au instantané (USDC)",
+      "executableLedger": "Exécutable à partir du ledger",
+      "remaining": "Temps restant",
+      "remainingValue": "{{ledgers}} ledgers (environ {{duration}})",
+      "readyNow": "Le délai est écoulé. La migration peut être exécutée maintenant.",
+      "pendingAdmin": "Administrateur désigné en attente",
+      "none": "Aucun",
+      "totalDepositCap": "Plafond total de dépôt (USDC)",
+      "depositCap": "Plafond de dépôt (USDC)",
+      "uncapped": "Sans plafond",
+      "cancel": "Annuler la migration",
+      "confirmCancelPrompt": "L'annulation efface la migration en attente. Il faudra en lancer une nouvelle et attendre à nouveau le délai avant que le coffre puisse bouger.",
+      "typeToConfirm": "Saisissez {{text}} pour confirmer.",
+      "buildingTx": "Préparation de la transaction...",
+      "signingTx": "En attente de la signature de votre portefeuille...",
+      "cancelSuccess": "La migration a été annulée.",
+      "viewTx": "Voir la transaction",
+      "close": "Fermer",
+      "cancelFailed": "La transaction d'annulation a échoué. Réessayez."
+    },
     "treasury": {
       "title": "Frais de trésorerie",
       "treasury": "Adresse de la trésorerie",
