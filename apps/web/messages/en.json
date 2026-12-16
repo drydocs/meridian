@@ -179,6 +179,8 @@
       "title": "Keeper Health",
       "accrual": "Accrual Keeper",
       "migration": "Migration Keeper",
+      "alert": "Alert Keeper",
+      "snapshot": "Snapshot Keeper",
       "healthy": "Healthy",
       "stalled": "Stalled",
       "lastRun": "Last run",

@@ -25,6 +25,12 @@ describe("heartbeatKey", () => {
     expect(heartbeatKey("migration", "mainnet")).toBe(
       "meridian:keeper:heartbeat:migration:mainnet"
     );
+    expect(heartbeatKey("alert", "testnet")).toBe(
+      "meridian:keeper:heartbeat:alert:testnet"
+    );
+    expect(heartbeatKey("snapshot", "mainnet")).toBe(
+      "meridian:keeper:heartbeat:snapshot:mainnet"
+    );
   });
 });
 
@@ -45,6 +51,18 @@ describe("isKeeperHealthy", () => {
     const interval = KEEPER_SCHEDULE_MS.migration;
     expect(isKeeperHealthy("migration", now - interval * 1.9, now)).toBe(true);
     expect(isKeeperHealthy("migration", now - interval * 2.1, now)).toBe(false);
+  });
+
+  it("enforces the 10-minute overdue threshold for alert and 2-hour threshold for snapshot", () => {
+    const now = 10_000_000;
+    expect(KEEPER_SCHEDULE_MS.alert).toBe(5 * 60_000);
+    expect(KEEPER_SCHEDULE_MS.snapshot).toBe(60 * 60_000);
+    expect(isKeeperHealthy("alert", now - 10 * 60_000, now)).toBe(true);
+    expect(isKeeperHealthy("alert", now - (10 * 60_000 + 1), now)).toBe(false);
+    expect(isKeeperHealthy("snapshot", now - 2 * 60 * 60_000, now)).toBe(true);
+    expect(isKeeperHealthy("snapshot", now - (2 * 60 * 60_000 + 1), now)).toBe(
+      false
+    );
   });
 });
 
