@@ -1,5 +1,10 @@
 import { createHash } from "node:crypto";
-import { APP_NETWORK, withRaceTimeout } from "@meridian/shared";
+import {
+  APP_NETWORK,
+  isDeployedEnvironment,
+  resolveUpstashConfig,
+  upstashCommand,
+} from "@meridian/shared";
 import type { RouteResult } from "./types";
 
 /**
@@ -89,36 +94,15 @@ export function createUpstashIdempotencyStore(options: {
   fetchImpl?: typeof fetch;
   timeoutMs?: number;
 }): IdempotencyStore {
-  const url = options.url.replace(/\/+$/, "");
-  const fetchImpl = options.fetchImpl ?? fetch;
-  const timeoutMs = options.timeoutMs ?? STORE_TIMEOUT_MS;
+  const config = { url: options.url, token: options.token };
+  const cmdOpts = {
+    timeoutMs: options.timeoutMs ?? STORE_TIMEOUT_MS,
+    ...(options.fetchImpl ? { fetchImpl: options.fetchImpl } : {}),
+  };
 
   async function command(args: (string | number)[]): Promise<unknown> {
-    const response = await withRaceTimeout(
-      () =>
-        fetchImpl(url, {
-          method: "POST",
-          headers: {
-            Authorization: `Bearer ${options.token}`,
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify(args),
-          signal: AbortSignal.timeout(timeoutMs),
-        }),
-      timeoutMs,
-      "Upstash Redis"
-    );
-    if (!response.ok) {
-      throw new Error(
-        `Upstash Redis request failed with HTTP ${response.status}`
-      );
-    }
-    const body = (await response.json()) as {
-      result?: unknown;
-      error?: string;
-    };
-    if (body.error) throw new Error(`Upstash Redis error: ${body.error}`);
-    return body.result ?? null;
+    const result = await upstashCommand(config, args, cmdOpts);
+    return result ?? null;
   }
 
   return {
@@ -150,14 +134,9 @@ let localStore: IdempotencyStore | undefined;
 export function loadIdempotencyStore(
   env: Record<string, string | undefined> = process.env
 ): IdempotencyStore {
-  const url = (
-    env.UPSTASH_REDIS_REST_URL ?? env.UPSTASH_REDIS_REST_KV_REST_API_URL
-  )?.trim();
-  const token = (
-    env.UPSTASH_REDIS_REST_TOKEN ?? env.UPSTASH_REDIS_REST_KV_REST_API_TOKEN
-  )?.trim();
-  if (url && token) return createUpstashIdempotencyStore({ url, token });
-  if (env.VERCEL_ENV || env.NODE_ENV === "production") {
+  const config = resolveUpstashConfig(env);
+  if (config) return createUpstashIdempotencyStore(config);
+  if (isDeployedEnvironment(env)) {
     throw new Error(
       "Idempotency requires Upstash Redis on deployed environments"
     );

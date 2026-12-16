@@ -33,7 +33,14 @@
 // an assumption. See apps/docs/operations/migration-keeper.md for the state
 // machine.
 
-import { withRaceTimeout, withRetry } from "@meridian/shared";
+import {
+  DEFAULT_UPSTASH_TIMEOUT_MS,
+  isDeployedEnvironment,
+  resolveUpstashConfig,
+  upstashCommand,
+  withRaceTimeout,
+  withRetry,
+} from "@meridian/shared";
 import {
   errorMessage,
   parsePositiveInt,
@@ -56,7 +63,7 @@ export const DEFAULT_CLAIM_TTL_MS = 60_000;
 // Every store round trip is bounded: an unbounded KV call can stall a run
 // past the platform's maxDuration, and the worst moment for that is right
 // after a transaction was broadcast.
-export const DEFAULT_STORE_TIMEOUT_MS = 5_000;
+export const DEFAULT_STORE_TIMEOUT_MS = DEFAULT_UPSTASH_TIMEOUT_MS;
 
 // Recording a signed transaction's hash (SubmissionLease.write) is retried
 // on a transient store failure rather than swallowed on the first error: a
@@ -552,40 +559,14 @@ export function createUpstashKeeperStateStore(options: {
   fetchImpl?: typeof fetch;
   timeoutMs?: number;
 }): KeeperStateStore {
-  const url = options.url.replace(/\/+$/, "");
-  const fetchImpl = options.fetchImpl ?? fetch;
-  const timeoutMs = options.timeoutMs ?? DEFAULT_STORE_TIMEOUT_MS;
+  const config = { url: options.url, token: options.token };
+  const commandOptions = {
+    timeoutMs: options.timeoutMs ?? DEFAULT_STORE_TIMEOUT_MS,
+    ...(options.fetchImpl && { fetchImpl: options.fetchImpl }),
+  };
 
   async function command(args: (string | number)[]): Promise<unknown> {
-    const response = await withRaceTimeout(
-      () =>
-        fetchImpl(url, {
-          method: "POST",
-          headers: {
-            Authorization: `Bearer ${options.token}`,
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify(args),
-          // Belt and braces with the race below: this also frees the socket
-          // rather than leaving a hung request running past the run.
-          signal: AbortSignal.timeout(timeoutMs),
-        }),
-      timeoutMs,
-      "Upstash Redis"
-    );
-    if (!response.ok) {
-      // Deliberately status-only: the response body can echo the command,
-      // and the URL/token never appear in the message at all.
-      throw new Error(
-        `Upstash Redis request failed with HTTP ${response.status}`
-      );
-    }
-    const body = (await response.json()) as {
-      result?: unknown;
-      error?: string;
-    };
-    if (body.error) throw new Error(`Upstash Redis error: ${body.error}`);
-    return body.result ?? null;
+    return upstashCommand(config, args, commandOptions);
   }
 
   return {
@@ -653,24 +634,16 @@ export function loadKeeperStateStore(
     timeoutMs?: number;
   }
 ): KeeperStateStore {
-  // Vercel's own Upstash Marketplace integration provisions credentials
-  // under a store-prefixed name, not the plain UPSTASH_REDIS_REST_URL/_TOKEN
-  // a manually-configured Upstash instance uses. Accept either.
-  const url = (
-    env.UPSTASH_REDIS_REST_URL ?? env.UPSTASH_REDIS_REST_KV_REST_API_URL
-  )?.trim();
-  const token = (
-    env.UPSTASH_REDIS_REST_TOKEN ?? env.UPSTASH_REDIS_REST_KV_REST_API_TOKEN
-  )?.trim();
-  if (url && token) {
+  const creds = resolveUpstashConfig(env);
+  if (creds) {
     return createUpstashKeeperStateStore({
-      url,
-      token,
+      url: creds.url,
+      token: creds.token,
       ...(options.fetchImpl && { fetchImpl: options.fetchImpl }),
       ...(options.timeoutMs !== undefined && { timeoutMs: options.timeoutMs }),
     });
   }
-  const deployed = Boolean(env.VERCEL_ENV);
+  const deployed = isDeployedEnvironment(env);
   if (options.requireShared && deployed) {
     throw new Error(
       `Refusing to run the migration keeper on a ${env.VERCEL_ENV} deployment: UPSTASH_REDIS_REST_URL and UPSTASH_REDIS_REST_TOKEN are required (the in-memory fallback is per-invocation and cannot prevent a duplicate migrate_adapter)`
