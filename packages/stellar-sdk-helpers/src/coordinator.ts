@@ -61,7 +61,11 @@ export async function buildCoordinatorSetPausedTx(
   return prepareSorobanTx(
     config.network,
     adminAddress,
-    contract.call("set_paused", nativeToScVal(paused, { type: "bool" }))
+    contract.call(
+      "set_paused",
+      Address.fromString(adminAddress).toScVal(),
+      nativeToScVal(paused, { type: "bool" })
+    )
   );
 }
 

@@ -1012,4 +1012,73 @@ describe("getRpcAdminHistory", () => {
     expect(callArgs.cursor).toBe("some-cursor");
     expect(callArgs).not.toHaveProperty("startLedger");
   });
+
+  it("parses op_set events for setting and clearing the operator", async () => {
+    vi.spyOn(rpc.Server.prototype, "getEvents").mockResolvedValueOnce({
+      events: [
+        adminEvent("op_set", Address.fromString(NEW_ADMIN).toScVal()),
+        adminEvent("op_set", xdr.ScVal.scvVoid()),
+      ],
+      latestLedger: 100,
+    } as never);
+
+    const { actions } = await getRpcAdminHistory(network.rpcUrl, VAULT_ID);
+
+    expect(actions).toHaveLength(2);
+    expect(actions[0]).toMatchObject({
+      action: "op_set",
+      payload: { operator: NEW_ADMIN },
+    });
+    expect(actions[1]).toMatchObject({
+      action: "op_set",
+      payload: { operator: null },
+    });
+  });
+
+  it("parses adpt_appr and adpt_rev events with the adapter address", async () => {
+    vi.spyOn(rpc.Server.prototype, "getEvents").mockResolvedValueOnce({
+      events: [
+        adminEvent("adpt_appr", Address.fromString(NEW_ADAPTER).toScVal()),
+        adminEvent("adpt_rev", Address.fromString(NEW_ADAPTER).toScVal()),
+      ],
+      latestLedger: 100,
+    } as never);
+
+    const { actions } = await getRpcAdminHistory(network.rpcUrl, VAULT_ID);
+
+    expect(actions).toHaveLength(2);
+    expect(actions[0]).toMatchObject({
+      action: "adpt_appr",
+      payload: { adapter: NEW_ADAPTER },
+    });
+    expect(actions[1]).toMatchObject({
+      action: "adpt_rev",
+      payload: { adapter: NEW_ADAPTER },
+    });
+  });
+
+  it("summarizes operator and adapter approval Horizon actions", () => {
+    expect(
+      summarizeAction("set_operator", [
+        { type: "Address", value: VAULT_ID },
+        { type: "Sym", value: "set_operator" },
+        { type: "Address", value: NEW_ADMIN },
+      ])
+    ).toContain("Operator set to");
+    expect(summarizeAction("clear_operator", [])).toBe("Operator cleared");
+    expect(
+      summarizeAction("approve_adapter", [
+        { type: "Address", value: VAULT_ID },
+        { type: "Sym", value: "approve_adapter" },
+        { type: "Address", value: NEW_ADAPTER },
+      ])
+    ).toContain("Approved adapter");
+    expect(
+      summarizeAction("revoke_adapter", [
+        { type: "Address", value: VAULT_ID },
+        { type: "Sym", value: "revoke_adapter" },
+        { type: "Address", value: NEW_ADAPTER },
+      ])
+    ).toContain("Revoked adapter");
+  });
 });
