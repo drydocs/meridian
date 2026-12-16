@@ -176,17 +176,14 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         store,
         network: APP_NETWORK.network,
         resolve: async (publicKey) => {
-          // A vault that fails to read resolves to no position at all, which
-          // is indistinguishable from holding nothing. Report it as a failure
-          // so the keeper leaves the wallet tracked instead of closing its
-          // series with an invented zero.
-          let incomplete = false;
-          const positions = await resolvePositions(publicKey, APP_NETWORK, {
-            onVaultError: () => {
-              incomplete = true;
-            },
-          });
-          return incomplete ? null : positions;
+          // A vault that fails to read is recorded in failedVaults so the
+          // keeper leaves the wallet tracked instead of closing its series
+          // with an invented zero.
+          const { positions, failedVaults } = await resolvePositions(
+            publicKey,
+            APP_NETWORK
+          );
+          return failedVaults.length > 0 ? null : positions;
         },
         logger: consoleLogger,
       });

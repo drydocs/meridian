@@ -122,20 +122,21 @@ export async function buildSetPausedTx(
   );
 }
 
+export interface ResolvePositionsResult {
+  positions: PositionInfo[];
+  failedVaults: string[];
+}
+
 /**
  * Fetches all positions for `publicKey` across every registered coordinator
  * vault on the given network. Failures from any single vault are logged and
- * suppressed so partial results are always returned.
- *
- * Because a failed read is indistinguishable from an empty position in the
- * returned list, pass `onVaultError` when the caller must tell the two apart
- * (for example before writing a snapshot that would otherwise record zero).
+ * recorded in `failedVaults` so callers can distinguish a failed read from an
+ * empty position.
  */
 export async function resolvePositions(
   publicKey: string,
-  network: StellarNetwork,
-  options: { onVaultError?: (error: unknown) => void } = {}
-): Promise<PositionInfo[]> {
+  network: StellarNetwork
+): Promise<ResolvePositionsResult> {
   const pools = Object.values(
     network.network === "testnet" ? KNOWN_POOLS.testnet : KNOWN_POOLS.mainnet
   ).filter(
@@ -154,15 +155,18 @@ export async function resolvePositions(
   );
 
   const positions: PositionInfo[] = [];
-  for (const result of results) {
+  const failedVaults: string[] = [];
+  for (let i = 0; i < results.length; i++) {
+    const result = results[i]!;
     if (result.status === "fulfilled") {
       positions.push(...result.value);
     } else {
-      console.error("[positions] fetch failed:", result.reason);
-      options.onVaultError?.(result.reason);
+      const vaultId = pools[i]!.id;
+      console.error(`[positions] fetch failed for ${vaultId}:`, result.reason);
+      failedVaults.push(vaultId);
     }
   }
-  return positions;
+  return { positions, failedVaults };
 }
 
 export interface TransactionQuote {

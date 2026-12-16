@@ -138,15 +138,18 @@ vi.mock("@meridian/stellar-sdk-helpers", async (importOriginal) => {
     ]),
     selectBestVault: vi.fn(() => ({ id: "blend-usdc-fixed" })),
     isVaultCacheWarm: vi.fn(() => false),
-    resolvePositions: vi.fn(async () => [
-      {
-        vaultId: "blend-usdc-fixed",
-        shares: 1,
-        deposited: 1,
-        earned: 0,
-        entryTime: 0,
-      },
-    ]),
+    resolvePositions: vi.fn(async () => ({
+      positions: [
+        {
+          vaultId: "blend-usdc-fixed",
+          shares: 1,
+          deposited: 1,
+          earned: 0,
+          entryTime: 0,
+        },
+      ],
+      failedVaults: [] as string[],
+    })),
     getLatestLedgerSequence: vi.fn(async () => 100),
     consoleLogger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
     loadKeeperHeartbeatStore: vi.fn(() => ({
@@ -1102,12 +1105,18 @@ describe("GET /api/v1/positions/:publicKey", () => {
   });
 
   it("omits ETag and does not cache partial position reads", async () => {
-    vi.mocked(resolvePositions).mockImplementationOnce(
-      async (_publicKey, _network, options) => {
-        options?.onVaultError?.(new Error("vault RPC down"));
-        return [];
-      }
-    );
+    vi.mocked(resolvePositions).mockResolvedValueOnce({
+      positions: [
+        {
+          vaultId: "blend-usdc-fixed",
+          shares: 1,
+          deposited: 1,
+          earned: 0,
+          entryTime: 0,
+        },
+      ],
+      failedVaults: ["meridian-eurc"],
+    });
 
     const partial = makeRes();
     await positionsHandler(
@@ -1116,6 +1125,10 @@ describe("GET /api/v1/positions/:publicKey", () => {
     );
     expect(partial.statusCode).toBe(200);
     expect(partial.headers.ETag).toBeUndefined();
+    expect(partial.body).toMatchObject({
+      incomplete: true,
+      failedVaults: ["meridian-eurc"],
+    });
 
     const complete = makeRes();
     await positionsHandler(

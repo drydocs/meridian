@@ -129,6 +129,25 @@ describe("usePositions", () => {
     expect(client.getQueryData(["positions", KEY])).toEqual(POSITIONS);
   });
 
+  it("keeps the last good positions and sets isError when a subsequent read is incomplete", async () => {
+    getPositions
+      .mockResolvedValueOnce({ positions: POSITIONS })
+      .mockResolvedValue({
+        positions: [POSITIONS[0]!],
+        incomplete: true,
+        failedVaults: ["blend-usdc"],
+      });
+    const { result } = setup(KEY);
+
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(result.current.data).toEqual(POSITIONS);
+
+    await result.current.refetch();
+
+    await waitFor(() => expect(result.current.isError).toBe(true));
+    expect(result.current.data).toEqual(POSITIONS);
+  });
+
   it("uses a 30s stale time", async () => {
     getPositions.mockResolvedValue({ positions: POSITIONS });
     const { result, client } = setup(KEY);
