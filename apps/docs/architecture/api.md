@@ -36,7 +36,7 @@ The codes, their causes and the recommended client action for each are listed in
 
 ## Idempotency
 
-The transaction routes `POST /api/v1/tx/deposit`, `withdraw`, `add-trustline`, `set-paused`, and `submit` accept an optional `Idempotency-Key` header, so a client can retry after a timeout without building or submitting twice. The key is 1 to 255 letters, digits, or `. _ : -`; use a fresh random value for each logical operation.
+The transaction routes `POST /api/v1/tx/deposit`, `withdraw`, `add-trustline`, `set-paused`, `cancel-migration`, and `submit` accept an optional `Idempotency-Key` header, so a client can retry after a timeout without building or submitting twice. The key is 1 to 255 letters, digits, or `. _ : -`; use a fresh random value for each logical operation.
 
 | Situation                                                      | Response                                                     |
 | -------------------------------------------------------------- | ------------------------------------------------------------ |
@@ -304,6 +304,22 @@ Builds an unsigned transaction that calls the vault's `set_paused` function, for
 { "xdr": "AAAAAgAAAAA...", "fee": "100" }
 ```
 
+### `POST /api/v1/tx/cancel-migration`
+
+Builds an unsigned transaction that calls the vault's `cancel_migration` function, for the admin dashboard's Cancel migration button. As with `set-paused`, the route does not check who is asking: the vault contract accepts the call only from its admin account, and answers `NoPendingMigration` when there is nothing to cancel.
+
+**Request**
+
+```json
+{ "walletAddress": "G...", "vaultId": "meridian-usdc" }
+```
+
+**Response**
+
+```json
+{ "xdr": "AAAAAgAAAAA...", "fee": "100" }
+```
+
 ### `POST /api/v1/tx/submit`
 
 Submits a wallet-signed XDR to the Stellar network.
@@ -387,6 +403,31 @@ Coordinator vault state for the admin dashboard's Vault State card ([#615](https
 ```
 
 Returns 401 or 403 when the session check fails, 404 if no Meridian coordinator vault is configured for the current network, or 503 if the on-chain read fails.
+
+### `GET /api/v1/admin/governance`
+
+The vault's governance state for the admin dashboard's Governance panel, behind the admin session and never cached: the pending migration with its cooldown, the pending admin nominee and the deposit caps. Amounts are integer USDC stroops as strings, and a cap of `"0"` means uncapped.
+
+**Response**
+
+```json
+{
+  "migration": {
+    "adapter": "C...",
+    "snapshotAssets": "12500000000",
+    "ledgerSeq": 1000,
+    "executableLedger": 18280,
+    "currentLedger": 9640,
+    "status": "cooling",
+    "adapterRecognised": true
+  },
+  "pendingAdmin": null,
+  "totalDepositCap": "0",
+  "depositCap": "0"
+}
+```
+
+`migration` is `null` when none is pending. `status` is `cooling` until `currentLedger` reaches `executableLedger` (`begin_migration`'s ledger plus `MIN_LEDGER_GAP`, 17,280), then `ready`. `adapterRecognised` is false when the target is not one of the `MERIDIAN_ADAPTER_<PROTOCOL>_ID` adapters this deployment is configured with. Returns 401 or 403 when the session check fails, 404 if no Meridian coordinator vault is configured, or 503 if the on-chain read fails.
 
 ### `GET /api/v1/admin/history`
 

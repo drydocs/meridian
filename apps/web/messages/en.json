@@ -180,6 +180,37 @@
       "overdueBy": "Overdue by {{duration}}",
       "loadError": "Couldn't load keeper health."
     },
+    "governance": {
+      "title": "Governance",
+      "loadError": "Couldn't load governance state.",
+      "migration": "Pending migration",
+      "noMigration": "No migration is pending.",
+      "status": {
+        "cooling": "Cooling down",
+        "ready": "Ready to execute"
+      },
+      "unrecognised": "This target is not one of the configured adapters. If you did not start this migration, cancel it and follow the incident response guide.",
+      "target": "Target adapter",
+      "snapshotAssets": "Target assets at snapshot (USDC)",
+      "executableLedger": "Executable from ledger",
+      "remaining": "Time remaining",
+      "remainingValue": "{{ledgers}} ledgers (about {{duration}})",
+      "readyNow": "The cooldown has passed. The migration can be executed now.",
+      "pendingAdmin": "Pending admin nominee",
+      "none": "None",
+      "totalDepositCap": "Total deposit cap (USDC)",
+      "depositCap": "Deposit cap (USDC)",
+      "uncapped": "Uncapped",
+      "cancel": "Cancel migration",
+      "confirmCancelPrompt": "Cancelling clears the pending migration. A new one must be started, and wait out the cooldown again, before the vault can move.",
+      "typeToConfirm": "Type {{text}} to confirm.",
+      "buildingTx": "Preparing the transaction...",
+      "signingTx": "Waiting for your wallet to sign...",
+      "cancelSuccess": "The migration was cancelled.",
+      "viewTx": "View transaction",
+      "close": "Close",
+      "cancelFailed": "The cancel transaction failed. Try again."
+    },
     "vaultState": {
       "title": "Vault State",
       "adapter": "Adapter",

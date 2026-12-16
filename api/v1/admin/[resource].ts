@@ -1,6 +1,7 @@
 import type { VercelRequest, VercelResponse } from "@vercel/node";
 import {
   createAdminChallenge,
+  handleGetGovernanceState,
   handleGetProtectedAdminHistory,
   handleGetVaultState,
   verifyAdminChallenge,
@@ -71,6 +72,14 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     if (requireGetMethod(req, res)) return;
     const result = await handleGetVaultState(req.headers.authorization);
     if (result.error) logError("admin.vault_state_failed", req, result.error);
+    res.setHeader("Cache-Control", "no-store");
+    return sendResponse(req, res, result.status, result.body);
+  }
+
+  if (resource === "governance") {
+    if (requireGetMethod(req, res)) return;
+    const result = await handleGetGovernanceState(req.headers.authorization);
+    if (result.error) logError("admin.governance_failed", req, result.error);
     res.setHeader("Cache-Control", "no-store");
     return sendResponse(req, res, result.status, result.body);
   }

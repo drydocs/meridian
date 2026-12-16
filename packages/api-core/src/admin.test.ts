@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 
 vi.mock("@meridian/stellar-sdk-helpers", async (importOriginal) => {
   const actual =
@@ -12,6 +12,20 @@ vi.mock("@meridian/stellar-sdk-helpers", async (importOriginal) => {
       totalAssets: 1050,
       paused: false,
     })),
+    listConfiguredAdapterIds: vi.fn(actual.listConfiguredAdapterIds),
+    fetchGovernanceState: vi.fn(async () => ({
+      migration: {
+        adapter: "CKNOWN",
+        snapshotAssets: "100",
+        ledgerSeq: 10,
+        executableLedger: 17_290,
+        currentLedger: 20,
+        status: "cooling",
+      },
+      pendingAdmin: null,
+      totalDepositCap: "0",
+      depositCap: "0",
+    })),
     getKeeperHeartbeat: vi.fn(async () => null),
     loadKeeperHeartbeatStore: vi.fn(() => ({})),
   };
@@ -24,6 +38,7 @@ vi.mock("./admin-auth", () => ({
 }));
 
 import {
+  handleGetGovernanceState,
   handleGetKeeperHealth,
   handleGetPublicVaultState,
   handleGetVaultState,
@@ -31,8 +46,10 @@ import {
 import { APP_NETWORK } from "@meridian/shared";
 import {
   fetchCoordinatorState,
+  fetchGovernanceState,
   getKeeperHeartbeat,
   KNOWN_POOLS,
+  listConfiguredAdapterIds,
 } from "@meridian/stellar-sdk-helpers";
 import { verifyAdmin } from "./admin-auth";
 
@@ -222,5 +239,73 @@ describe("handleGetPublicVaultState", () => {
         pools[key] = val;
       }
     }
+  });
+});
+
+describe("handleGetGovernanceState", () => {
+  afterEach(() => {
+    delete process.env.MERIDIAN_ADAPTER_BLEND_ID;
+  });
+
+  it("returns the governance state and recognises a configured target", async () => {
+    process.env.MERIDIAN_ADAPTER_BLEND_ID = "CKNOWN";
+    const result = await handleGetGovernanceState("Bearer valid-token");
+    expect(result.status).toBe(200);
+    expect(result.body).toMatchObject({
+      migration: { adapter: "CKNOWN", adapterRecognised: true },
+    });
+  });
+
+  it("flags a target that is not a configured adapter", async () => {
+    process.env.MERIDIAN_ADAPTER_BLEND_ID = "COTHER";
+    const result = await handleGetGovernanceState("Bearer valid-token");
+    expect(result.body).toMatchObject({
+      migration: { adapterRecognised: false },
+    });
+  });
+
+  it("flags every target when the adapter config is ambiguous", async () => {
+    // Two env names for one protocol make the keeper's loader throw.
+    vi.mocked(listConfiguredAdapterIds).mockImplementationOnce(() => {
+      throw new Error("both resolve to the same migration candidate");
+    });
+    const result = await handleGetGovernanceState("Bearer valid-token");
+    expect(result.status).toBe(200);
+    expect(result.body).toMatchObject({
+      migration: { adapterRecognised: false },
+    });
+  });
+
+  it("passes a null migration through", async () => {
+    vi.mocked(fetchGovernanceState).mockResolvedValueOnce({
+      migration: null,
+      pendingAdmin: "GNOMINEE",
+      totalDepositCap: "5",
+      depositCap: "5",
+    });
+    const result = await handleGetGovernanceState("Bearer valid-token");
+    expect(result.body).toMatchObject({
+      migration: null,
+      pendingAdmin: "GNOMINEE",
+    });
+  });
+
+  it.each([
+    [401, "Admin authentication required"],
+    [403, "Admin access required"],
+  ])(
+    "returns the %i auth error without reading the chain",
+    async (status, error) => {
+      vi.mocked(verifyAdmin).mockResolvedValueOnce({ status, body: { error } });
+      const result = await handleGetGovernanceState("Bearer bad");
+      expect(result.status).toBe(status);
+      expect(fetchGovernanceState).not.toHaveBeenCalled();
+    }
+  );
+
+  it("returns 503 when the on-chain read fails", async () => {
+    vi.mocked(fetchGovernanceState).mockRejectedValueOnce(new Error("rpc"));
+    const result = await handleGetGovernanceState("Bearer valid-token");
+    expect(result.status).toBe(503);
   });
 });

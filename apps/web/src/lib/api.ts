@@ -1,4 +1,9 @@
-import type { ApiVault, PositionInfo } from "@meridian/stellar-sdk-helpers";
+import type {
+  ApiVault,
+  GovernanceMigration,
+  GovernanceState,
+  PositionInfo,
+} from "@meridian/stellar-sdk-helpers";
 import {
   reportError,
   scrubSensitiveText,
@@ -8,6 +13,16 @@ import { clearAdminToken, getAdminToken } from "./adminSession";
 
 export type { ApiVault };
 export type ApiPosition = PositionInfo;
+
+/** The governance read with the server's check of the target adapter added. */
+export type AdminGovernanceState = Omit<GovernanceState, "migration"> & {
+  migration:
+    | (GovernanceMigration & {
+        /** False when the target is not a configured MERIDIAN_ADAPTER_*. */
+        adapterRecognised: boolean;
+      })
+    | null;
+};
 
 export interface KeeperHealthEntry {
   id: "accrual" | "migration";
@@ -229,6 +244,13 @@ export const api = {
     ),
   getPublicVaultState: () => apiFetch<VaultState>("/api/v1/vaults?view=state"),
   getVaultState: () => apiFetch<VaultState>("/api/v1/admin/vault-state"),
+  getGovernanceState: () =>
+    apiFetch<AdminGovernanceState>("/api/v1/admin/governance"),
+  buildCancelMigration: (body: { walletAddress: string; vaultId: string }) =>
+    apiFetch<{ xdr: string; fee: string }>("/api/v1/tx/cancel-migration", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
   createAdminChallenge: (address: string) =>
     apiFetch<{ challenge: string; expiresAt: number }>(
       "/api/v1/admin/challenge",

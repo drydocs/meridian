@@ -29,6 +29,7 @@ vi.mock("@meridian/stellar-sdk-helpers", async (importOriginal) => {
     buildWithdrawTx: vi.fn(),
     buildAddTrustlineTx: vi.fn(),
     buildSetPausedTx: vi.fn(),
+    buildCancelMigrationTx: vi.fn(),
     // Prices the slippage floor when a build request omits its minimum.
     quoteVaultAction: vi.fn(async ({ action }: { action: string }) => ({
       action,
@@ -96,6 +97,7 @@ import {
   buildWithdrawTx,
   buildAddTrustlineTx,
   buildSetPausedTx,
+  buildCancelMigrationTx,
   quoteVaultAction,
   submitTx,
   fetchAllVaults,
@@ -553,6 +555,43 @@ describe("POST /api/v1/tx/set-paused", () => {
     const res = await app.inject({
       method: "GET",
       url: "/api/v1/tx/set-paused",
+    });
+    expect(res.statusCode).toBe(405);
+  });
+});
+
+describe("POST /api/v1/tx/cancel-migration", () => {
+  const post = (app: ReturnType<typeof buildApp>, payload: unknown) =>
+    app.inject({
+      method: "POST",
+      url: "/api/v1/tx/cancel-migration",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+
+  it("returns 200 with the unsigned transaction from the SDK", async () => {
+    const app = buildApp();
+    vi.mocked(buildCancelMigrationTx).mockResolvedValue({
+      xdr: "CANCELXDR",
+      fee: "100",
+    });
+    const res = await post(app, {
+      walletAddress: WALLET,
+      vaultId: "meridian-usdc",
+    });
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toEqual({ xdr: "CANCELXDR", fee: "100" });
+  });
+
+  it("returns 400 without a vault id", async () => {
+    const res = await post(buildApp(), { walletAddress: WALLET });
+    expect(res.statusCode).toBe(400);
+  });
+
+  it("answers 405 for a GET", async () => {
+    const res = await buildApp().inject({
+      method: "GET",
+      url: "/api/v1/tx/cancel-migration",
     });
     expect(res.statusCode).toBe(405);
   });

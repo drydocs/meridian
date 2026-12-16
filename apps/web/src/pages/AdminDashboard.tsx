@@ -1,5 +1,6 @@
 import { useTranslation } from "react-i18next";
 import { APP_NETWORK } from "@meridian/shared";
+import { GovernancePanel } from "../components/admin/GovernancePanel";
 import { KeeperHealthPanel } from "../components/admin/KeeperHealthPanel";
 import { VaultStatePanel } from "../components/admin/VaultStatePanel";
 import { AdminActionHistory } from "../components/dashboard/AdminActionHistory";
@@ -30,6 +31,10 @@ export function AdminDashboard() {
           <VaultStatePanel admin />
         </ErrorBoundary>
       </div>
+
+      <ErrorBoundary>
+        <GovernancePanel />
+      </ErrorBoundary>
 
       <AdminActionHistory
         vaultId="meridian-usdc"

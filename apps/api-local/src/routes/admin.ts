@@ -1,6 +1,7 @@
 import type { FastifyPluginAsync } from "fastify";
 import {
   createAdminChallenge,
+  handleGetGovernanceState,
   handleGetProtectedAdminHistory,
   handleGetVaultState,
   verifyAdminChallenge,
@@ -50,6 +51,16 @@ export const adminRoute: FastifyPluginAsync = async (app) => {
       .send(result.body);
   });
 
+  app.get("/governance", async (req, reply) => {
+    const result = await handleGetGovernanceState(req.headers.authorization);
+    if (result.error)
+      req.log.error(result.error, "[admin] failed to read governance state");
+    return reply
+      .header("Cache-Control", "no-store")
+      .code(result.status)
+      .send(result.body);
+  });
+
   app.get("/history", async (req, reply) => {
     const { vaultId, cursor } = req.query as {
       vaultId?: string;
@@ -73,7 +84,7 @@ export const adminRoute: FastifyPluginAsync = async (app) => {
       .send(result.body);
   });
 
-  for (const url of ["/vault-state", "/history"]) {
+  for (const url of ["/vault-state", "/governance", "/history"]) {
     app.route({
       method: ["POST", "PUT", "PATCH", "DELETE"],
       url,

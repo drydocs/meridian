@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { Address, nativeToScVal } from "@stellar/stellar-sdk";
+import { Address, nativeToScVal, rpc } from "@stellar/stellar-sdk";
 import type { StellarNetwork } from "./types";
 
 vi.mock("./tx", async (importOriginal) => {
@@ -13,8 +13,10 @@ vi.mock("./tx", async (importOriginal) => {
 });
 
 import {
+  buildCoordinatorCancelMigrationTx,
   buildCoordinatorDepositTx,
   buildCoordinatorSetPausedTx,
+  fetchGovernanceState,
   buildCoordinatorWithdrawTx,
   fetchCoordinatorPosition,
   fetchVaultAdmin,
@@ -443,5 +445,123 @@ describe("fetchCoordinatorState", () => {
       network,
     });
     expect(state.totalShares).toBe(1.23);
+  });
+});
+
+describe("buildCoordinatorCancelMigrationTx", () => {
+  it("calls the vault's argument-less cancel_migration with the admin as source", async () => {
+    vi.mocked(prepareSorobanTx).mockResolvedValue({
+      xdr: "UNSIGNED_XDR",
+      fee: "150",
+    });
+    const result = await buildCoordinatorCancelMigrationTx(
+      { contractId: CONTRACT_ID, network },
+      WALLET
+    );
+
+    expect(result).toEqual({ xdr: "UNSIGNED_XDR", fee: "150" });
+    const [calledNetwork, source, op] =
+      vi.mocked(prepareSorobanTx).mock.calls[0]!;
+    expect(calledNetwork).toBe(network);
+    expect(source).toBe(WALLET);
+    const invocation = op.body().invokeHostFunctionOp().hostFunction();
+    expect(invocation.invokeContract().functionName().toString()).toBe(
+      "cancel_migration"
+    );
+    expect(invocation.invokeContract().args()).toEqual([]);
+  });
+});
+
+describe("fetchGovernanceState", () => {
+  const TARGET = "CTARGETAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
+  const NOMINEE = "GNOMINEEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
+
+  function mockChain(opts: {
+    snapshot?: unknown;
+    snapshotError?: Error;
+    pendingAdmin?: string | null;
+    currentLedger: number;
+  }) {
+    vi.mocked(simulateView).mockImplementation(
+      async (_server, _contractId, _passphrase, method) => {
+        switch (method) {
+          case "get_migration_snapshot":
+            if (opts.snapshotError) throw opts.snapshotError;
+            return opts.snapshot as never;
+          case "get_pending_admin":
+            return (opts.pendingAdmin ?? null) as never;
+          case "get_total_deposit_cap":
+          case "get_deposit_cap":
+            return 5_000_0000000n as never;
+          default:
+            throw new Error(`unexpected method: ${String(method)}`);
+        }
+      }
+    );
+    vi.spyOn(rpc.Server.prototype, "getLatestLedger").mockResolvedValue({
+      sequence: opts.currentLedger,
+    } as never);
+  }
+
+  const snapshot = {
+    adapter: TARGET,
+    total_assets: 1_000_0000000n,
+    ledger_seq: 1_000,
+  };
+
+  it("reports no migration when the vault has no snapshot", async () => {
+    mockChain({
+      snapshotError: new Error("Simulation failed: MigrationNotInitialized"),
+      currentLedger: 5_000,
+    });
+    const state = await fetchGovernanceState({
+      contractId: CONTRACT_ID,
+      network,
+    });
+    expect(state).toEqual({
+      migration: null,
+      pendingAdmin: null,
+      totalDepositCap: "50000000000",
+      depositCap: "50000000000",
+    });
+  });
+
+  it("reports a cooling migration with its executable ledger", async () => {
+    mockChain({ snapshot, currentLedger: 1_500, pendingAdmin: NOMINEE });
+    const state = await fetchGovernanceState({
+      contractId: CONTRACT_ID,
+      network,
+    });
+    expect(state.pendingAdmin).toBe(NOMINEE);
+    expect(state.migration).toEqual({
+      adapter: TARGET,
+      snapshotAssets: "10000000000",
+      ledgerSeq: 1_000,
+      executableLedger: 1_000 + 17_280,
+      currentLedger: 1_500,
+      status: "cooling",
+    });
+  });
+
+  it.each([
+    [1_000 + 17_280, "ready"],
+    [1_000 + 17_279, "cooling"],
+  ])("at ledger %i the migration is %s", async (currentLedger, status) => {
+    mockChain({ snapshot, currentLedger });
+    const state = await fetchGovernanceState({
+      contractId: CONTRACT_ID,
+      network,
+    });
+    expect(state.migration?.status).toBe(status);
+  });
+
+  it("does not mistake a failed read for an absent migration", async () => {
+    mockChain({
+      snapshotError: new Error("rpc unavailable"),
+      currentLedger: 1,
+    });
+    await expect(
+      fetchGovernanceState({ contractId: CONTRACT_ID, network })
+    ).rejects.toThrow("rpc unavailable");
   });
 });

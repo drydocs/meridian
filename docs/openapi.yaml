@@ -331,6 +331,40 @@ paths:
           $ref: "#/components/responses/ServiceUnavailable"
       parameters:
         - $ref: "#/components/parameters/IdempotencyKey"
+  /api/v1/tx/cancel-migration:
+    post:
+      operationId: buildCancelMigrationTx
+      summary: Build an unsigned cancel_migration transaction for a vault
+      tags:
+        - Transactions
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CancelMigrationRequest"
+      responses:
+        "200":
+          description: Unsigned transaction XDR and estimated fee
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UnsignedTransactionResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "405":
+          $ref: "#/components/responses/MethodNotAllowed"
+        "409":
+          $ref: "#/components/responses/IdempotencyConflict"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      description: The vault contract accepts the call only from its admin account.
   /api/v1/tx/quote:
     post:
       operationId: quoteVaultAction
@@ -832,6 +866,36 @@ paths:
       security:
         - adminSession: []
       description: Behind the admin session. The same state is public at GET /api/v1/vaults?view=state.
+  /api/v1/admin/governance:
+    get:
+      operationId: getGovernanceState
+      summary: Get the vault's pending migration, pending admin and deposit caps (admin session)
+      tags:
+        - Admin
+      responses:
+        "200":
+          description: Governance state
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GovernanceStateResponse"
+        "401":
+          $ref: "#/components/responses/AdminUnauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "405":
+          $ref: "#/components/responses/MethodNotAllowedGet"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+      security:
+        - adminSession: []
+      description: Behind the admin session and never cached. Amounts are integer USDC stroops as strings; a cap of "0" means uncapped.
   /api/v1/admin/history:
     get:
       operationId: getAdminHistory
@@ -1253,6 +1317,61 @@ components:
           minLength: 1
         paused:
           type: boolean
+    CancelMigrationRequest:
+      type: object
+      required:
+        - walletAddress
+        - vaultId
+      properties:
+        walletAddress:
+          type: string
+        vaultId:
+          type: string
+          minLength: 1
+    GovernanceStateResponse:
+      type: object
+      required:
+        - migration
+        - pendingAdmin
+        - totalDepositCap
+        - depositCap
+      properties:
+        migration:
+          nullable: true
+          type: object
+          required:
+            - adapter
+            - snapshotAssets
+            - ledgerSeq
+            - executableLedger
+            - currentLedger
+            - status
+            - adapterRecognised
+          properties:
+            adapter:
+              type: string
+            snapshotAssets:
+              type: string
+            ledgerSeq:
+              type: integer
+            executableLedger:
+              type: integer
+            currentLedger:
+              type: integer
+            status:
+              type: string
+              enum:
+                - cooling
+                - ready
+            adapterRecognised:
+              type: boolean
+        pendingAdmin:
+          type: string
+          nullable: true
+        totalDepositCap:
+          type: string
+        depositCap:
+          type: string
     QuoteRequest:
       type: object
       required:
