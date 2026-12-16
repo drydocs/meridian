@@ -189,6 +189,8 @@
       "loadError": "Couldn't load treasury fees.",
       "empty": "No performance fee events in this range.",
       "loadMore": "Load more events",
+      "exporting": "Preparing CSV...",
+      "exportFailed": "Couldn't load every fee row, so no CSV was downloaded. Try again.",
       "downloadCsv": "Download CSV",
       "mismatchWarning_one": "{{count}} fee event was paid to an address that is not the current treasury.",
       "mismatchWarning_other": "{{count}} fee events were paid to an address that is not the current treasury.",

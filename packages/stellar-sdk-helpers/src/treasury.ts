@@ -10,6 +10,19 @@ import {
   type VaultEvent,
 } from "./vault-events";
 
+/** The vault predates the performance fee, so it has no `get_treasury`. */
+export class TreasuryUnavailableError extends Error {
+  constructor(contractId: string) {
+    super(
+      `Vault ${contractId} has no get_treasury: it was deployed before the performance fee, so there is no treasury to report`
+    );
+    this.name = "TreasuryUnavailableError";
+  }
+}
+
+const MISSING_FUNCTION_PATTERN =
+  /MissingValue|MissingContractFunction|non-existent contract function/i;
+
 /** About one day of ledgers: the window of the Treasury Operations daily check. */
 export const TREASURY_DEFAULT_LOOKBACK_LEDGERS = 17_280;
 
@@ -122,7 +135,18 @@ async function readTreasuryPage(
   const server = getRpcServer(network.rpcUrl, 12_000);
   const passphrase = passphraseFor(network);
   const treasury = String(
-    await simulateView(server, contractId, passphrase, "get_treasury")
+    await simulateView(server, contractId, passphrase, "get_treasury").catch(
+      (err: unknown) => {
+        // Vaults deployed before the performance fee have no treasury.
+        if (
+          err instanceof Error &&
+          MISSING_FUNCTION_PATTERN.test(err.message)
+        ) {
+          throw new TreasuryUnavailableError(contractId);
+        }
+        throw err;
+      }
+    )
   );
   const balance = await simulateView(
     server,

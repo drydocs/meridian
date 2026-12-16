@@ -116,12 +116,93 @@ describe("TreasuryPanel", () => {
     render(<TreasuryPanel />);
     fireEvent.click(screen.getByText("admin.treasury.downloadCsv"));
 
-    expect(blob).toBeDefined();
+    await waitFor(() => expect(blob).toBeDefined());
     const text = await new Promise<string>((resolve) => {
       const reader = new FileReader();
       reader.onload = () => resolve(String(reader.result));
       reader.readAsText(blob!);
     });
     await waitFor(() => expect(text).toBe(FIXTURE_CSV));
+  });
+
+  describe("with more pages to load", () => {
+    const second = {
+      ...page,
+      events: [
+        {
+          id: "3-0",
+          ledger: 1300,
+          txHash: "cccc3333",
+          eventIndex: 0,
+          caller: "GCALLER",
+          treasury: TREASURY,
+          fee: "1",
+          treasuryShares: "1",
+          treasuryMismatch: false,
+        },
+      ],
+      totals: { feeStroops: "1", treasurySharesStroops: "1" },
+    };
+
+    function captureDownload() {
+      let blob: Blob | undefined;
+      URL.createObjectURL = vi.fn((b: Blob) => {
+        blob = b;
+        return "blob:csv";
+      });
+      URL.revokeObjectURL = vi.fn();
+      const click = vi
+        .spyOn(HTMLAnchorElement.prototype, "click")
+        .mockImplementation(() => undefined);
+      return {
+        click,
+        text: () =>
+          new Promise<string>((resolve) => {
+            const reader = new FileReader();
+            reader.onload = () => resolve(String(reader.result));
+            reader.readAsText(blob!);
+          }),
+      };
+    }
+
+    it("loads every remaining page before it writes the CSV", async () => {
+      const fetchNextPage = vi.fn(async () => ({
+        isError: false,
+        hasNextPage: false,
+        data: { pages: [page, second] },
+      }));
+      mock({ data: { pages: [page] }, hasNextPage: true, fetchNextPage });
+      const download = captureDownload();
+
+      render(<TreasuryPanel />);
+      fireEvent.click(screen.getByText("admin.treasury.downloadCsv"));
+
+      await waitFor(() => expect(download.click).toHaveBeenCalledTimes(1));
+      expect(fetchNextPage).toHaveBeenCalledTimes(1);
+      const csv = await download.text();
+      expect(csv).toBe(
+        FIXTURE_CSV +
+          `1300,cccc3333,0,GCALLER,${TREASURY},1,1
+`
+      );
+    });
+
+    it("downloads nothing and warns when a page fails to load", async () => {
+      const fetchNextPage = vi.fn(async () => ({
+        isError: true,
+        hasNextPage: true,
+        data: { pages: [page] },
+      }));
+      mock({ data: { pages: [page] }, hasNextPage: true, fetchNextPage });
+      const download = captureDownload();
+
+      render(<TreasuryPanel />);
+      fireEvent.click(screen.getByText("admin.treasury.downloadCsv"));
+
+      await waitFor(() =>
+        expect(screen.getByText("admin.treasury.exportFailed")).toBeDefined()
+      );
+      expect(download.click).not.toHaveBeenCalled();
+    });
   });
 });

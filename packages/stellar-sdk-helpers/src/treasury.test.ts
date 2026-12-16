@@ -9,6 +9,7 @@ import {
   fetchTreasurySummary,
   parseEventIndex,
   sumTreasuryFees,
+  TreasuryUnavailableError,
 } from "./treasury";
 
 const NETWORK = {
@@ -162,6 +163,22 @@ describe("fetchTreasurySummary", () => {
     );
   });
 
+  it("reports a vault without get_treasury as unavailable", async () => {
+    vi.mocked(simulateView).mockRejectedValue(
+      new Error("HostError: Error(WasmVm, MissingValue)")
+    );
+    await expect(
+      fetchTreasurySummary({ contractId: VAULT_ID, network: NETWORK })
+    ).rejects.toBeInstanceOf(TreasuryUnavailableError);
+  });
+
+  it("does not mistake an RPC failure for a missing treasury", async () => {
+    vi.mocked(simulateView).mockRejectedValue(new Error("rpc unavailable"));
+    await expect(
+      fetchTreasurySummary({ contractId: VAULT_ID, network: NETWORK })
+    ).rejects.toThrow("rpc unavailable");
+  });
+
   it("fails when no mUSDC contract is known for the network", async () => {
     await expect(
       fetchTreasurySummary({
@@ -221,6 +238,33 @@ describe("collectTreasuryFees", () => {
     });
     expect(report.events.map((e) => e.ledger)).toEqual([100, 150, 200]);
     expect(report.totals.feeStroops).toBe("7");
+  });
+
+  it("returns the same rows as a single-page fetch of the range", async () => {
+    stubChain();
+    const events = [
+      feeEvent("0001-0000000000", 100, TREASURY, 1n, 1n),
+      feeEvent("0002-0000000003", 150, OLD_TREASURY, 2n, 2n),
+    ];
+    vi.spyOn(rpc.Server.prototype, "getEvents").mockResolvedValue({
+      events,
+      cursor: "c",
+    } as never);
+
+    const page = await fetchTreasurySummary({
+      contractId: VAULT_ID,
+      network: NETWORK,
+      startLedger: 100,
+      endLedger: 200,
+    });
+    const report = await collectTreasuryFees({
+      contractId: VAULT_ID,
+      network: NETWORK,
+      fromLedger: 100,
+      toLedger: 200,
+    });
+    expect(report.events).toEqual(page.events);
+    expect(report.totals).toEqual(page.totals);
   });
 
   it("rejects an inverted range", async () => {

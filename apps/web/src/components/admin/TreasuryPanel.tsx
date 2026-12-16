@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { treasuryFeesToCsv } from "@meridian/shared";
 import { useTreasurySummary } from "../../hooks/useTreasurySummary";
@@ -29,6 +30,8 @@ export function TreasuryPanel() {
     fetchNextPage,
     isFetchingNextPage,
   } = useTreasurySummary();
+  const [exporting, setExporting] = useState(false);
+  const [exportFailed, setExportFailed] = useState(false);
 
   // The treasury address and balance are read fresh with every page, so the
   // newest page is the one that describes the vault now.
@@ -44,6 +47,28 @@ export function TreasuryPanel() {
   );
   const mismatches = rows.filter((row) => row.treasuryMismatch).length;
 
+  // The file is the finance worksheet, so it must hold every fee row. Pull in
+  // the remaining pages first and write nothing if any of them fails.
+  async function exportCsv() {
+    setExporting(true);
+    setExportFailed(false);
+    try {
+      let pages = data?.pages ?? [];
+      let more = hasNextPage;
+      while (more) {
+        const next = await fetchNextPage();
+        if (next.isError) throw new Error("treasury page failed to load");
+        pages = next.data?.pages ?? pages;
+        more = next.hasNextPage;
+      }
+      downloadCsv(treasuryFeesToCsv(pages.flatMap((page) => page.events)));
+    } catch {
+      setExportFailed(true);
+    } finally {
+      setExporting(false);
+    }
+  }
+
   return (
     <div className="rounded-2xl border border-gray-800 bg-deep overflow-hidden">
       <div className="px-6 pt-5 pb-4 border-b border-gray-800 flex items-center justify-between gap-3">
@@ -53,10 +78,15 @@ export function TreasuryPanel() {
         {latest && (
           <button
             type="button"
-            onClick={() => downloadCsv(treasuryFeesToCsv(rows))}
+            onClick={() => void exportCsv()}
+            disabled={exporting || isFetchingNextPage}
             className="rounded-lg border border-gray-700 px-3 py-1.5 text-xs font-medium text-paper hover:border-gray-500 transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-amber-500 focus-visible:outline-none"
           >
-            {t("admin.treasury.downloadCsv")}
+            {t(
+              exporting
+                ? "admin.treasury.exporting"
+                : "admin.treasury.downloadCsv"
+            )}
           </button>
         )}
       </div>
@@ -78,6 +108,12 @@ export function TreasuryPanel() {
           </div>
         ) : (
           <>
+            {exportFailed && (
+              <p role="alert" className="text-xs text-red-400">
+                {t("admin.treasury.exportFailed")}
+              </p>
+            )}
+
             {mismatches > 0 && (
               <div
                 role="alert"
