@@ -31,6 +31,48 @@ export class TransactionNotConfirmedError extends Error {
 }
 
 /**
+ * Raised before the wallet is asked to sign when the review's transaction is
+ * too close to its expiry to be signed and submitted in time. It carries the
+ * same code the API uses for an expired submission, so both take one path.
+ */
+export class ReviewExpiredError extends Error {
+  readonly code = "TX_EXPIRED";
+
+  constructor() {
+    super("REVIEW_EXPIRED");
+    this.name = "ReviewExpiredError";
+  }
+}
+
+/** Submit rejections that are fixed by building a new transaction. */
+const REBUILD_CODES = new Set(["TX_EXPIRED", "TX_STALE", "TX_FEE_TOO_LOW"]);
+
+/** The localized message for each submit rejection code. */
+const TX_CODE_TO_KEY: Record<string, string> = {
+  TX_EXPIRED: "errors.txExpired",
+  TX_STALE: "errors.txStale",
+  TX_FEE_TOO_LOW: "errors.txFeeTooLow",
+  TX_NO_XLM: "errors.txNoXlm",
+};
+
+// Read structurally rather than with `instanceof`, so an error carrying a
+// code is recognized wherever it was created.
+function errorCode(err: unknown): string | undefined {
+  const code = (err as { code?: unknown } | null)?.code;
+  return typeof code === "string" ? code : undefined;
+}
+
+/**
+ * True when the failure means the built transaction can no longer land and a
+ * fresh one has to be built and reviewed again. The old XDR must not be
+ * submitted again.
+ */
+export function isRebuildableError(err: unknown): boolean {
+  const code = errorCode(err);
+  return code !== undefined && REBUILD_CODES.has(code);
+}
+
+/**
  * Map from the exact server-sent error strings defined in
  * `packages/api-core/src/tx.ts` to i18n translation keys.
  */
@@ -197,6 +239,24 @@ export function mapError(
   }
   if (err instanceof WalletCancelledError) {
     return { message: t("errors.walletCancelled") };
+  }
+
+  // A submit rejection the API classified. The code decides the message, so
+  // it never falls through to the generic submit failure.
+  const txCode = errorCode(err);
+  if (txCode === "TX_FAILED") {
+    const resultCode = (err as { resultCode?: unknown }).resultCode;
+    return {
+      message: t("errors.txFailed", {
+        resultCode: typeof resultCode === "string" ? resultCode : "unknown",
+      }),
+    };
+  }
+  if (err instanceof ReviewExpiredError) {
+    return { message: t("errors.reviewExpired") };
+  }
+  if (txCode !== undefined && txCode in TX_CODE_TO_KEY) {
+    return { message: t(TX_CODE_TO_KEY[txCode]!) };
   }
 
   const raw = err.message;

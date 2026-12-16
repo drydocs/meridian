@@ -933,3 +933,153 @@ describe("useVaultActions — transaction review before signing", () => {
     expect(wallet.sign).not.toHaveBeenCalled();
   });
 });
+
+describe("useVaultActions — rebuilding a rejected transaction (#1648)", () => {
+  const rejection = (code: string) =>
+    Object.assign(new Error("rejected"), { code });
+
+  // Every signature carries the XDR it signed, so a stale XDR that was signed
+  // or submitted a second time is visible in the calls.
+  function signWithXdr() {
+    vi.mocked(wallet.sign).mockImplementation(
+      async (xdr: string) => `SIGNED:${xdr}`
+    );
+  }
+
+  afterEach(() => {
+    vi.mocked(wallet.sign).mockImplementation(async () => "SIGNED_XDR");
+  });
+
+  it.each(["TX_EXPIRED", "TX_STALE", "TX_FEE_TOO_LOW"])(
+    "rebuilds a deposit rejected with %s and never resubmits the old XDR",
+    async (code) => {
+      signWithXdr();
+      vi.mocked(api.buildDeposit)
+        .mockResolvedValueOnce({ xdr: "DEPOSIT_XDR_1" } as never)
+        .mockResolvedValueOnce({ xdr: "DEPOSIT_XDR_2" } as never);
+      vi.mocked(api.submitTx)
+        .mockRejectedValueOnce(rejection(code))
+        .mockResolvedValueOnce({ hash: "TX_HASH" } as never);
+
+      const { result } = renderHook(() => useVaultActions());
+      let ok: boolean | undefined;
+      await act(async () => {
+        ok = await result.current.deposit(
+          "10",
+          "blend-usdc-fixed",
+          "USDC",
+          undefined,
+          true
+        );
+      });
+
+      expect(ok).toBe(true);
+      // A fresh build each time, each signed once, each submitted once.
+      expect(api.buildDeposit).toHaveBeenCalledTimes(2);
+      expect(vi.mocked(wallet.sign).mock.calls.map((c) => c[0])).toEqual([
+        "DEPOSIT_XDR_1",
+        "DEPOSIT_XDR_2",
+      ]);
+      expect(vi.mocked(api.submitTx).mock.calls.map((c) => c[0])).toEqual([
+        { xdr: "SIGNED:DEPOSIT_XDR_1" },
+        { xdr: "SIGNED:DEPOSIT_XDR_2" },
+      ]);
+    }
+  );
+
+  it("rebuilds a withdrawal after a rejected submission", async () => {
+    signWithXdr();
+    vi.mocked(api.buildWithdraw)
+      .mockResolvedValueOnce({ xdr: "WITHDRAW_XDR_1" } as never)
+      .mockResolvedValueOnce({ xdr: "WITHDRAW_XDR_2" } as never);
+    vi.mocked(api.submitTx)
+      .mockRejectedValueOnce(rejection("TX_EXPIRED"))
+      .mockResolvedValueOnce({ hash: "TX_HASH" } as never);
+
+    const { result } = renderHook(() => useVaultActions());
+    let ok: boolean | undefined;
+    await act(async () => {
+      ok = await result.current.withdraw("5", "blend-usdc-fixed", "USDC", "1");
+    });
+
+    expect(ok).toBe(true);
+    expect(api.buildWithdraw).toHaveBeenCalledTimes(2);
+    expect(vi.mocked(api.submitTx).mock.calls.map((c) => c[0])).toEqual([
+      { xdr: "SIGNED:WITHDRAW_XDR_1" },
+      { xdr: "SIGNED:WITHDRAW_XDR_2" },
+    ]);
+  });
+
+  it("tells the user why the transaction is being rebuilt", async () => {
+    vi.mocked(api.submitTx)
+      .mockRejectedValueOnce(rejection("TX_EXPIRED"))
+      .mockResolvedValueOnce({ hash: "TX_HASH" } as never);
+
+    const { result } = renderHook(() => useVaultActions());
+    await act(async () => {
+      await result.current.deposit(
+        "10",
+        "blend-usdc-fixed",
+        "USDC",
+        undefined,
+        true
+      );
+    });
+
+    expect(useToastStore.getState().toasts).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          kind: "error",
+          message: "errors.txExpired",
+        }),
+      ])
+    );
+  });
+
+  it("stops rebuilding after repeated rejections and reports the failure", async () => {
+    vi.mocked(api.submitTx)
+      .mockRejectedValueOnce(rejection("TX_STALE"))
+      .mockRejectedValueOnce(rejection("TX_STALE"))
+      .mockRejectedValueOnce(rejection("TX_STALE"));
+
+    const { result } = renderHook(() => useVaultActions());
+    let ok: boolean | undefined;
+    await act(async () => {
+      ok = await result.current.deposit(
+        "10",
+        "blend-usdc-fixed",
+        "USDC",
+        undefined,
+        true
+      );
+    });
+
+    expect(ok).toBe(false);
+    // The first build plus two rebuilds.
+    expect(api.buildDeposit).toHaveBeenCalledTimes(3);
+    expect(api.submitTx).toHaveBeenCalledTimes(3);
+  });
+
+  it.each(["TX_NO_XLM", "TX_FAILED"])(
+    "does not rebuild when the rejection is %s",
+    async (code) => {
+      vi.mocked(api.submitTx).mockRejectedValueOnce(rejection(code));
+
+      const { result } = renderHook(() => useVaultActions());
+      let ok: boolean | undefined;
+      await act(async () => {
+        ok = await result.current.deposit(
+          "10",
+          "blend-usdc-fixed",
+          "USDC",
+          undefined,
+          true
+        );
+      });
+
+      expect(ok).toBe(false);
+      expect(api.buildDeposit).toHaveBeenCalledTimes(1);
+      expect(api.submitTx).toHaveBeenCalledTimes(1);
+    }
+  );
+});

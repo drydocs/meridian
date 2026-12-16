@@ -22,6 +22,13 @@ vi.mock("@meridian/stellar-sdk-helpers", async (importOriginal) => {
   const fetchAllVaultsMock = vi.fn();
   return {
     ContractSimulationError: actual.ContractSimulationError,
+    TransactionExpiredError: actual.TransactionExpiredError,
+    StaleSequenceError: actual.StaleSequenceError,
+    InsufficientFeeError: actual.InsufficientFeeError,
+    InsufficientXlmError: actual.InsufficientXlmError,
+    OnChainFailureError: actual.OnChainFailureError,
+    InvalidTransactionError: actual.InvalidTransactionError,
+    TransactionOutcomeUnknownError: actual.TransactionOutcomeUnknownError,
     MissingTrustlineError: actual.MissingTrustlineError,
     resolvePositions: vi.fn(),
     getLatestLedgerSequence: vi.fn(async () => 100),
@@ -100,6 +107,7 @@ import {
   buildSetPausedTx,
   quoteVaultAction,
   submitTx,
+  StaleSequenceError,
   fetchAllVaults,
   selectBestVault,
   getPositionHistory,
@@ -714,6 +722,20 @@ describe("POST /api/v1/tx/submit", () => {
     });
     expect(res.statusCode).toBe(500);
     expect(res.json()).toHaveProperty("error");
+  });
+
+  it("answers a stale sequence with 409 and TX_STALE", async () => {
+    const app = buildApp();
+    vi.mocked(submitTx).mockRejectedValue(new StaleSequenceError());
+
+    const res = await app.inject({
+      method: "POST",
+      url: "/api/v1/tx/submit",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ xdr: "SIGNEDXDR" }),
+    });
+    expect(res.statusCode).toBe(409);
+    expect(res.json()).toMatchObject({ code: "TX_STALE" });
   });
 });
 

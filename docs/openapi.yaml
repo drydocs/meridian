@@ -397,6 +397,13 @@ paths:
     post:
       operationId: submitTx
       summary: Submit a wallet-signed transaction XDR
+      description: >-
+        A rejected submission answers with a specific `code`. `TX_EXPIRED`,
+        `TX_STALE` and `TX_FEE_TOO_LOW` (409) mean the transaction can no
+        longer land as built; rebuild it and sign again. `TX_NO_XLM` (400)
+        means the account cannot pay the network fee. `TX_FAILED` (422) means
+        the transaction was included and failed; `resultCode` carries the
+        decoded result. The server never retries these.
       tags:
         - Transactions
       requestBody:
@@ -423,7 +430,21 @@ paths:
         "405":
           $ref: "#/components/responses/MethodNotAllowed"
         "409":
-          $ref: "#/components/responses/IdempotencyConflict"
+          description: >-
+            Idempotency conflict, or a submission the network rejected because
+            it expired (`TX_EXPIRED`), its account sequence moved (`TX_STALE`)
+            or its fee was too low (`TX_FEE_TOO_LOW`)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "422":
+          description: >-
+            The transaction was included and failed (`TX_FAILED`)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
         "429":
           $ref: "#/components/responses/RateLimited"
         "500":
@@ -1117,6 +1138,9 @@ components:
           type: string
         code:
           type: string
+        resultCode:
+          type: string
+          description: Decoded transaction result, present with `TX_FAILED`.
         retryAfterSeconds:
           type: number
     Vault:
