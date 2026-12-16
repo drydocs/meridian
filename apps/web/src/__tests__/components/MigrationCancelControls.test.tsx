@@ -72,7 +72,7 @@ describe("MigrationCancelControls", () => {
     expect(api.buildCancelMigration).not.toHaveBeenCalled();
   });
 
-  it("builds, signs, submits, links the transaction and refreshes on success", async () => {
+  it("builds, signs, submits and hands the transaction hash to its parent", async () => {
     vi.mocked(api.buildCancelMigration).mockResolvedValue({
       xdr: "UNSIGNED",
       fee: "100",
@@ -83,18 +83,15 @@ describe("MigrationCancelControls", () => {
 
     fireEvent.click(screen.getByTestId("migration-cancel-submit"));
 
-    await waitFor(() =>
-      expect(screen.getByTestId("migration-cancel-success")).toBeDefined()
-    );
+    await waitFor(() => expect(onChanged).toHaveBeenCalledWith("TXHASH"));
     expect(api.buildCancelMigration).toHaveBeenCalledWith({
       walletAddress: ADMIN,
       vaultId: "meridian-usdc",
     });
     expect(signAndSubmit).toHaveBeenCalledWith("UNSIGNED");
-    expect(
-      screen.getByTestId("migration-cancel-explorer-link").getAttribute("href")
-    ).toMatch(/stellar\.expert\/explorer\/(public|testnet)\/tx\/TXHASH$/);
     expect(onChanged).toHaveBeenCalledTimes(1);
+    // The parent shows the outcome; the controls go back to their button.
+    expect(screen.getByTestId("migration-cancel-open")).toBeDefined();
   });
 
   it("shows the failure and lets the admin retry when the build fails", async () => {

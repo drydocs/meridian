@@ -76,6 +76,8 @@
       "amount": "Amount",
       "expectedShares": "Expected shares",
       "expectedPayout": "Expected payout",
+      "sharesToBurn": "Shares to burn",
+      "maximumShares": "Maximum shares to burn",
       "fee": "Network fee",
       "minimumReceived": "Minimum received",
       "cancel": "Cancel",
@@ -83,6 +85,11 @@
     },
     "positionsErrorTitle": "Position unavailable",
     "positionsError": "Deposits and withdrawals still work.",
+    "withdrawMode": {
+      "label": "Withdraw by",
+      "usdc": "Receive USDC amount",
+      "shares": "Burn mUSDC shares"
+    },
     "balanceError": "Couldn't load your balance.",
     "retryBalance": "Retry loading balance",
     "validation": {
@@ -263,6 +270,8 @@
     "depositsPaused": "Deposits are paused. Please try again later.",
     "insufficientShares": "You don't have enough shares for this withdrawal.",
     "withdrawalSlippage": "Withdrawal returned less than your minimum. Adjust slippage tolerance and retry.",
+    "maxSharesExceeded": "That USDC amount needs more shares than the maximum allows. Try a smaller amount or try again.",
+    "depositCapExceeded": "This deposit would exceed the vault's deposit cap. Try a smaller amount.",
     "adapterLiquidityInsufficient": "The underlying yield protocol doesn't have enough available liquidity for this withdrawal right now. Try a smaller amount or check back shortly.",
     "slippageExceeded": "Slippage tolerance exceeded. Adjust slippage tolerance and retry.",
     "missingUsdcTrustline": "Your wallet is missing the USDC trustline. Add it and try again.",

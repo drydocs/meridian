@@ -49,6 +49,14 @@ const SERVER_MESSAGE_TO_KEY: Record<string, string> = {
   "Slippage tolerance exceeded. Adjust slippage and retry.":
     "errors.slippageExceeded",
 
+  // Contract code 31 — MaxSharesExceeded (exact-USDC withdrawal share cap)
+  "That USDC amount needs more shares than your maximum allows. Try a smaller amount or retry.":
+    "errors.maxSharesExceeded",
+
+  // Contract code 40 — DepositCapExceeded
+  "This deposit would exceed the vault's deposit cap. Try a smaller amount.":
+    "errors.depositCapExceeded",
+
   // Contract code 41, AdapterLiquidityInsufficient
   "Insufficient liquidity in the underlying yield protocol for this withdrawal. Try a smaller amount or retry later.":
     "errors.adapterLiquidityInsufficient",
@@ -71,6 +79,7 @@ const SERVER_MESSAGE_TO_KEY: Record<string, string> = {
   // Per-action 500 fallbacks from the API
   "Failed to build deposit transaction": "errors.depositBuildFailed",
   "Failed to build withdraw transaction": "errors.withdrawBuildFailed",
+  "Failed to build withdraw-assets transaction": "errors.withdrawBuildFailed",
   "Failed to build trustline transaction": "errors.trustlineBuildFailed",
   "Failed to submit transaction": "errors.submitFailed",
 

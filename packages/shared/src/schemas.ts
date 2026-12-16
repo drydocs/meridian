@@ -51,6 +51,30 @@ export const WithdrawRequestSchema = z.object({
     .optional(),
 });
 
+// A decimal USDC string with at most 7 fractional digits that is not zero.
+const positiveDecimal = z
+  .string()
+  .regex(/^\d+(\.\d{1,7})?$/)
+  .refine((value) => /[1-9]/.test(value), {
+    message: "Amount must be greater than zero",
+  });
+
+export const WithdrawAssetsRequestSchema = z.object({
+  walletAddress: stellarAddress,
+  vaultId: z.string(),
+  // Exact net USDC the caller wants to receive. The vault works out the mUSDC
+  // shares to burn, after fees and rounding.
+  assets: positiveDecimal,
+  // Most mUSDC shares the caller is willing to burn. The vault rejects the
+  // withdrawal with MaxSharesExceeded if more are needed. Expressed as a
+  // decimal string; converted to stroops before the transaction is built. When
+  // omitted, the API derives it from the contract quote and default slippage.
+  max_shares_in: z
+    .string()
+    .regex(/^\d+(\.\d{1,7})?$/)
+    .optional(),
+});
+
 export const TrustlineRequestSchema = z.object({
   walletAddress: stellarAddress,
 });
@@ -72,7 +96,7 @@ export const SubmitRequestSchema = z.object({
 
 export const QuoteRequestSchema = z
   .object({
-    action: z.enum(["deposit", "withdraw"]),
+    action: z.enum(["deposit", "withdraw", "withdraw_assets"]),
     walletAddress: stellarAddress,
     vaultId: z.string().min(1),
     amount: z
@@ -83,6 +107,7 @@ export const QuoteRequestSchema = z
       .string()
       .regex(/^\d+(\.\d{1,7})?$/)
       .optional(),
+    assets: positiveDecimal.optional(),
   })
   .superRefine((value, ctx) => {
     if (value.action === "deposit" && !value.amount) {
@@ -99,10 +124,18 @@ export const QuoteRequestSchema = z
         message: "shares is required for withdrawal quotes",
       });
     }
+    if (value.action === "withdraw_assets" && !value.assets) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["assets"],
+        message: "assets is required for withdraw_assets quotes",
+      });
+    }
   });
 
 export type DepositRequest = z.infer<typeof DepositRequestSchema>;
 export type WithdrawRequest = z.infer<typeof WithdrawRequestSchema>;
+export type WithdrawAssetsRequest = z.infer<typeof WithdrawAssetsRequestSchema>;
 export type TrustlineRequest = z.infer<typeof TrustlineRequestSchema>;
 export type SetPausedRequest = z.infer<typeof SetPausedRequestSchema>;
 export type CancelMigrationRequest = z.infer<

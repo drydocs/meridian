@@ -265,6 +265,39 @@ paths:
           $ref: "#/components/responses/ServiceUnavailable"
       parameters:
         - $ref: "#/components/parameters/IdempotencyKey"
+  /api/v1/tx/withdraw-assets:
+    post:
+      operationId: buildWithdrawAssetsTx
+      summary: Build an unsigned transaction that withdraws an exact USDC amount
+      tags:
+        - Transactions
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/WithdrawAssetsRequest"
+      responses:
+        "200":
+          description: Unsigned transaction XDR and estimated fee
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SimulatedTransactionResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "405":
+          $ref: "#/components/responses/MethodNotAllowed"
+        "409":
+          $ref: "#/components/responses/IdempotencyConflict"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
   /api/v1/tx/add-trustline:
     post:
       operationId: buildAddTrustlineTx
@@ -1303,6 +1336,27 @@ components:
         min_usdc_out:
           type: string
           pattern: ^\d+(\.\d{1,7})?$
+    WithdrawAssetsRequest:
+      type: object
+      required:
+        - walletAddress
+        - vaultId
+        - assets
+      properties:
+        walletAddress:
+          type: string
+        vaultId:
+          type: string
+        assets:
+          type: string
+          pattern: ^\d+(\.\d{1,7})?$
+          description: Exact USDC to receive. Must be greater than zero.
+        max_shares_in:
+          type: string
+          pattern: ^\d+(\.\d{1,7})?$
+          description: >-
+            Most mUSDC shares the transaction may burn. Defaults to the quoted
+            shares plus slippage, capped at the wallet's balance.
     SetPausedRequest:
       type: object
       required:
@@ -1384,6 +1438,7 @@ components:
           enum:
             - deposit
             - withdraw
+            - withdraw_assets
         walletAddress:
           type: string
         vaultId:
@@ -1395,6 +1450,10 @@ components:
         shares:
           type: string
           pattern: ^\d+(\.\d{1,7})?$
+        assets:
+          type: string
+          pattern: ^\d+(\.\d{1,7})?$
+          description: Required for a withdraw_assets quote.
     KeeperHealthResponse:
       type: object
       required:

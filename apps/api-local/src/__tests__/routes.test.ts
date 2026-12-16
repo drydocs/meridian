@@ -27,6 +27,7 @@ vi.mock("@meridian/stellar-sdk-helpers", async (importOriginal) => {
     getLatestLedgerSequence: vi.fn(async () => 100),
     buildDepositTx: vi.fn(),
     buildWithdrawTx: vi.fn(),
+    buildWithdrawAssetsTx: vi.fn(),
     buildAddTrustlineTx: vi.fn(),
     buildSetPausedTx: vi.fn(),
     buildCancelMigrationTx: vi.fn(),
@@ -95,6 +96,7 @@ import {
   resolvePositions,
   buildDepositTx,
   buildWithdrawTx,
+  buildWithdrawAssetsTx,
   buildAddTrustlineTx,
   buildSetPausedTx,
   buildCancelMigrationTx,
@@ -495,6 +497,71 @@ describe("POST /api/v1/tx/withdraw", () => {
     const res = await app.inject({
       method: "POST",
       url: "/api/v1/tx/withdraw",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(validBody),
+    });
+    expect(res.statusCode).toBe(500);
+  });
+});
+
+describe("POST /api/v1/tx/withdraw-assets", () => {
+  const validBody = {
+    walletAddress: WALLET,
+    vaultId: "blend-usdc-fixed",
+    assets: "5",
+    max_shares_in: "5.1",
+  };
+
+  it("returns 200 with xdr and fee from the SDK", async () => {
+    const app = buildApp();
+    vi.mocked(buildWithdrawAssetsTx).mockResolvedValue({
+      xdr: "WITHDRAWASSETSXDR",
+      fee: "100",
+      simulationResult: "50000000",
+    });
+
+    const res = await app.inject({
+      method: "POST",
+      url: "/api/v1/tx/withdraw-assets",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(validBody),
+    });
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toMatchObject({
+      xdr: "WITHDRAWASSETSXDR",
+      simulationResult: "50000000",
+    });
+    expect(buildWithdrawAssetsTx).toHaveBeenCalledWith(
+      "blend-usdc-fixed",
+      WALLET,
+      "5",
+      "5.1",
+      expect.anything()
+    );
+  });
+
+  it("returns 400 for a missing assets field", async () => {
+    const app = buildApp();
+    const res = await app.inject({
+      method: "POST",
+      url: "/api/v1/tx/withdraw-assets",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        walletAddress: WALLET,
+        vaultId: "blend-usdc-fixed",
+      }),
+    });
+    expect(res.statusCode).toBe(400);
+    expect(buildWithdrawAssetsTx).not.toHaveBeenCalled();
+  });
+
+  it("returns 500 when the SDK throws", async () => {
+    const app = buildApp();
+    vi.mocked(buildWithdrawAssetsTx).mockRejectedValue(new Error("boom"));
+
+    const res = await app.inject({
+      method: "POST",
+      url: "/api/v1/tx/withdraw-assets",
       headers: { "content-type": "application/json" },
       body: JSON.stringify(validBody),
     });
@@ -997,17 +1064,20 @@ describe("method guards on positions routes", () => {
 });
 
 describe("method guards on tx routes", () => {
-  it.each(["deposit", "withdraw", "add-trustline", "submit"])(
-    "rejects GET on /api/v1/tx/%s with 405",
-    async (route) => {
-      const app = buildApp();
-      const res = await app.inject({
-        method: "GET",
-        url: `/api/v1/tx/${route}`,
-      });
-      expect(res.statusCode).toBe(405);
-      expect(res.headers.allow).toBe("POST");
-      expect(submitTx).not.toHaveBeenCalled();
-    }
-  );
+  it.each([
+    "deposit",
+    "withdraw",
+    "withdraw-assets",
+    "add-trustline",
+    "submit",
+  ])("rejects GET on /api/v1/tx/%s with 405", async (route) => {
+    const app = buildApp();
+    const res = await app.inject({
+      method: "GET",
+      url: `/api/v1/tx/${route}`,
+    });
+    expect(res.statusCode).toBe(405);
+    expect(res.headers.allow).toBe("POST");
+    expect(submitTx).not.toHaveBeenCalled();
+  });
 });

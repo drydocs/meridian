@@ -2,6 +2,7 @@ import type { VercelRequest, VercelResponse } from "@vercel/node";
 import {
   handleDepositRequest,
   handleWithdrawRequest,
+  handleWithdrawAssetsRequest,
   handleSubmitRequest,
   handleSetPausedRequest,
   handleCancelMigrationRequest,
@@ -24,6 +25,7 @@ import { logError } from "../../_lib/logger.js";
 const ACTIONS = {
   deposit: handleDepositRequest,
   withdraw: handleWithdrawRequest,
+  "withdraw-assets": handleWithdrawAssetsRequest,
   submit: handleSubmitRequest,
   "add-trustline": handleAddTrustlineRequest,
   "set-paused": handleSetPausedRequest,

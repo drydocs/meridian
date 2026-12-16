@@ -1,10 +1,12 @@
 import { Address, nativeToScVal } from "@stellar/stellar-sdk";
 import { toBigInt } from "./internal";
-import { simulateView, toStroops } from "./tx";
+import { simulateContractCall, simulateView, toStroops } from "./tx";
+import { sharesBurnedFromSimulation } from "./vault-events";
 import {
   buildCoordinatorDepositTx,
   buildCoordinatorCancelMigrationTx,
   buildCoordinatorSetPausedTx,
+  buildCoordinatorWithdrawAssetsTx,
   buildCoordinatorWithdrawTx,
   fetchCoordinatorPosition,
 } from "./coordinator";
@@ -77,6 +79,28 @@ export async function buildWithdrawTx(
     walletAddress,
     toStroops(shares),
     toStroops(minUsdcOut)
+  );
+}
+
+/**
+ * Build an unsigned transaction that withdraws an exact USDC amount from the
+ * coordinator vault identified by `vaultId`. `assets` is the net USDC the
+ * caller receives; the vault burns however many mUSDC shares that takes, and
+ * rejects the call with `MaxSharesExceeded` if it exceeds `maxSharesIn`.
+ */
+export async function buildWithdrawAssetsTx(
+  vaultId: string,
+  walletAddress: string,
+  assets: string,
+  maxSharesIn: string,
+  network: StellarNetwork
+): Promise<{ xdr: string; fee: string; simulationResult: string }> {
+  const entry = resolveVaultEntry(vaultId, network);
+  return buildCoordinatorWithdrawAssetsTx(
+    { contractId: entry.contractId, network },
+    walletAddress,
+    toStroops(assets),
+    toStroops(maxSharesIn)
   );
 }
 
@@ -160,12 +184,17 @@ export async function resolvePositions(
 }
 
 export interface TransactionQuote {
-  action: "deposit" | "withdraw";
+  action: "deposit" | "withdraw" | "withdraw_assets";
   expectedShares?: string;
   expectedAssets?: string;
   fee: string;
   ledger: number;
   recommendedMinimum: string;
+  /**
+   * `withdraw_assets` only: the most mUSDC shares worth burning, the quoted
+   * shares plus slippage, rounded up and capped at the holder's balance.
+   */
+  recommendedMaximum?: string;
   slippageBps: number;
 }
 
@@ -176,9 +205,10 @@ function i128(value: bigint) {
 export async function quoteVaultAction(options: {
   vaultId: string;
   walletAddress: string;
-  action: "deposit" | "withdraw";
+  action: "deposit" | "withdraw" | "withdraw_assets";
   amount?: string | undefined;
   shares?: string | undefined;
+  assets?: string | undefined;
   network: StellarNetwork;
   slippageBps: number;
 }): Promise<TransactionQuote> {
@@ -222,6 +252,57 @@ export async function quoteVaultAction(options: {
       recommendedMinimum: formatStroops(recommended),
       slippageBps: options.slippageBps,
       fee: "0",
+      ledger: latest.sequence,
+    };
+  }
+
+  if (options.action === "withdraw_assets") {
+    if (!options.assets)
+      throw new Error("assets is required for withdraw_assets quotes");
+    const assets = toStroops(options.assets);
+    const holder = Address.fromString(options.walletAddress).toScVal();
+    const balance = toBigInt(
+      await simulateView(
+        server,
+        entry.contractId,
+        options.network.passphrase,
+        "get_position",
+        holder
+      )
+    );
+    // Cap the simulation at the holder's whole balance so the contract reports
+    // the shares it needs instead of rejecting on a tighter cap. Asking for
+    // more than the position is worth fails with MaxSharesExceeded.
+    const { value, events } = await simulateContractCall(
+      server,
+      entry.contractId,
+      options.network.passphrase,
+      "withdraw_assets",
+      holder,
+      i128(assets),
+      i128(balance)
+    );
+    const burned = sharesBurnedFromSimulation(
+      events,
+      entry.contractId,
+      options.walletAddress
+    );
+    if (burned === undefined) {
+      throw new Error("Quote simulation did not report the shares to burn");
+    }
+    const paid = toBigInt(value);
+    const padded =
+      (burned * BigInt(10_000 + options.slippageBps) + 9_999n) / 10_000n;
+    const latest = await server.getLatestLedger();
+    return {
+      action: "withdraw_assets",
+      expectedShares: formatStroops(burned),
+      expectedAssets: formatStroops(paid),
+      fee: "0",
+      // The contract itself accepts a payout up to 1 stroop under `assets`.
+      recommendedMinimum: formatStroops(assets > 0n ? assets - 1n : 0n),
+      recommendedMaximum: formatStroops(padded < balance ? padded : balance),
+      slippageBps: options.slippageBps,
       ledger: latest.sequence,
     };
   }

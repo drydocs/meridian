@@ -18,6 +18,7 @@ import {
   buildCoordinatorSetPausedTx,
   fetchGovernanceState,
   buildCoordinatorWithdrawTx,
+  buildCoordinatorWithdrawAssetsTx,
   fetchCoordinatorPosition,
   fetchVaultAdmin,
   fetchCoordinatorState,
@@ -152,6 +153,58 @@ describe("buildCoordinatorSetPausedTx", () => {
       expect(args).toEqual([nativeToScVal(paused, { type: "bool" })]);
     }
   );
+});
+
+describe("buildCoordinatorWithdrawAssetsTx", () => {
+  it("calls withdraw_assets(caller, assets, max_shares_in) with the correct ScVal args", async () => {
+    const result = await buildCoordinatorWithdrawAssetsTx(
+      { contractId: CONTRACT_ID, network },
+      WALLET,
+      50_000_000n,
+      52_000_000n
+    );
+
+    expect(result).toEqual({
+      xdr: "UNSIGNED_XDR",
+      fee: "150",
+      simulationResult: "95000000",
+    });
+    const [, caller, op] = vi.mocked(prepareSorobanTxWithResult).mock.calls[0]!;
+    expect(caller).toBe(WALLET);
+    const invocation = op.body().invokeHostFunctionOp().hostFunction();
+    expect(invocation.invokeContract().functionName().toString()).toBe(
+      "withdraw_assets"
+    );
+    const args = invocation.invokeContract().args();
+    expect(args).toHaveLength(3);
+    expect(Address.fromScVal(args[0]!).toString()).toBe(WALLET);
+    expect(args[1]).toEqual(nativeToScVal(50_000_000n, { type: "i128" }));
+    expect(args[2]).toEqual(nativeToScVal(52_000_000n, { type: "i128" }));
+  });
+
+  it("throws without preparing a transaction for non-positive assets", async () => {
+    await expect(
+      buildCoordinatorWithdrawAssetsTx(
+        { contractId: CONTRACT_ID, network },
+        WALLET,
+        0n,
+        1n
+      )
+    ).rejects.toThrow(/assets must be positive/);
+    expect(prepareSorobanTxWithResult).not.toHaveBeenCalled();
+  });
+
+  it("throws for a negative share cap", async () => {
+    await expect(
+      buildCoordinatorWithdrawAssetsTx(
+        { contractId: CONTRACT_ID, network },
+        WALLET,
+        1n,
+        -1n
+      )
+    ).rejects.toThrow(/maxSharesIn must be non-negative/);
+    expect(prepareSorobanTxWithResult).not.toHaveBeenCalled();
+  });
 });
 
 describe("buildCoordinatorWithdrawTx", () => {

@@ -36,7 +36,7 @@ The codes, their causes and the recommended client action for each are listed in
 
 ## Idempotency
 
-The transaction routes `POST /api/v1/tx/deposit`, `withdraw`, `add-trustline`, `set-paused`, `cancel-migration`, and `submit` accept an optional `Idempotency-Key` header, so a client can retry after a timeout without building or submitting twice. The key is 1 to 255 letters, digits, or `. _ : -`; use a fresh random value for each logical operation.
+The transaction routes `POST /api/v1/tx/deposit`, `withdraw`, `withdraw-assets`, `add-trustline`, `set-paused`, `cancel-migration`, and `submit` accept an optional `Idempotency-Key` header, so a client can retry after a timeout without building or submitting twice. The key is 1 to 255 letters, digits, or `. _ : -`; use a fresh random value for each logical operation.
 
 | Situation                                                      | Response                                                     |
 | -------------------------------------------------------------- | ------------------------------------------------------------ |
@@ -240,6 +240,27 @@ Builds an unsigned Soroban withdraw transaction.
 
 For both deposit and withdraw, an omitted `min_shares_out` or `min_usdc_out` is no longer treated as zero. The API prices the action with the same simulation as `POST /api/v1/tx/quote` and applies the quote's `recommendedMinimum` (the expected output less the default slippage), so the transaction is protected without the client choosing a floor.
 
+### `POST /api/v1/tx/withdraw-assets`
+
+Builds an unsigned Soroban transaction that withdraws an exact amount of USDC. The vault burns whatever mUSDC shares that takes, after the performance fee and rounding, and pays out `assets` minus at most 1 stroop. Use [`/tx/withdraw`](#post-apiv1txwithdraw) instead to burn a chosen share count.
+
+**Request**
+
+```json
+{
+  "walletAddress": "G...",
+  "vaultId": "meridian-usdc",
+  "assets": "25.5000000",
+  "max_shares_in": "25.7000000"
+}
+```
+
+`assets` is the USDC to receive, a decimal string with at most 7 fractional digits and greater than zero. `max_shares_in` is optional: the most mUSDC shares the transaction may burn. When it is omitted the API quotes the withdrawal and uses the quoted shares plus the default slippage, rounded up and capped at the wallet's balance.
+
+**Response:** same shape as deposit: `{ xdr, fee, simulationResult }`. `simulationResult` is the USDC the simulated call pays out, in stroops.
+
+An `assets` value above what the position is worth is rejected by the vault with `MaxSharesExceeded` (`31`) and returns `400` with a readable message. The route accepts an `Idempotency-Key`, requires the same trustlines as `withdraw`, and returns `400` for a missing trustline.
+
 ### `POST /api/v1/tx/quote`
 
 Prices a deposit or withdrawal without building a transaction.
@@ -255,7 +276,7 @@ Prices a deposit or withdrawal without building a transaction.
 }
 ```
 
-`action` is `deposit` or `withdraw`. A deposit requires `amount` and a withdrawal requires `shares`. Missing or malformed fields return `400`.
+`action` is `deposit`, `withdraw` or `withdraw_assets`. A deposit requires `amount`, a withdrawal requires `shares`, and a `withdraw_assets` quote requires `assets`, the exact USDC to receive. Missing or malformed fields return `400`.
 
 **Response**
 
@@ -270,7 +291,7 @@ Prices a deposit or withdrawal without building a transaction.
 }
 ```
 
-A withdrawal returns `expectedAssets` in place of `expectedShares`, and `fee` is the performance fee in USDC. `recommendedMinimum` is the expected output reduced by `slippageBps`. A paused vault returns `400` for deposits. The quote is a simulation at the reported `ledger`, so it can differ from the executed result.
+A withdrawal returns `expectedAssets` in place of `expectedShares`, and `fee` is the performance fee in USDC. A `withdraw_assets` quote returns both: `expectedShares` is what the vault will burn, read from a simulation that caps the burn at the wallet's whole balance, `recommendedMinimum` is `assets` less 1 stroop, and `recommendedMaximum` is the share cap the withdraw route applies by default, `expectedShares` plus `slippageBps` rounded up and capped at the balance. Its `fee` is `"0"`. `recommendedMinimum` is the expected output reduced by `slippageBps`. A paused vault returns `400` for deposits. The quote is a simulation at the reported `ledger`, so it can differ from the executed result.
 
 ### `POST /api/v1/tx/add-trustline`
 

@@ -1,5 +1,8 @@
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
+import { APP_NETWORK } from "@meridian/shared";
 import { useGovernanceState } from "../../hooks/useGovernanceState";
+import { getTransactionExplorerUrl } from "../../lib/explorer";
 import { formatDuration, formatNumber } from "../../lib/format";
 import { MigrationCancelControls } from "./MigrationCancelControls";
 
@@ -19,6 +22,9 @@ export function GovernancePanel({
 }) {
   const { t, i18n } = useTranslation();
   const { data, isLoading, isError, refetch } = useGovernanceState();
+  // Held here, not in the cancel controls: the refetch after a cancel finds no
+  // migration and unmounts them, which would drop the confirmation and link.
+  const [cancelHash, setCancelHash] = useState<string | null>(null);
 
   const usdc = (stroops: string) =>
     formatNumber(Number(stroops) / STROOPS_PER_USDC, i18n.language, {
@@ -55,6 +61,36 @@ export function GovernancePanel({
               <p className="text-xs text-gray-400 mb-2">
                 {t("admin.governance.migration")}
               </p>
+              {cancelHash && (
+                <div
+                  className="mb-3 space-y-2 rounded-xl border border-gray-800 bg-gray-900/50 p-4"
+                  data-testid="migration-cancel-success"
+                >
+                  <p className="text-xs text-emerald-400">
+                    {t("admin.governance.cancelSuccess")}
+                  </p>
+                  <a
+                    href={getTransactionExplorerUrl(
+                      APP_NETWORK.network,
+                      cancelHash
+                    )}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    data-testid="migration-cancel-explorer-link"
+                    className="block text-xs text-blue-400 hover:text-blue-300"
+                  >
+                    {t("admin.governance.viewTx")}
+                  </a>
+                  <button
+                    type="button"
+                    onClick={() => setCancelHash(null)}
+                    data-testid="migration-cancel-dismiss"
+                    className="rounded-lg border border-gray-700 px-3 py-1.5 text-xs font-medium text-gray-300 hover:bg-gray-800"
+                  >
+                    {t("admin.governance.close")}
+                  </button>
+                </div>
+              )}
               {data.migration === null ? (
                 <p
                   className="text-sm text-paper"
@@ -67,7 +103,10 @@ export function GovernancePanel({
                   migration={data.migration}
                   usdc={usdc}
                   vaultId={vaultId}
-                  onCancelled={() => void refetch()}
+                  onCancelled={(txHash) => {
+                    setCancelHash(txHash);
+                    void refetch();
+                  }}
                 />
               )}
             </section>
@@ -129,7 +168,7 @@ function MigrationDetails({
   >["migration"] & {};
   usdc: (stroops: string) => string;
   vaultId: string;
-  onCancelled: () => void;
+  onCancelled: (txHash: string) => void;
 }) {
   const { t } = useTranslation();
   const remaining = Math.max(

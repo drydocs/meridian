@@ -115,6 +115,36 @@ export async function buildCoordinatorWithdrawTx(
 }
 
 /**
+ * Build an unsigned withdrawal transaction that calls the coordinator vault's
+ * `withdraw_assets(caller, assets, max_shares_in)` function. The vault burns
+ * whatever mUSDC shares pay out exactly `assets` of USDC (net of the
+ * performance fee, and within 1 stroop of rounding).
+ *
+ * `maxSharesIn` is the slippage guard: the contract rejects the transaction
+ * with `MaxSharesExceeded` if more shares than this would be burned.
+ */
+export async function buildCoordinatorWithdrawAssetsTx(
+  config: CoordinatorConfig,
+  walletAddress: string,
+  assets: bigint,
+  maxSharesIn: bigint
+): Promise<{ xdr: string; fee: string; simulationResult: string }> {
+  if (assets <= 0n) throw new Error("assets must be positive");
+  if (maxSharesIn < 0n) throw new Error("maxSharesIn must be non-negative");
+  const contract = new Contract(config.contractId);
+  return prepareSorobanTxWithResult(
+    config.network,
+    walletAddress,
+    contract.call(
+      "withdraw_assets",
+      Address.fromString(walletAddress).toScVal(),
+      i128(assets),
+      i128(maxSharesIn)
+    )
+  );
+}
+
+/**
  * Read the caller's current position in the coordinator vault via read-only
  * simulation. Returns `[]` when the address holds no shares.
  *
