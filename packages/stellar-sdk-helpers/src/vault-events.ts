@@ -314,7 +314,13 @@ export function sharesBurnedFromSimulation(
     if (!diagnostic.inSuccessfulContractCall()) continue;
     const event = diagnostic.event();
     const emitter = event.contractId();
-    if (!emitter || StrKey.encodeContract(emitter) !== vaultContractId) {
+    // The XDR typings model a contract id as an opaque array; at runtime it
+    // is the raw 32-byte buffer.
+    if (
+      !emitter ||
+      StrKey.encodeContract(Buffer.from(emitter as unknown as Uint8Array)) !==
+        vaultContractId
+    ) {
       continue;
     }
     const body = event.body().v0();

@@ -246,7 +246,9 @@ describe("sharesBurnedFromSimulation", () => {
       inSuccessfulContractCall: options.inSuccessfulContractCall ?? true,
       event: new xdr.ContractEvent({
         ext: new xdr.ExtensionPoint(0),
-        contractId: StrKey.decodeContract(options.contractId ?? VAULT_ID),
+        contractId: StrKey.decodeContract(
+          options.contractId ?? VAULT_ID
+        ) as never,
         type: xdr.ContractEventType.contract(),
         body: new xdr.ContractEventBody(
           0,
