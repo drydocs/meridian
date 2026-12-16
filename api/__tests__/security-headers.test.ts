@@ -81,6 +81,50 @@ describe("vercel.json security headers", () => {
     }
   });
 
+  describe("WalletConnect relay", () => {
+    const RELAY = "wss://relay.walletconnect.org";
+    // The enforced app policy before the relay was added.
+    const APP_POLICY_WITHOUT_RELAY =
+      "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self' https://horizon.stellar.org https://horizon-testnet.stellar.org https://ewqw4hx7oa.execute-api.us-east-1.amazonaws.com https://*.ingest.sentry.io https://*.ingest.us.sentry.io; frame-src 'none'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'";
+
+    const appPolicy = need(
+      rule("/:base(app|admin)/:path*"),
+      "Content-Security-Policy"
+    );
+
+    it("is allowed in connect-src of the enforced app policy", () => {
+      expect(directive(appPolicy, "connect-src").split(" ")).toContain(RELAY);
+    });
+
+    it("changes nothing else in the app policy", () => {
+      expect(appPolicy.replace(` ${RELAY}`, "")).toBe(APP_POLICY_WITHOUT_RELAY);
+      expect(directive(appPolicy, "frame-src")).toBe("frame-src 'none'");
+      expect(directive(appPolicy, "object-src")).toBe("object-src 'none'");
+    });
+
+    it("is not in any other route's policy", () => {
+      const others = rules
+        .filter((entry) => entry.source !== "/:base(app|admin)/:path*")
+        .flatMap((entry) =>
+          entry.headers
+            .filter((header) =>
+              header.key.startsWith("Content-Security-Policy")
+            )
+            .map((header) => ({ source: entry.source, value: header.value }))
+        );
+      expect(others.length).toBeGreaterThan(0);
+      for (const { source, value } of others) {
+        expect({
+          source,
+          relay: value.includes("relay.walletconnect"),
+        }).toEqual({
+          source,
+          relay: false,
+        });
+      }
+    });
+  });
+
   describe.each(["/", "/index.html"])("landing page %s", (source) => {
     const headers = rule(source);
     const policy = need(headers, "Content-Security-Policy-Report-Only");
