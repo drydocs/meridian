@@ -8,11 +8,11 @@ import {
 import type { MarketRegime } from "@meridian/strategies";
 import {
   STRATEGY_PARAM_FIELDS,
+  applyRegime,
   defaultFormValues,
   defaultParams,
   hasParamFields,
   parseAssetList,
-  presetValues,
   registeredStrategyIds,
   registeredVersion,
   toScenarioInput,
@@ -20,9 +20,13 @@ import {
 } from "../lib/scenario-form";
 import type { ScenarioFormValues } from "../lib/scenario-form";
 import { formatDecimal } from "../lib/format";
-import { runScenario } from "../lib/scenario-run";
+import { regimeAssetModel, runScenario } from "../lib/scenario-run";
 import { RiskMetricsPanel } from "../components/RiskMetricsPanel";
-import type { ScenarioRun, ScenarioRunError } from "../lib/scenario-run";
+import type {
+  AssetMarketModel,
+  ScenarioRun,
+  ScenarioRunError,
+} from "../lib/scenario-run";
 
 export interface SingleRunViewProps {
   /**
@@ -194,8 +198,25 @@ export function SingleRunView({
 
   const selectRegime = (event: ChangeEvent<HTMLSelectElement>) => {
     const regime = event.target.value as MarketRegime;
-    setValues((current) => presetValues(regime, current.strategyId));
+    setValues((current) => applyRegime(current, regime));
   };
+
+  const setAssetMarket =
+    (asset: string, field: keyof AssetMarketModel) =>
+    (event: ChangeEvent<HTMLInputElement>) => {
+      const { value } = event.target;
+      setValues((current) => {
+        const existing =
+          current.marketAssets[asset] ?? regimeAssetModel(current.regime);
+        return {
+          ...current,
+          marketAssets: {
+            ...current.marketAssets,
+            [asset]: { ...existing, [field]: value },
+          },
+        };
+      });
+    };
 
   // A failed submission invalidates the previous run: the form no longer
   // describes it, so it must not stay on screen next to the error.
@@ -280,6 +301,8 @@ export function SingleRunView({
   );
 
   const paramFields = STRATEGY_PARAM_FIELDS[values.strategyId] ?? [];
+  const assetList = Array.from(new Set(parseAssetList(values.assets)));
+  const fallbackAssetModel = regimeAssetModel(values.regime);
 
   return (
     <div className="view" data-testid="view-single-run">
@@ -305,7 +328,7 @@ export function SingleRunView({
               label="Regime preset"
               path="market.regime"
               error={undefined}
-              hint="Resets the fields below to the engine's regime scenario."
+              hint="Fills the market model fields from the engine's regime scenario."
             >
               {(props) => (
                 <select
@@ -369,6 +392,71 @@ export function SingleRunView({
             selected sources. No network request is made.
           </p>
         </fieldset>
+
+        {assetList.length > 0 && (
+          <fieldset
+            className="scenario-form__group"
+            data-testid="market-model-fieldset"
+          >
+            <legend className="scenario-form__legend">Market model</legend>
+            {assetList.map((asset) => {
+              const model = values.marketAssets[asset] ?? fallbackAssetModel;
+              return (
+                <div
+                  key={asset}
+                  className="form-grid"
+                  data-testid={`market-model-${asset}`}
+                >
+                  <Field
+                    label={`${asset} start price`}
+                    path={`market.${asset}.startPrice`}
+                    error={errorFor(errors, `market.${asset}.startPrice`)}
+                  >
+                    {(props) => (
+                      <input
+                        {...props}
+                        className="field__control field__control--mono"
+                        value={model.startPrice}
+                        onChange={setAssetMarket(asset, "startPrice")}
+                        data-testid={`input-market-${asset}-startPrice`}
+                      />
+                    )}
+                  </Field>
+                  <Field
+                    label={`${asset} drift`}
+                    path={`market.${asset}.drift`}
+                    error={errorFor(errors, `market.${asset}.drift`)}
+                  >
+                    {(props) => (
+                      <input
+                        {...props}
+                        className="field__control field__control--mono"
+                        value={model.drift}
+                        onChange={setAssetMarket(asset, "drift")}
+                        data-testid={`input-market-${asset}-drift`}
+                      />
+                    )}
+                  </Field>
+                  <Field
+                    label={`${asset} volatility`}
+                    path={`market.${asset}.volatility`}
+                    error={errorFor(errors, `market.${asset}.volatility`)}
+                  >
+                    {(props) => (
+                      <input
+                        {...props}
+                        className="field__control field__control--mono"
+                        value={model.volatility}
+                        onChange={setAssetMarket(asset, "volatility")}
+                        data-testid={`input-market-${asset}-volatility`}
+                      />
+                    )}
+                  </Field>
+                </div>
+              );
+            })}
+          </fieldset>
+        )}
 
         <fieldset className="scenario-form__group">
           <legend className="scenario-form__legend">Capital and seed</legend>
