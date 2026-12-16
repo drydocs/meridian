@@ -27,6 +27,8 @@ vi.mock("@meridian/stellar-sdk-helpers", async (importOriginal) => {
     InsufficientFeeError: actual.InsufficientFeeError,
     InsufficientXlmError: actual.InsufficientXlmError,
     OnChainFailureError: actual.OnChainFailureError,
+    InvalidTransactionError: actual.InvalidTransactionError,
+    TransactionOutcomeUnknownError: actual.TransactionOutcomeUnknownError,
     MissingTrustlineError: actual.MissingTrustlineError,
     resolvePositions: vi.fn(),
     getLatestLedgerSequence: vi.fn(async () => 100),
