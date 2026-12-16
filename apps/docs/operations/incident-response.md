@@ -40,12 +40,47 @@ webhook required):
 - `getRpcAdminHistory` (`packages/stellar-sdk-helpers/src/admin-history.ts`)
   is the library function the alert keeper itself calls, filtering the
   vault's events server-side by the RPC. There is no HTTP endpoint wrapping
-  it for ad-hoc queries yet, so using it directly means writing a small
-  script against `packages/stellar-sdk-helpers` rather than curling
-  anything. That is reasonable during an active incident if a block
-  explorer's UI isn't giving you what you need (raw event data, a specific
-  ledger range), but don't reach for it as step one when the explorer link
-  above already answers "did anything happen."
+  it for ad-hoc queries, so use the evidence-collection script below rather
+  than writing one during an incident. That is reasonable during an active
+  incident if a block explorer's UI isn't giving you what you need (raw
+  event data, a specific ledger range), but don't reach for it as step one
+  when the explorer link above already answers "did anything happen."
+
+To collect a full evidence bundle for a vault and ledger range:
+
+```sh
+pnpm tsx scripts/incident-snapshot.ts \
+  --network mainnet \
+  --vault CBRAD5MD7CCXNXRLRGTRKG4NNZKR3N643VUEBNJGWB2L6KLZDLFWMXHQ \
+  --from-ledger 1234567 --to-ledger 1234999 \
+  --api-base-url https://usemeridian.vercel.app
+```
+
+`--network`, `--vault`, `--from-ledger`, `--to-ledger` and `--api-base-url`
+are all required; a missing one prints the usage line and exits with code 2.
+The script is read-only: it never loads a secret key, never signs, and never
+submits a transaction. It writes one directory per run to
+`incident-snapshots/<network>-<vault>-<UTC timestamp>/` (git-ignored),
+containing:
+
+- `snapshot.json` - the manifest: run parameters, one summary per source,
+  any source failures under `errors`, and the names (never values) of the
+  `MERIDIAN_` environment variables that were set.
+- `timeline.md` - admin actions and vault events merged in ascending ledger
+  order, one line per event, each with its transaction hash.
+- `admin-actions.json`, `vault-events.json`, `vault-views.json`,
+  `keeper-health.json`, `deployed-contracts.json` - the raw evidence for
+  each source (`get_admin`, `get_pending_admin`, `is_paused`, `get_adapter`,
+  `get_config`, `get_total_assets`, `get_total_shares`, `get_share_price`
+  and `get_migration_snapshot` in `vault-views.json`; the
+  `/api/v1/keepers/health` response in `keeper-health.json`; and the
+  network's entry from `packages/shared/deployed-contracts.json`).
+
+A source that fails or times out is listed in `snapshot.json` under
+`errors`, every other source is still written, and the script exits with
+code 1 so the incomplete bundle is impossible to miss. Attach the directory
+to the incident record before resolving it.
+
 - `get_migration_snapshot()` is directly callable read-only against the
   vault (any Stellar client, no special authority) and is the fastest way to
   confirm whether a `begin_migration` is currently pending and what it

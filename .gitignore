@@ -19,3 +19,6 @@ apps/web/playwright-report/
 apps/web/blob-report/
 .vercel
 .env*
+
+# Incident evidence bundles written by scripts/incident-snapshot.ts
+incident-snapshots/
