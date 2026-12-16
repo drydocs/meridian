@@ -320,5 +320,30 @@
       "admin": "Admin Dashboard — Meridian",
       "notFound": "Page not found — Meridian"
     }
+  },
+
+  "readiness": {
+    "title": "Deposit readiness",
+    "checking": "Checking...",
+    "unknown": "Unable to check",
+    "ready": "Ready",
+    "accepted": "Accepted",
+    "trustlineMissing": "Trustline not added",
+    "addTrustline": "Add trustline",
+    "addingTrustline": "Adding...",
+    "usdcZero": "Send USDC to your wallet first.",
+    "usdcAvailable": "{{amount}} USDC available",
+    "usdcOpenOffers": "{{held}} USDC held in open sell offers. {{available}} available",
+    "xlmNeeded": "Need {{amount}} more XLM above account reserve for fees.",
+    "riskDisclosureRequired": "Risk disclosure must be accepted.",
+    "reviewDisclosure": "Review",
+    "blockedBy": "Deposit blocked by: {{items}}",
+    "items": {
+      "usdcBalance": "USDC balance",
+      "usdcTrustline": "USDC trustline",
+      "musdcTrustline": "mUSDC trustline",
+      "xlmFees": "XLM for fees",
+      "riskDisclosure": "Risk disclosure"
+    }
   }
 }

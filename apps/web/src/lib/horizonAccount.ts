@@ -6,6 +6,21 @@ export function horizonUrlFor(network: string) {
 
 const HORIZON_TIMEOUT_MS = 15_000;
 
+export interface HorizonAccountBalance {
+  asset_type: string;
+  asset_code?: string;
+  asset_issuer?: string;
+  balance: string;
+  selling_liabilities?: string;
+}
+
+export interface HorizonAccount {
+  balances: HorizonAccountBalance[];
+  subentry_count?: number;
+  num_sponsoring?: number;
+  num_sponsored?: number;
+}
+
 /**
  * Reads an account from Horizon. A 404 means the account does not exist on
  * that network yet; it resolves to an empty balance list when
@@ -15,18 +30,11 @@ export async function fetchBalances(
   publicKey: string,
   network: string,
   { missingAsEmpty = false }: { missingAsEmpty?: boolean } = {}
-) {
+): Promise<HorizonAccount | null> {
   const res = await fetch(`${horizonUrlFor(network)}/accounts/${publicKey}`, {
     signal: AbortSignal.timeout(HORIZON_TIMEOUT_MS),
   });
   if (res.status === 404 && missingAsEmpty) return { balances: [] };
   if (!res.ok) return null;
-  return (await res.json()) as {
-    balances: {
-      asset_type: string;
-      asset_code?: string;
-      asset_issuer?: string;
-      balance: string;
-    }[];
-  };
+  return (await res.json()) as HorizonAccount;
 }

@@ -320,5 +320,30 @@
       "admin": "Tableau de bord admin — Meridian",
       "notFound": "Page introuvable — Meridian"
     }
+  },
+
+  "readiness": {
+    "title": "Préparation au dépôt",
+    "checking": "Vérification...",
+    "unknown": "Impossible de vérifier",
+    "ready": "Prêt",
+    "accepted": "Accepté",
+    "trustlineMissing": "Ligne de confiance manquante",
+    "addTrustline": "Ajouter la ligne de confiance",
+    "addingTrustline": "Ajout...",
+    "usdcZero": "Envoyez d'abord des USDC vers votre portefeuille.",
+    "usdcAvailable": "{{amount}} USDC disponibles",
+    "usdcOpenOffers": "{{held}} USDC bloqués dans des offres de vente ouvertes. {{available}} disponibles",
+    "xlmNeeded": "Il manque {{amount}} XLM au-dessus de la réserve pour les frais.",
+    "riskDisclosureRequired": "La déclaration de risques doit être acceptée.",
+    "reviewDisclosure": "Consulter",
+    "blockedBy": "Dépôt bloqué par : {{items}}",
+    "items": {
+      "usdcBalance": "Solde USDC",
+      "usdcTrustline": "Ligne de confiance USDC",
+      "musdcTrustline": "Ligne de confiance mUSDC",
+      "xlmFees": "XLM pour les frais",
+      "riskDisclosure": "Déclaration de risques"
+    }
   }
 }
