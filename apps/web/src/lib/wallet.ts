@@ -185,6 +185,8 @@ export interface WalletCallOptions {
   signal?: AbortSignal;
   /** Overrides {@link WALLET_TIMEOUTS} for this call. */
   timeoutMs?: number;
+  /** Receives the WalletConnect pairing URI while awaiting mobile approval. */
+  onPairingUri?: (uri: string) => void;
 }
 
 /** Typed timeout so callers can distinguish "slow wallet" from a real error. */
@@ -213,7 +215,7 @@ export class WalletCancelledError extends Error {
  * settles first wins; the underlying wallet promise may keep running (the
  * SDKs expose no cancellation API), but its eventual result is ignored.
  */
-function withWalletDeadline<T>(
+export function withWalletDeadline<T>(
   operation: WalletOperation,
   task: () => T | Promise<T>,
   options: WalletCallOptions = {}
