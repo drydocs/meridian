@@ -87,6 +87,17 @@ test.describe("Automated Accessibility Gate (#1305)", () => {
       await checkA11y(page, "Status Page");
     });
 
+    test("Activity page has zero critical or serious violations", async ({
+      page,
+      mockWallet,
+    }) => {
+      await mockWallet();
+      await page.goto("./activity");
+      await expect(page.locator("h1")).toBeVisible();
+
+      await checkA11y(page, "Activity Page");
+    });
+
     test("Admin login page has zero critical or serious violations", async ({
       page,
       mockWallet,

@@ -1,6 +1,7 @@
 {
   "header": {
-    "title": "Meridian"
+    "title": "Meridian",
+    "activity": "Activity"
   },
 
   "toasts": {
@@ -302,6 +303,7 @@
     "receipt": "Transaction receipt",
     "dismiss": "Dismiss receipt",
     "viewTx": "View tx",
+    "viewAll": "View all activity",
     "actions": {
       "deposit": "Deposited",
       "withdraw": "Withdrew"
@@ -310,6 +312,28 @@
       "pending": "Pending",
       "confirmed": "Confirmed",
       "failed": "Failed"
+    },
+    "page": {
+      "title": "Activity",
+      "subtitle": "Full local transaction history and exportable earnings records.",
+      "backToDashboard": "Dashboard",
+      "connectPrompt": "Connect your wallet to view and export your activity.",
+      "filtersLabel": "Filter activity",
+      "actionLabel": "Action",
+      "allActions": "All actions",
+      "statusLabel": "Status",
+      "allStatuses": "All statuses",
+      "vaultLabel": "Vault",
+      "allVaults": "All vaults",
+      "fromDateLabel": "From date",
+      "toDateLabel": "To date",
+      "showingCount": "Showing {{shown}} of {{total}} transactions",
+      "clearHistory": "Clear history",
+      "empty": "No matching activity found.",
+      "loadMore": "Load more",
+      "unknownDate": "Unknown date",
+      "downloadTransactionsCsv": "Download transactions CSV",
+      "downloadEarningsCsv": "Download earnings CSV"
     }
   },
 
@@ -317,6 +341,7 @@
     "titles": {
       "dashboard": "Dashboard — Meridian",
       "status": "Protocol Status — Meridian",
+      "activity": "Activity — Meridian",
       "admin": "Admin Dashboard — Meridian",
       "notFound": "Page not found — Meridian"
     }
