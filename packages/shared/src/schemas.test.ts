@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import {
   DepositRequestSchema,
   WithdrawRequestSchema,
+  WithdrawAssetsRequestSchema,
   TrustlineRequestSchema,
   SubmitRequestSchema,
   QuoteRequestSchema,
@@ -247,5 +248,108 @@ describe("formatZodError", () => {
     expect(formatZodError(result.error)).toBe(
       "walletAddress: Invalid input: expected string, received undefined; vaultId: Invalid input: expected string, received undefined; amount: Invalid input: expected string, received undefined; riskAcknowledged: Invalid input: expected true"
     );
+  });
+});
+
+describe("WithdrawAssetsRequestSchema", () => {
+  const base = { walletAddress: VALID_ADDRESS, vaultId: "meridian-usdc" };
+
+  it("accepts an exact USDC amount without a share cap", () => {
+    const result = WithdrawAssetsRequestSchema.safeParse({
+      ...base,
+      assets: "12.5",
+    });
+    expect(result.success).toBe(true);
+  });
+
+  it("accepts an explicit max_shares_in", () => {
+    const result = WithdrawAssetsRequestSchema.safeParse({
+      ...base,
+      assets: "12.5",
+      max_shares_in: "13",
+    });
+    expect(result.success).toBe(true);
+  });
+
+  it("requires assets", () => {
+    const result = WithdrawAssetsRequestSchema.safeParse(base);
+    expect(result.success).toBe(false);
+    if (!result.success) {
+      expect(formatZodError(result.error)).toContain("assets:");
+    }
+  });
+
+  it.each(["0", "0.0000000", "-1", "1.123456789", "1e3", "abc", ""])(
+    "rejects the assets value %j",
+    (assets) => {
+      expect(
+        WithdrawAssetsRequestSchema.safeParse({ ...base, assets }).success
+      ).toBe(false);
+    }
+  );
+
+  it("accepts the smallest amount, one stroop", () => {
+    expect(
+      WithdrawAssetsRequestSchema.safeParse({ ...base, assets: "0.0000001" })
+        .success
+    ).toBe(true);
+  });
+
+  it("rejects a malformed max_shares_in", () => {
+    expect(
+      WithdrawAssetsRequestSchema.safeParse({
+        ...base,
+        assets: "1",
+        max_shares_in: "-3",
+      }).success
+    ).toBe(false);
+  });
+
+  it("rejects a malformed wallet address", () => {
+    expect(
+      WithdrawAssetsRequestSchema.safeParse({
+        ...base,
+        walletAddress: "nope",
+        assets: "1",
+      }).success
+    ).toBe(false);
+  });
+});
+
+describe("QuoteRequestSchema withdraw_assets", () => {
+  const base = { walletAddress: VALID_ADDRESS, vaultId: "meridian-usdc" };
+
+  it("accepts a withdraw_assets quote with assets", () => {
+    expect(
+      QuoteRequestSchema.safeParse({
+        ...base,
+        action: "withdraw_assets",
+        assets: "5",
+      }).success
+    ).toBe(true);
+  });
+
+  it("requires assets for a withdraw_assets quote", () => {
+    const result = QuoteRequestSchema.safeParse({
+      ...base,
+      action: "withdraw_assets",
+      shares: "5",
+    });
+    expect(result.success).toBe(false);
+    if (!result.success) {
+      expect(formatZodError(result.error)).toContain(
+        "assets: assets is required for withdraw_assets quotes"
+      );
+    }
+  });
+
+  it("rejects a zero assets amount", () => {
+    expect(
+      QuoteRequestSchema.safeParse({
+        ...base,
+        action: "withdraw_assets",
+        assets: "0",
+      }).success
+    ).toBe(false);
   });
 });

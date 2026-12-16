@@ -36,6 +36,7 @@ export function TransactionSimulationDialog() {
   if (!request) return null;
 
   const isDeposit = request.operation === "deposit";
+  const isExactUsdc = request.operation === "withdraw_assets";
   const resultUnit = isDeposit ? "mUSDC" : request.asset;
   const row = (label: string, value: string) => (
     <div className="flex justify-between gap-4">
@@ -90,7 +91,7 @@ export function TransactionSimulationDialog() {
             )}
             {row(
               t("vaultPanel.simulation.amount"),
-              `${request.amount} ${isDeposit ? request.asset : "mUSDC"}`
+              `${request.amount} ${isDeposit || isExactUsdc ? request.asset : "mUSDC"}`
             )}
             {row(
               t(
@@ -104,12 +105,27 @@ export function TransactionSimulationDialog() {
               t("vaultPanel.simulation.fee"),
               `${formatStroops(built.fee, i18n.language)} XLM`
             )}
-            {row(
-              t("vaultPanel.simulation.minimumReceived"),
-              request.minimumReceived === undefined
-                ? "-"
-                : `${request.minimumReceived} ${resultUnit}`
-            )}
+            {isExactUsdc
+              ? row(
+                  t("vaultPanel.simulation.sharesToBurn"),
+                  built.sharesToBurn === undefined
+                    ? "-"
+                    : `${built.sharesToBurn} mUSDC`
+                )
+              : null}
+            {isExactUsdc
+              ? row(
+                  t("vaultPanel.simulation.maximumShares"),
+                  built.maxSharesIn === undefined
+                    ? "-"
+                    : `${built.maxSharesIn} mUSDC`
+                )
+              : row(
+                  t("vaultPanel.simulation.minimumReceived"),
+                  request.minimumReceived === undefined
+                    ? "-"
+                    : `${request.minimumReceived} ${resultUnit}`
+                )}
           </dl>
         ) : null}
 

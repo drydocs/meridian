@@ -7,8 +7,14 @@ import {
   parseMoneyInput,
 } from "../../lib/format";
 
+/** What the amount box means: USDC to receive, or mUSDC shares to burn. */
+export type WithdrawMode = "usdc" | "shares";
+
 interface WithdrawTabProps {
   amount: string;
+  // Defaults to receiving an exact USDC amount.
+  mode?: WithdrawMode;
+  onModeChange?: (mode: WithdrawMode) => void;
   onAmountChange: (value: string) => void;
   onAmountKeyDown: (e: React.KeyboardEvent<HTMLInputElement>) => void;
   // The vault this position belongs to. Undefined when the vault list does
@@ -28,6 +34,8 @@ interface WithdrawTabProps {
 
 export function WithdrawTab({
   amount,
+  mode = "usdc",
+  onModeChange,
   onAmountChange,
   onAmountKeyDown,
   vault,
@@ -41,6 +49,11 @@ export function WithdrawTab({
   onSubmit,
 }: WithdrawTabProps) {
   const { t, i18n } = useTranslation();
+  const isUsdcMode = mode === "usdc";
+  // The most the box accepts: the position's USDC value, or its share count.
+  const limit = isUsdcMode
+    ? (position?.deposited ?? 0)
+    : (position?.shares ?? 0);
   const canonicalAmount = parseMoneyInput(amount, i18n.language);
   const numericAmount = canonicalAmount ? Number(canonicalAmount) : NaN;
   const amountError =
@@ -50,12 +63,13 @@ export function WithdrawTab({
         ? "invalid"
         : numericAmount <= 0
           ? "nonPositive"
-          : numericAmount > (position?.shares ?? 0)
+          : numericAmount > limit
             ? "exceedsPosition"
             : null;
   const showError = amountError !== null;
   const suffix = idSuffix ? `-${idSuffix}` : "";
   const errorId = `withdraw-amount-error${suffix}`;
+  const modes: WithdrawMode[] = ["usdc", "shares"];
 
   return (
     <div className="space-y-4">
@@ -63,6 +77,30 @@ export function WithdrawTab({
         <p className="text-sm text-gray-400 py-2">{t("vaultPanel.position")}</p>
       ) : (
         <>
+          <div
+            role="group"
+            aria-label={t("vaultPanel.withdrawMode.label")}
+            className="grid grid-cols-2 gap-1 rounded-full border border-gray-700 bg-night/60 p-1"
+          >
+            {modes.map((option) => (
+              <button
+                key={option}
+                type="button"
+                data-testid={`vault-withdraw-mode-${option}${suffix}`}
+                aria-pressed={mode === option}
+                onClick={() => {
+                  if (mode !== option) onModeChange?.(option);
+                }}
+                className={`min-h-11 rounded-full px-3 text-xs font-medium transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-emerald-400 focus-visible:outline-none ${
+                  mode === option
+                    ? "bg-settled text-night"
+                    : "text-gray-400 hover:text-paper"
+                }`}
+              >
+                {t(`vaultPanel.withdrawMode.${option}`)}
+              </button>
+            ))}
+          </div>
           <div>
             <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
               <span className="text-xs font-medium text-gray-400">
@@ -72,20 +110,20 @@ export function WithdrawTab({
                 data-testid={`vault-withdraw-max${suffix}`}
                 onClick={() =>
                   onAmountChange(
-                    formatMoneyInput(position!.shares.toFixed(7), i18n.language)
+                    formatMoneyInput(limit.toFixed(7), i18n.language)
                   )
                 }
                 className="inline-flex min-h-11 min-w-11 items-center justify-center rounded px-2 text-xs text-settled hover:text-emerald-400 transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-emerald-400 focus-visible:outline-none"
               >
                 {t("vaultPanel.max")}:{" "}
-                {formatNumber(position!.shares, i18n.language, {
+                {formatNumber(limit, i18n.language, {
                   minimumFractionDigits: 2,
                   maximumFractionDigits: 2,
                 })}
               </button>
             </div>
             <AmountInput
-              currency="mUSDC"
+              currency={isUsdcMode ? "USDC" : "mUSDC"}
               value={amount}
               onChange={onAmountChange}
               onKeyDown={onAmountKeyDown}

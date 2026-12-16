@@ -4,6 +4,7 @@ import {
   buildDepositTx,
   buildSetPausedTx,
   buildWithdrawTx,
+  buildWithdrawAssetsTx,
   getLatestLedgerSequence,
   resolvePositions,
 } from "./orchestration";
@@ -68,6 +69,11 @@ vi.mock("./coordinator", () => ({
     fee: "200",
     simulationResult: "99500000",
   })),
+  buildCoordinatorWithdrawAssetsTx: vi.fn(async () => ({
+    xdr: "COORDINATOR_WITHDRAW_ASSETS_XDR",
+    fee: "200",
+    simulationResult: "50000000",
+  })),
   fetchCoordinatorPosition: vi.fn(async (_config: unknown, vaultId: string) =>
     vaultId === "meridian-usdc" ? [MERIDIAN_USDC] : [MERIDIAN_EURC]
   ),
@@ -77,6 +83,7 @@ import {
   buildCoordinatorDepositTx,
   buildCoordinatorSetPausedTx,
   buildCoordinatorWithdrawTx,
+  buildCoordinatorWithdrawAssetsTx,
   fetchCoordinatorPosition,
 } from "./coordinator";
 
@@ -131,6 +138,36 @@ describe("buildDepositTx", () => {
     await expect(
       buildDepositTx("unknown-vault", WALLET, "10", network)
     ).rejects.toThrow(/Vault not found/);
+  });
+});
+
+describe("buildWithdrawAssetsTx", () => {
+  it("routes an exact-USDC withdrawal through buildCoordinatorWithdrawAssetsTx", async () => {
+    const result = await buildWithdrawAssetsTx(
+      "meridian-usdc",
+      WALLET,
+      "5",
+      "5.1",
+      network
+    );
+    expect(result).toEqual({
+      xdr: "COORDINATOR_WITHDRAW_ASSETS_XDR",
+      fee: "200",
+      simulationResult: "50000000",
+    });
+    expect(buildCoordinatorWithdrawAssetsTx).toHaveBeenCalledWith(
+      { contractId: VAULT_CONTRACT, network },
+      WALLET,
+      50_000_000n,
+      51_000_000n
+    );
+  });
+
+  it("throws for a vault not in KNOWN_POOLS", async () => {
+    await expect(
+      buildWithdrawAssetsTx("unknown-vault", WALLET, "5", "5", network)
+    ).rejects.toThrow(/Vault not found/);
+    expect(buildCoordinatorWithdrawAssetsTx).not.toHaveBeenCalled();
   });
 });
 
