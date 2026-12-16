@@ -6,10 +6,20 @@ Admin page access is gated by comparing the connected wallet with the vault's
 on-chain admin address, fetched with `fetchVaultAdmin()` in `AdminLogin.tsx`.
 This is a frontend visibility gate, not server-side authorization.
 
-| Variable          | Required | Default | Description                                                                                                                       |
-| ----------------- | -------- | ------- | --------------------------------------------------------------------------------------------------------------------------------- |
-| `VITE_API_URL`    | No       | `""`    | Base URL of the API server. Empty means same origin. In local dev, Vite proxies `/api` to `localhost:3001` so this is not needed. |
-| `VITE_SENTRY_DSN` | No       | `""`    | Public Sentry browser DSN. Empty disables error reporting, including in local development.                                        |
+| Variable                        | Required | Default | Description                                                                                                                                                |
+| ------------------------------- | -------- | ------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `VITE_API_URL`                  | No       | `""`    | Base URL of the API server. Empty means same origin. In local dev, Vite proxies `/api` to `localhost:3001` so this is not needed.                          |
+| `VITE_SENTRY_DSN`               | No       | `""`    | Public Sentry browser DSN. Empty disables error reporting, including in local development.                                                                 |
+| `VITE_WALLETCONNECT_PROJECT_ID` | No       | `""`    | WalletConnect project id, created in the WalletConnect dashboard. Empty or whitespace means WalletConnect is not configured and `getSignClient()` rejects. |
+
+### WalletConnect
+
+`VITE_WALLETCONNECT_PROJECT_ID` is the project id from the WalletConnect
+dashboard. The maintainer creates it and sets it in the Vercel environment; the
+app only reads it. The WalletConnect sign client is loaded on first use from
+`apps/web/src/lib/walletconnect/client.ts`, so it adds nothing to the initial
+bundle. The enforced app policy allows its relay, `wss://relay.walletconnect.org`,
+in `connect-src`; no other route's policy does.
 
 ### Sentry error reporting
 
