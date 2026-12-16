@@ -308,21 +308,63 @@ async function fetchLiveDeployment(
   return { vault, blendAdapter, defindexAdapter, musdc };
 }
 
+function resolveActiveAdapter(
+  deployment: NetworkDeployment
+): { label: "blendAdapter" | "defindexAdapter"; address: string } {
+  const active = deployment.expectedState.activeAdapter;
+  if (active === deployment.blendAdapter.address) {
+    return { label: "blendAdapter", address: deployment.blendAdapter.address };
+  }
+  if (
+    deployment.defindexAdapter &&
+    active === deployment.defindexAdapter.address
+  ) {
+    return {
+      label: "defindexAdapter",
+      address: deployment.defindexAdapter.address,
+    };
+  }
+  throw new Error(
+    "expectedState.activeAdapter (" +
+      active +
+      ") does not match any recorded adapter in the manifest"
+  );
+}
+
 async function verifyLiveState(manifest: DeploymentManifest): Promise<void> {
   let failed = false;
   for (const network of DEPLOYMENT_NETWORKS) {
-    console.log("Reading live " + network + " deployment...");
-    const live = await fetchLiveDeployment(
-      manifest.contracts[network],
-      network
+    const deployment = manifest.contracts[network];
+    const activeAdapter = resolveActiveAdapter(deployment);
+    console.log(
+      "Reading live " +
+        network +
+        " deployment (active adapter: " +
+        activeAdapter.label +
+        " " +
+        activeAdapter.address +
+        ")..."
     );
-    const mismatches = deploymentStateMismatches(
-      manifest.contracts[network],
-      live
-    );
+    const live = await fetchLiveDeployment(deployment, network);
+    const mismatches = deploymentStateMismatches(deployment, live);
+    const liveAdapter = live.vault.storage.ADAPTER;
+    if (liveAdapter !== activeAdapter.address) {
+      const activeMismatch =
+        "vault.activeAdapter (" +
+        activeAdapter.label +
+        "): expected " +
+        activeAdapter.address +
+        ", found " +
+        String(liveAdapter ?? null);
+      if (!mismatches.some((m) => m.startsWith("vault.activeAdapter:"))) {
+        mismatches.push(activeMismatch);
+      }
+    }
     if (mismatches.length === 0) {
       console.log(
-        "  OK: bytecode, wiring, admin, treasury, and pause state match."
+        "  OK: bytecode, wiring, admin, treasury, pause state, and active " +
+          activeAdapter.label +
+          " match."
       );
       continue;
     }
