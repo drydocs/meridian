@@ -53,6 +53,19 @@ describe("mapError", () => {
       "Deposits are currently paused. Try again later.",
       "errors.depositsPaused",
     ],
+    ["Enter an amount greater than zero.", "errors.zeroAmount"],
+    [
+      "This deposit is too small to receive any shares. Deposit a larger amount.",
+      "errors.depositTooSmall",
+    ],
+    [
+      "The vault has no shares to withdraw against.",
+      "errors.noSharesOutstanding",
+    ],
+    [
+      "This withdrawal is too small to return any USDC. Withdraw a larger amount.",
+      "errors.withdrawalTooSmall",
+    ],
     ["Insufficient shares for this withdrawal.", "errors.insufficientShares"],
     [
       "Withdrawal returned less USDC than your minimum. Adjust slippage and retry.",
@@ -233,6 +246,10 @@ describe("errors i18n keys", () => {
   const errorKeys = [
     "depositsPaused",
     "insufficientShares",
+    "zeroAmount",
+    "depositTooSmall",
+    "noSharesOutstanding",
+    "withdrawalTooSmall",
     "withdrawalSlippage",
     "adapterLiquidityInsufficient",
     "slippageExceeded",
