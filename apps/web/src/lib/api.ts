@@ -10,7 +10,7 @@ export type { ApiVault };
 export type ApiPosition = PositionInfo;
 
 export interface KeeperHealthEntry {
-  id: "accrual" | "migration";
+  id: "accrual" | "migration" | "alert" | "snapshot";
   intervalMs: number;
   lastSuccessMs: number | null;
   healthy: boolean;

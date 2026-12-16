@@ -1,5 +1,6 @@
 #!/usr/bin/env tsx
 import {
+  isKeeperDoctorTarget,
   runKeeperDoctor,
   type KeeperDoctorReport,
   type KeeperDoctorTarget,
@@ -7,12 +8,14 @@ import {
 
 interface CliArgs {
   keeper: KeeperDoctorTarget;
+  probeWebhook: boolean;
   json: boolean;
   help: boolean;
 }
 
 function parseArgs(argv: string[]): CliArgs {
   let keeper: KeeperDoctorTarget = "migration";
+  let probeWebhook = false;
   let json = false;
   let help = false;
 
@@ -20,22 +23,24 @@ function parseArgs(argv: string[]): CliArgs {
     const arg = argv[i];
     if (arg === "--json") {
       json = true;
+    } else if (arg === "--probe-webhook" || arg === "--probe=webhook") {
+      probeWebhook = true;
     } else if (arg === "--help" || arg === "-h") {
       help = true;
     } else if (arg === "--keeper") {
       const value = argv[i + 1];
-      if (value !== "migration" && value !== "accrual") {
+      if (!isKeeperDoctorTarget(value)) {
         throw new Error(
-          `Invalid --keeper value "${value ?? ""}"; expected "migration" or "accrual"`
+          `Invalid --keeper value "${value ?? ""}"; expected "migration", "accrual", "alert", or "snapshot"`
         );
       }
       keeper = value;
       i += 1;
     } else if (arg.startsWith("--keeper=")) {
       const value = arg.slice("--keeper=".length);
-      if (value !== "migration" && value !== "accrual") {
+      if (!isKeeperDoctorTarget(value)) {
         throw new Error(
-          `Invalid --keeper value "${value}"; expected "migration" or "accrual"`
+          `Invalid --keeper value "${value}"; expected "migration", "accrual", "alert", or "snapshot"`
         );
       }
       keeper = value;
@@ -44,7 +49,7 @@ function parseArgs(argv: string[]): CliArgs {
     }
   }
 
-  return { keeper, json, help };
+  return { keeper, probeWebhook, json, help };
 }
 
 function formatReport(report: KeeperDoctorReport): string {
@@ -54,6 +59,9 @@ function formatReport(report: KeeperDoctorReport): string {
   ];
   if (report.signerPublicKey) {
     lines.push(`Signer: ${report.signerPublicKey}`);
+  }
+  if (report.trackedUsers !== undefined) {
+    lines.push(`Tracked users: ${report.trackedUsers}`);
   }
   lines.push("");
 
@@ -77,13 +85,14 @@ async function main(): Promise<void> {
   const args = parseArgs(process.argv.slice(2));
   if (args.help) {
     console.log(
-      "Usage: pnpm keeper:doctor [--keeper migration|accrual] [--json]"
+      "Usage: pnpm keeper:doctor [--keeper migration|accrual|alert|snapshot] [--probe-webhook] [--json]"
     );
     return;
   }
 
   const report = await runKeeperDoctor({
     keeper: args.keeper,
+    probeWebhook: args.probeWebhook,
     env: process.env,
   });
 
