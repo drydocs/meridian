@@ -16,11 +16,11 @@ fn yield_accrues_into_total_assets_once_the_adapter_refreshes() {
 
     // `total_assets` is a cache; it moves only when the adapter accrues.
     assert_eq!(f.vault.get_total_assets(), usdc(100));
-    f.venue.adapter.accrue();
+    f.venue.blend_adapter().accrue();
     assert_eq!(f.vault.get_total_assets(), usdc(110));
     // Yield changes the price of a share, not the number of shares.
     assert_eq!(f.vault.get_total_shares(), usdc(100));
-    assert_eq!(f.venue.adapter.total_shares(), usdc(100));
+    assert_eq!(f.venue.total_shares(), usdc(100));
 }
 
 #[test]
@@ -61,8 +61,8 @@ fn the_fee_is_minted_to_the_treasury_as_fully_backed_musdc() {
     // so those shares are backed rather than being an uncollateralized mint.
     assert_eq!(f.vault.get_total_assets(), fee);
     assert_eq!(f.usdc_balance(&f.vault.address), 0);
-    assert_eq!(f.usdc_balance(&f.venue.pool.address), fee);
-    f.venue.adapter.accrue();
+    assert_eq!(f.usdc_balance(f.venue.pool_address()), fee);
+    f.venue.blend_adapter().accrue();
     let live_assets = f.vault.get_total_assets();
     assert!((live_assets - fee).abs() <= 1, "fee shares not backed");
 }

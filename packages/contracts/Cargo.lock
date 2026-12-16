@@ -867,6 +867,7 @@ name = "meridian-integration-tests"
 version = "0.1.0"
 dependencies = [
  "meridian-blend-adapter",
+ "meridian-defindex-adapter",
  "meridian-musdc-token",
  "meridian-vault",
  "soroban-sdk",
