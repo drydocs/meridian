@@ -76,13 +76,16 @@ describe("HistoryView", () => {
     expect(screen.queryByTestId("clear-history")).toBeNull();
   });
 
-  it("lists each saved run with its count", () => {
+  it("lists each saved run with its count and stored size", () => {
     const first = makeRecord("110", "2025-01-03T00:00:00.000Z");
     const second = makeRecord("120", "2025-01-04T00:00:00.000Z");
     renderView([second, first]);
 
     expect(screen.getAllByTestId("history-run")).toHaveLength(2);
-    expect(screen.getByText("2 saved runs")).toBeTruthy();
+    expect(screen.getByText(/2 saved runs/)).toBeTruthy();
+    expect(screen.getByTestId("history-storage-size").textContent).toMatch(
+      /\d+(\.\d+)?\s*(B|KB|MB)/
+    );
   });
 
   it("opens a run", () => {
@@ -140,5 +143,29 @@ describe("HistoryView", () => {
     expect(screen.getByTestId("history-notice").textContent).toContain(
       "could not be read"
     );
+  });
+
+  it("shows an eviction notice when runs were removed to fit browser storage", () => {
+    renderView([makeRecord("110", "2025-01-03T00:00:00.000Z")], {
+      evictedCount: 3,
+    });
+
+    const notice = screen.getByTestId("history-eviction-notice");
+    expect(notice.getAttribute("role")).toBe("status");
+    expect(notice.textContent).toContain(
+      "3 oldest runs were removed to fit browser storage."
+    );
+  });
+
+  it("flags downsampled records in the UI", () => {
+    const record: RunRecord = {
+      ...makeRecord("110", "2025-01-03T00:00:00.000Z"),
+      snapshotsDownsampled: true,
+    };
+    renderView([record]);
+
+    expect(
+      screen.getByTestId(`downsampled-flag-${record.id}`).textContent
+    ).toContain("Downsampled");
   });
 });

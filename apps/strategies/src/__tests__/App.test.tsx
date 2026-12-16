@@ -7,7 +7,12 @@ import {
 } from "@meridian/strategies";
 import type { BacktestSnapshot } from "@meridian/strategies";
 import App from "../App";
-import { createRunRecord, saveRunHistory } from "../lib/run-history";
+import {
+  RUN_HISTORY_STORAGE_KEY,
+  createRunRecord,
+  deleteRunHistoryRecord,
+  saveRunHistory,
+} from "../lib/run-history";
 import type { ScenarioRun } from "../lib/scenario-run";
 
 function makeRun(value: string): ScenarioRun {
@@ -138,5 +143,39 @@ describe("App shell", () => {
     fireEvent.click(screen.getByTestId("nav-history"));
     fireEvent.click(screen.getByTestId(`open-run-${record.id}`));
     expect(screen.getByTestId("view-single-run")).toBeTruthy();
+  });
+
+  it("prunes selectedRunIds when a record is deleted in another tab", () => {
+    const run = makeRun("110");
+    const first = createRunRecord(run, new Date("2026-01-01T00:00:00Z"));
+    const second = createRunRecord(run, new Date("2026-01-02T00:00:00Z"));
+    saveRunHistory([first, second]);
+
+    render(<App />);
+    fireEvent.click(screen.getByTestId("nav-history"));
+    fireEvent.click(screen.getByTestId(`compare-run-${first.id}`));
+    fireEvent.click(screen.getByTestId(`compare-run-${second.id}`));
+
+    expect(
+      (screen.getByTestId(`compare-run-${first.id}`) as HTMLInputElement).checked
+    ).toBe(true);
+    expect(
+      (screen.getByTestId(`compare-run-${second.id}`) as HTMLInputElement).checked
+    ).toBe(true);
+
+    // Simulate another tab deleting `first` and broadcasting a storage event.
+    deleteRunHistoryRecord([first, second], first.id);
+    fireEvent(
+      window,
+      new StorageEvent("storage", {
+        key: RUN_HISTORY_STORAGE_KEY,
+        newValue: localStorage.getItem(RUN_HISTORY_STORAGE_KEY),
+      })
+    );
+
+    expect(screen.queryByTestId(`compare-run-${first.id}`)).toBeNull();
+    expect(
+      (screen.getByTestId(`compare-run-${second.id}`) as HTMLInputElement).checked
+    ).toBe(true);
   });
 });

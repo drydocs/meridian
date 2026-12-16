@@ -1,10 +1,11 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { STRATEGY_ENGINE } from "@meridian/strategies";
 import { SingleRunView } from "./views/SingleRunView";
 import type { ScenarioRun } from "./lib/scenario-run";
 import { HistoryView } from "./views/HistoryView";
 import { ComparisonView } from "./views/ComparisonView";
 import {
+  RUN_HISTORY_STORAGE_KEY,
   clearRunHistory,
   createRunRecord,
   deleteRunHistoryRecord,
@@ -33,34 +34,63 @@ export default function App() {
   // the latest run without a reload, and it survives switching tabs.
   const [latestRun, setLatestRun] = useState<ScenarioRun | null>(null);
   const [history, setHistory] = useState(loadRunHistory);
+  const [evictedCount, setEvictedCount] = useState(0);
   const [selectedRunIds, setSelectedRunIds] = useState<ReadonlySet<string>>(
     () => new Set()
   );
 
-  const handleRunComplete = (run: ScenarioRun) => {
-    setLatestRun(run);
-    const record = createRunRecord(run);
-    setHistory({
-      records: saveRunHistory([record, ...history.records]),
-      dropped: history.dropped,
+  const pruneSelectedRunIds = (records: readonly RunRecord[]) => {
+    const validIds = new Set(records.map((record) => record.id));
+    setSelectedRunIds((current) => {
+      let changed = false;
+      const next = new Set<string>();
+      for (const id of current) {
+        if (validIds.has(id)) {
+          next.add(id);
+        } else {
+          changed = true;
+        }
+      }
+      return changed ? next : current;
     });
   };
 
-  const handleDeleteRun = (id: string) => {
+  useEffect(() => {
+    const handleStorage = (event: StorageEvent) => {
+      if (event.key !== null && event.key !== RUN_HISTORY_STORAGE_KEY) return;
+      const reloaded = loadRunHistory();
+      setHistory(reloaded);
+      pruneSelectedRunIds(reloaded.records);
+    };
+    window.addEventListener("storage", handleStorage);
+    return () => window.removeEventListener("storage", handleStorage);
+  }, []);
+
+  const handleRunComplete = (run: ScenarioRun) => {
+    setLatestRun(run);
+    const record = createRunRecord(run);
+    const { records, evicted } = saveRunHistory([record, ...history.records]);
     setHistory({
-      records: deleteRunHistoryRecord(history.records, id),
+      records,
       dropped: history.dropped,
     });
-    setSelectedRunIds((current) => {
-      const next = new Set(current);
-      next.delete(id);
-      return next;
+    setEvictedCount(evicted);
+    pruneSelectedRunIds(records);
+  };
+
+  const handleDeleteRun = (id: string) => {
+    const records = deleteRunHistoryRecord(history.records, id);
+    setHistory({
+      records,
+      dropped: history.dropped,
     });
+    pruneSelectedRunIds(records);
   };
 
   const handleClearHistory = () => {
     clearRunHistory();
     setHistory({ ...history, records: [] });
+    setEvictedCount(0);
     setSelectedRunIds(new Set());
   };
 
@@ -159,6 +189,7 @@ export default function App() {
           <HistoryView
             records={history.records}
             droppedRecords={history.dropped}
+            evictedCount={evictedCount}
             selectedRunIds={selectedRunIds}
             onOpenRun={handleOpenRun}
             onDeleteRun={handleDeleteRun}
