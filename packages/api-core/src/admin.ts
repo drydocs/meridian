@@ -3,10 +3,13 @@ import {
   consoleLogger,
   fetchCoordinatorState,
   getKeeperHeartbeat,
+  isAlertKeeperConfigured,
   isKeeperHealthy,
   KEEPER_SCHEDULE_MS,
   KNOWN_POOLS,
   loadKeeperHeartbeatStore,
+  type KeeperHeartbeatStore,
+  type KeeperId,
 } from "@meridian/stellar-sdk-helpers";
 import { verifyAdmin } from "./admin-auth";
 import { resolveCoordinatorVault } from "./coordinator-vault";
@@ -15,26 +18,44 @@ import type { RouteResult } from "./types";
 import { deadlineResult, withUpstreamDeadline } from "./deadline";
 
 export interface KeeperHealthEntry {
-  id: "accrual" | "migration";
+  id: KeeperId;
   intervalMs: number;
   lastSuccessMs: number | null;
   healthy: boolean;
 }
 
+export interface KeeperHealthOptions {
+  env?: Record<string, string | undefined>;
+  store?: KeeperHeartbeatStore;
+  now?: () => number;
+}
+
 /**
- * Reads both keepers' last-recorded success time (see keeper-heartbeat.ts)
+ * Reads each active keeper's last-recorded success time (see keeper-heartbeat.ts)
  * and reports whether each is within its own schedule's overdue window.
  * Read-only and side-effect free: this never runs a keeper, only reports on
- * past runs recorded by api/v1/keepers/accrue.ts and rebalance.ts.
+ * past runs recorded by api/v1/keepers/[action].ts.
+ *
+ * Always includes `accrual`, `migration`, and `snapshot`. Includes `alert` only
+ * when `isAlertKeeperConfigured(env)` is true so a deployment without an alert
+ * webhook does not report a stalled alert keeper.
  */
-export async function handleGetKeeperHealth(): Promise<RouteResult> {
+export async function handleGetKeeperHealth(
+  options: KeeperHealthOptions = {}
+): Promise<RouteResult> {
   try {
-    const store = loadKeeperHeartbeatStore(process.env, {
-      logger: consoleLogger,
-    });
-    const now = Date.now();
+    const env = options.env ?? process.env;
+    const store =
+      options.store ??
+      loadKeeperHeartbeatStore(env, {
+        logger: consoleLogger,
+      });
+    const now = (options.now ?? Date.now)();
+    const ids: KeeperId[] = isAlertKeeperConfigured(env)
+      ? ["accrual", "migration", "alert", "snapshot"]
+      : ["accrual", "migration", "snapshot"];
     const keepers: KeeperHealthEntry[] = await Promise.all(
-      (["accrual", "migration"] as const).map(async (id) => {
+      ids.map(async (id) => {
         const lastSuccessMs = await getKeeperHeartbeat(
           store,
           id,

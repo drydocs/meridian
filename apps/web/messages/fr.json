@@ -179,6 +179,8 @@
       "title": "État des keepers",
       "accrual": "Keeper d'accumulation",
       "migration": "Keeper de migration",
+      "alert": "Keeper d'alertes",
+      "snapshot": "Keeper d'instantanés",
       "healthy": "Sain",
       "stalled": "Bloqué",
       "lastRun": "Dernière exécution",
