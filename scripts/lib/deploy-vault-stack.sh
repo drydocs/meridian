@@ -109,32 +109,37 @@ deploy() {
 deploy_vault_stack() {
   local repo_root
   repo_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
-  : "${DEPLOYMENT_NETWORK:?DEPLOYMENT_NETWORK must be testnet or mainnet}"
-  if [ "$DEPLOYMENT_NETWORK" != "testnet" ] && [ "$DEPLOYMENT_NETWORK" != "mainnet" ]; then
-    echo "ERROR: DEPLOYMENT_NETWORK must be testnet or mainnet." >&2
+  : "${DEPLOYMENT_NETWORK:?DEPLOYMENT_NETWORK must be testnet, mainnet, or localnet}"
+  if [ "$DEPLOYMENT_NETWORK" != "testnet" ] && [ "$DEPLOYMENT_NETWORK" != "mainnet" ] && [ "$DEPLOYMENT_NETWORK" != "localnet" ]; then
+    echo "ERROR: DEPLOYMENT_NETWORK must be testnet, mainnet, or localnet." >&2
     return 1
   fi
 
   local expected_stellar_cli_version
-  expected_stellar_cli_version=$(node -e '
-    const fs = require("node:fs");
-    const manifest = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
-    process.stdout.write(manifest.toolchain.stellarCli);
-  ' "$repo_root/packages/shared/deployed-contracts.json")
-  local stellar_version_output
-  if ! stellar_version_output=$(stellar --version 2>&1); then
-    echo "ERROR: unable to read the installed Stellar CLI version." >&2
-    printf '%s\n' "$stellar_version_output" >&2
-    return 1
-  fi
-  local actual_stellar_cli_version
-  actual_stellar_cli_version=$(printf '%s\n' "$stellar_version_output" | sed -nE 's/^[^0-9]*([0-9]+\.[0-9]+\.[0-9]+).*/\1/p')
-  if [ "$actual_stellar_cli_version" != "$expected_stellar_cli_version" ]; then
-    echo "ERROR: deployment manifest requires Stellar CLI $expected_stellar_cli_version, but found: $stellar_version_output" >&2
-    return 1
+  # For localnet deployments the checked-in manifest's toolchain.stellarCli
+  # requirement is skipped: the rehearsal uses whatever CLI is available on
+  # the runner (installed by the deploy-rehearsal workflow).
+  if [ "$DEPLOYMENT_NETWORK" != "localnet" ]; then
+    expected_stellar_cli_version=$(node -e '
+      const fs = require("node:fs");
+      const manifest = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+      process.stdout.write(manifest.toolchain.stellarCli);
+    ' "$repo_root/packages/shared/deployed-contracts.json")
+    local stellar_version_output
+    if ! stellar_version_output=$(stellar --version 2>&1); then
+      echo "ERROR: unable to read the installed Stellar CLI version." >&2
+      printf '%s\n' "$stellar_version_output" >&2
+      return 1
+    fi
+    local actual_stellar_cli_version
+    actual_stellar_cli_version=$(printf '%s\n' "$stellar_version_output" | sed -nE 's/^[^0-9]*([0-9]+\.[0-9]+\.[0-9]+).*/\1/p')
+    if [ "$actual_stellar_cli_version" != "$expected_stellar_cli_version" ]; then
+      echo "ERROR: deployment manifest requires Stellar CLI $expected_stellar_cli_version, but found: $stellar_version_output" >&2
+      return 1
+    fi
   fi
 
-  if [ -n "$(git -C "$repo_root" status --porcelain --untracked-files=all -- packages/contracts)" ]; then
+  if [ "$DEPLOYMENT_NETWORK" != "localnet" ] && [ -n "$(git -C "$repo_root" status --porcelain --untracked-files=all -- packages/contracts)" ]; then
     echo "ERROR: packages/contracts has uncommitted changes; commit them before deployment." >&2
     return 1
   fi
