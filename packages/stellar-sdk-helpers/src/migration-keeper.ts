@@ -21,7 +21,7 @@ import {
   MIGRATION_DEFAULT_SLIPPAGE_BPS,
 } from "@meridian/shared";
 import { KNOWN_POOLS, type KnownPoolMeta } from "./known-pools";
-import { getRpcServer } from "./internal";
+import { createPooledRpcServer } from "./rpc-pool";
 import { simulateView } from "./tx";
 import { createDefaultRateSource } from "./rate-sources";
 import type { StellarNetwork } from "./types";
@@ -434,7 +434,7 @@ export async function discoverMigrationVaults(
   const networkKey = network.network === "mainnet" ? "mainnet" : "testnet";
   const pools = options.pools ?? KNOWN_POOLS[networkKey];
   const server =
-    options.server ?? getRpcServer(network.rpcUrl, DEFAULT_RPC_TIMEOUT_MS);
+    options.server ?? createPooledRpcServer(network, DEFAULT_RPC_TIMEOUT_MS);
   const simulate = options.simulate ?? simulateView;
   const logger = options.logger ?? consoleLogger;
   const sleepFn = options.sleep ?? sleep;
@@ -900,7 +900,7 @@ export async function runMigrationKeeper(
   const sleepFn = deps.sleep ?? sleep;
   const startedAt = new Date().toISOString();
   const deadlineAt = deps.deadlineAt ?? Date.now() + FUNCTION_BUDGET_MS;
-  const server = getRpcServer(config.network.rpcUrl, config.rpcTimeoutMs);
+  const server = createPooledRpcServer(config.network, config.rpcTimeoutMs);
 
   const shouldRunPreflight =
     !deps.skipPreflight &&
