@@ -150,6 +150,68 @@ describe("runScenario", () => {
     });
   });
 
+  it("validates per-asset start price, drift, and volatility", async () => {
+    const preset = buyAndHold();
+    const outcome = await run({
+      ...preset,
+      marketAssets: {
+        ...preset.marketAssets,
+        USDC: {
+          startPrice: "0",
+          drift: "not-a-number",
+          volatility: "-0.01",
+        },
+      },
+    });
+
+    expect(outcome).toMatchObject({
+      ok: false,
+      error: {
+        kind: "validation",
+        fields: {
+          "market.USDC.startPrice": expect.stringContaining("greater than zero"),
+          "market.USDC.drift": expect.any(String),
+          "market.USDC.volatility": expect.stringContaining("non-negative"),
+        },
+      },
+    });
+  });
+
+  it("produces different price paths for two assets with different volatilities", async () => {
+    const preset = buyAndHold({
+      assets: "USDC, EURC",
+      cashRateAnnual: "0",
+      seed: "two-asset-vol",
+    });
+    const marketAssets = {
+      ...preset.marketAssets,
+      USDC: { startPrice: "1", drift: "0", volatility: "0" },
+      EURC: { startPrice: "1", drift: "0", volatility: "0.05" },
+    };
+
+    const usdcRun = expectRun(
+      await run({
+        ...preset,
+        params: { asset: "USDC" },
+        marketAssets,
+      })
+    );
+    const eurcRun = expectRun(
+      await run({
+        ...preset,
+        params: { asset: "EURC" },
+        marketAssets,
+      })
+    );
+
+    const usdcValues = usdcRun.result.snapshots.map((s) => s.value.toString());
+    const eurcValues = eurcRun.result.snapshots.map((s) => s.value.toString());
+
+    expect(new Set(usdcValues).size).toBe(1);
+    expect(new Set(eurcValues).size).toBeGreaterThan(1);
+    expect(eurcValues).not.toEqual(usdcValues);
+  });
+
   it("reports an unknown strategy version as a typed error", async () => {
     const outcome = await run(buyAndHold({ strategyVersion: "9.9.9" }));
 

@@ -1,13 +1,14 @@
 import {
   BUY_AND_HOLD_ID,
   DELTA_NEUTRAL_ID,
+  KNOWN_ASSET_SYMBOLS,
   MARKET_REGIMES,
   STRATEGY_DEFINITIONS,
   buildRegimeScenario,
 } from "@meridian/strategies";
-import type { MarketRegime } from "@meridian/strategies";
-import { regimeMarket } from "./scenario-run";
-import type { SyntheticMarket } from "./scenario-run";
+import type { AssetSymbol, MarketRegime } from "@meridian/strategies";
+import { regimeAssetModel, regimeMarket } from "./scenario-run";
+import type { AssetMarketModel, SyntheticMarket } from "./scenario-run";
 
 /** Raw, editable form state. Every field is a string until `parseScenario`. */
 export interface ScenarioFormValues {
@@ -28,6 +29,8 @@ export interface ScenarioFormValues {
   /** `key=value` lines for a registered strategy without param labels. */
   readonly paramsText: string;
   readonly cashRateAnnual: string;
+  /** Per-asset GBM parameters keyed by asset symbol. */
+  readonly marketAssets: Readonly<Record<string, AssetMarketModel>>;
 }
 
 export interface StrategyParamField {
@@ -141,6 +144,22 @@ export function presetValues(
     params: defaultParams(strategyId, regime, asset),
     paramsText: "",
     cashRateAnnual: DEFAULT_CASH_RATE_ANNUAL,
+    marketAssets: regimeMarket(regime, DEFAULT_CASH_RATE_ANNUAL).assets,
+  };
+}
+
+/**
+ * Applies a regime preset to the market model fields only, keeping all other
+ * scenario edits intact.
+ */
+export function applyRegime(
+  current: ScenarioFormValues,
+  regime: MarketRegime
+): ScenarioFormValues {
+  return {
+    ...current,
+    regime,
+    marketAssets: regimeMarket(regime, current.cashRateAnnual).assets,
   };
 }
 
@@ -188,7 +207,25 @@ export function toScenarioInput(values: ScenarioFormValues): unknown {
 }
 
 export function toSyntheticMarket(values: ScenarioFormValues): SyntheticMarket {
-  return regimeMarket(values.regime, values.cashRateAnnual.trim());
+  const fallback = regimeAssetModel(values.regime);
+  const assets = Object.fromEntries(
+    KNOWN_ASSET_SYMBOLS.map((asset) => {
+      const model = values.marketAssets[asset] ?? fallback;
+      return [
+        asset,
+        {
+          startPrice: model.startPrice.trim(),
+          drift: model.drift.trim(),
+          volatility: model.volatility.trim(),
+        },
+      ];
+    })
+  ) as Record<AssetSymbol, AssetMarketModel>;
+  return {
+    regime: values.regime,
+    cashRateAnnual: values.cashRateAnnual.trim(),
+    assets,
+  };
 }
 
 /** Parses free-form `key=value` lines for a strategy without param labels. */

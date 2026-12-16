@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   DEFAULT_CASH_RATE_ANNUAL,
+  applyRegime,
   defaultFormValues,
   hasParamFields,
   parseAssetList,
@@ -66,12 +67,46 @@ describe("scenario form helpers", () => {
   });
 
   it("builds a synthetic market from the form values", () => {
+    const preset = presetValues("trending");
     const market = toSyntheticMarket({
-      ...presetValues("trending"),
+      ...preset,
       cashRateAnnual: "0.07",
+      marketAssets: {
+        ...preset.marketAssets,
+        USDC: { startPrice: "1.0", drift: "0", volatility: "0" },
+        EURC: { startPrice: "1.1", drift: "0.002", volatility: "0.05" },
+      },
     });
 
     expect(market.regime).toBe("trending");
     expect(market.cashRateAnnual).toBe("0.07");
+    expect(market.assets.USDC).toEqual({
+      startPrice: "1.0",
+      drift: "0",
+      volatility: "0",
+    });
+    expect(market.assets.EURC).toEqual({
+      startPrice: "1.1",
+      drift: "0.002",
+      volatility: "0.05",
+    });
+  });
+
+  it("applies a regime preset to market model fields without resetting other edits", () => {
+    const edited = {
+      ...presetValues("trending"),
+      assets: "USDC, EURC",
+      startingCapital: "25000",
+      seed: "custom-seed",
+    };
+    const updated = applyRegime(edited, "ranging");
+
+    expect(updated.regime).toBe("ranging");
+    expect(updated.assets).toBe("USDC, EURC");
+    expect(updated.startingCapital).toBe("25000");
+    expect(updated.seed).toBe("custom-seed");
+    expect(updated.marketAssets.USDC).toEqual(
+      presetValues("ranging").marketAssets.USDC
+    );
   });
 });
