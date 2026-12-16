@@ -19,6 +19,9 @@ import { useMediaQuery } from "./hooks/useMediaQuery";
 import { useTranslation } from "react-i18next";
 import { NotFound } from "./pages/NotFound";
 import { useConnectivity } from "./hooks/useConnectivity";
+import { getSelectedWalletId } from "./lib/wallet";
+import { useToastStore } from "./store/toast";
+import i18n from "./i18n";
 
 // The banner only matters on a mismatch, so its code stays out of the initial
 // bundle and loads when the gate below first renders it.
@@ -200,6 +203,54 @@ export default function App() {
     window.addEventListener("focus", revalidate);
     return () => window.removeEventListener("focus", revalidate);
   }, []);
+
+  // Subscribe to WalletConnect session lifecycle events when the user is
+  // connected through WalletConnect. Unsubscribes on disconnect and unmount
+  // (#1597). Only WalletConnect sessions need this; other wallets use the
+  // window-focus revalidation path above.
+  const { connected } = useWalletStore();
+  useEffect(() => {
+    if (!connected || getSelectedWalletId() !== "walletconnect") return;
+
+    let cancelled = false;
+    let unsubscribe: (() => void) | null = null;
+
+    void import("./lib/walletconnect/client").then(({ subscribeToSession }) => {
+      if (cancelled) return;
+      void subscribeToSession({
+        onDelete: () => {
+          useWalletStore.getState().disconnect();
+          const msg =
+            (i18n.isInitialized
+              ? i18n.t("walletConnect.walletDisconnected")
+              : null) ?? "Wallet Disconnected";
+          useToastStore.getState().push("info", msg);
+        },
+        onExpire: () => {
+          useWalletStore.getState().disconnect();
+          const msg =
+            (i18n.isInitialized
+              ? i18n.t("walletConnect.walletDisconnected")
+              : null) ?? "Wallet Disconnected";
+          useToastStore.getState().push("info", msg);
+        },
+        onUpdate: () => {
+          void useWalletStore.getState().revalidate();
+        },
+      }).then((unsub) => {
+        if (cancelled) {
+          unsub();
+        } else {
+          unsubscribe = unsub;
+        }
+      });
+    });
+
+    return () => {
+      cancelled = true;
+      unsubscribe?.();
+    };
+  }, [connected]);
 
   useEffect(() => {
     const handlePopState = () => setPathname(window.location.pathname);

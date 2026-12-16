@@ -32,8 +32,20 @@ export const useWalletStore = create<WalletStore>()(
 
       connect: (publicKey) =>
         set({ publicKey, connected: true, walletNetwork: null }),
-      disconnect: () =>
-        set({ publicKey: null, connected: false, walletNetwork: null }),
+      disconnect: () => {
+        // Clear the store state immediately so the UI reflects disconnection
+        // even if the adapter's disconnect call takes time or rejects (#1597).
+        set({ publicKey: null, connected: false, walletNetwork: null });
+        // Fire-and-forget: the store is already cleared above, so a rejection
+        // from the adapter (e.g. a stale WalletConnect topic) is harmless.
+        // Guarded so a test mock that omits the `wallet` export, or an adapter
+        // whose disconnect rejects, can never surface an unhandled error here.
+        try {
+          wallet.disconnect?.()?.catch(() => undefined);
+        } catch {
+          // Adapter cleanup is best-effort; the store is already cleared.
+        }
+      },
 
       refreshNetwork: async () => {
         const key = get().publicKey;
