@@ -1,23 +1,24 @@
 #!/usr/bin/env bash
 # shellcheck shell=bash
-set -euo pipefail
-
+#
 # Localnet deploy rehearsal (#1621).
 #
-# Starts stellar/quickstart in --local mode, funds keys, deploys a test USDC
-# SAC and the mock-blend-pool, runs the full deploy_vault_stack with localnet
-# network flags, then runs scripts/localnet-smoke.ts to verify the deployment.
+# Starts stellar/quickstart in --local mode, funds fresh identities, deploys a
+# test USDC SAC and two mock Blend pools/adapters (the second gives the smoke
+# test a distinct, valid migration target), runs the shared deploy_vault_stack
+# with localnet network flags, then runs scripts/localnet-smoke.ts.
 #
-# Usage:
-#   bash scripts/localnet-rehearsal.sh
+# The rehearsal never touches packages/shared/deployed-contracts.json: the
+# manifest write goes to $MANIFEST_OUT only (deployed-contracts.localnet.json
+# by default), and this script's exit trap removes that file. The workflow also
+# asserts the checked-in manifest is unchanged.
 #
-# Environment variables (all optional — defaults are fine for CI):
-#   STELLAR_IMAGE   Docker image for quickstart (default: stellar/quickstart:latest)
-#   RPC_PORT        Local RPC port (default: 8000)
-#   NETWORK_PASS    Network passphrase (default: Standalone Network ; February 2017)
-#   RPC_URL         Override the RPC URL entirely
-#   SKIP_BUILD      Set to skip the double-build step (useful when WASM is
-#                   pre-built by the CI contracts job)
+# Usage: bash scripts/localnet-rehearsal.sh
+#
+# Requires: docker, stellar CLI, cargo (wasm32v1-none), node, and the repo's
+# node_modules (for tsx and @stellar/stellar-sdk).
+
+set -euo pipefail
 
 REPO_ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 
@@ -25,28 +26,76 @@ STELLAR_IMAGE="${STELLAR_IMAGE:-stellar/quickstart:latest}"
 RPC_PORT="${RPC_PORT:-8000}"
 NETWORK_PASS="${NETWORK_PASS:-Standalone Network ; February 2017}"
 RPC_URL="${RPC_URL:-http://localhost:${RPC_PORT}/soroban/rpc}"
+FRIENDBOT_URL="${RPC_URL%/soroban/rpc}/friendbot"
 MANIFEST_OUT="${MANIFEST_OUT:-${REPO_ROOT}/packages/shared/deployed-contracts.localnet.json}"
+WORK_DIR=$(mktemp -d)
 CONTAINER_NAME="meridian-localnet-rehearsal-$$"
-
-# ---------------------------------------------------------------------------
-# Cleanup on exit
-# ---------------------------------------------------------------------------
 
 cleanup() {
   echo ""
   echo "--- Stopping localnet container ---"
   docker stop "$CONTAINER_NAME" 2>/dev/null || true
-  docker rm  "$CONTAINER_NAME" 2>/dev/null || true
-  # Remove the localnet manifest so it never gets committed.
+  docker rm "$CONTAINER_NAME" 2>/dev/null || true
   rm -f "$MANIFEST_OUT"
+  rm -rf "$WORK_DIR"
 }
 trap cleanup EXIT
 
 # ---------------------------------------------------------------------------
-# Start quickstart
+# Helpers
 # ---------------------------------------------------------------------------
 
-echo "=== Starting stellar/quickstart ($STELLAR_IMAGE) ==="
+# Runs node against the repo's @stellar/stellar-sdk to create a fresh
+# keypair; prints "secret<TAB>public". Keypair.random() needs no entropy
+# plumbing and yields well-formed S.../G... credentials for the CLI.
+new_keypair() {
+  node -e '
+    const sdk = require("@stellar/stellar-sdk");
+    const kp = sdk.Keypair.random();
+    process.stdout.write(kp.secret() + "\t" + kp.publicKey());
+  '
+}
+
+fund() {
+  local address="$1"
+  local response
+  if ! response=$(curl -sf "${FRIENDBOT_URL}?addr=${address}"); then
+    echo "ERROR: friendbot refused to fund ${address}." >&2
+    printf '%s\n' "$response" >&2 || true
+    exit 1
+  fi
+}
+
+# Captures a stellar CLI invocation's combined output in $LAST_INVOKE_OUTPUT
+# and returns its exit status, so callers can grep either stream.
+run_stellar() {
+  local out
+  out=$(mktemp)
+  if "$@" >"$out" 2>&1; then
+    LAST_INVOKE_OUTPUT=$(cat "$out")
+    rm -f "$out"
+    return 0
+  fi
+  LAST_INVOKE_OUTPUT=$(cat "$out")
+  rm -f "$out"
+  return 1
+}
+
+contract_id_from_invoke() {
+  printf '%s\n' "$LAST_INVOKE_OUTPUT" |
+    grep -oE '^C[A-Z2-7]{55}$' | tail -n 1
+}
+
+hash64_from_invoke() {
+  printf '%s\n' "$LAST_INVOKE_OUTPUT" |
+    grep -oE '^[0-9a-f]{64}$' | tail -n 1
+}
+
+# ---------------------------------------------------------------------------
+# Start quickstart and wait for RPC
+# ---------------------------------------------------------------------------
+
+echo "=== Starting stellar/quickstart (${STELLAR_IMAGE}) ==="
 docker run -d \
   --name "$CONTAINER_NAME" \
   -p "${RPC_PORT}:8000" \
@@ -54,133 +103,215 @@ docker run -d \
   --local \
   --enable-soroban-rpc
 
-# Wait for the RPC endpoint to answer (up to 60 seconds).
 echo "Waiting for localnet RPC..."
-for i in $(seq 1 30); do
-  if curl -sf "${RPC_URL}" -X POST \
-       -H "Content-Type: application/json" \
-       -d '{"jsonrpc":"2.0","id":1,"method":"getHealth"}' \
-       > /dev/null 2>&1; then
+for _ in $(seq 1 60); do
+  if curl -sf "$RPC_URL" -X POST \
+      -H 'Content-Type: application/json' \
+      -d '{"jsonrpc":"2.0","id":1,"method":"getHealth"}' \
+      >/dev/null 2>&1; then
     echo "Localnet is up."
     break
-  fi
-  if [ "$i" -eq 30 ]; then
-    echo "ERROR: localnet RPC did not become ready in time." >&2
-    docker logs "$CONTAINER_NAME" >&2
-    exit 1
   fi
   sleep 2
 done
 
+if ! curl -sf "$RPC_URL" -X POST \
+    -H 'Content-Type: application/json' \
+    -d '{"jsonrpc":"2.0","id":1,"method":"getHealth"}' \
+    >/dev/null 2>&1; then
+  echo "ERROR: localnet RPC did not become ready in time." >&2
+  docker logs "$CONTAINER_NAME" >&2 || true
+  exit 1
+fi
+
 STELLAR_NETWORK_FLAGS=(--rpc-url "$RPC_URL" --network-passphrase "$NETWORK_PASS")
 
 # ---------------------------------------------------------------------------
-# Fund keys
+# Identities
 # ---------------------------------------------------------------------------
 
 echo ""
-echo "=== Generating and funding keys ==="
+echo "=== Creating and funding identities ==="
 
-DEPLOYER=$(stellar keys generate --no-fund --seed-phrase "deployer localnet rehearsal one two three four five six seven eight nine" 2>/dev/null || \
-           stellar keys generate deployer-rehearsal --no-fund 2>/dev/null; \
-           stellar keys address deployer-rehearsal 2>/dev/null || echo "")
+DEPLOYER_PAIR=$(new_keypair)
+ADMIN_PAIR=$(new_keypair)
+USDC_ISSUER_PAIR=$(new_keypair)
+DEPLOYER_SECRET=${DEPLOYER_PAIR%%$'\t'*}
+DEPLOYER_ADDRESS=${DEPLOYER_PAIR##*$'\t'}
+ADMIN_SECRET=${ADMIN_PAIR%%$'\t'*}
+ADMIN_ADDRESS=${ADMIN_PAIR##*$'\t'}
+USDC_ISSUER_SECRET=${USDC_ISSUER_PAIR%%$'\t'*}
+USDC_ISSUER_ADDRESS=${USDC_ISSUER_PAIR##*$'\t'}
 
-# Generate fresh ephemeral keys if the alias approach fails.
-DEPLOYER_SECRET=$(stellar keys generate --seed-phrase "deployer localnet rehearsal one two three four five six seven eight nine" --show-secret 2>/dev/null | tail -1 || \
-                  openssl rand -hex 32 | head -c 56)
-ADMIN_SECRET=$(openssl rand -hex 28 | head -c 56)
-
-# Use friendbot to fund.
-fund_key() {
-  local pubkey="$1"
-  curl -sf "${RPC_URL%/soroban/rpc}/friendbot?addr=${pubkey}" > /dev/null
-}
-
-DEPLOYER_ADDRESS=$(stellar keys address --secret-key "$DEPLOYER_SECRET" 2>/dev/null || \
-  node -e "const { Keypair } = require('@stellar/stellar-sdk'); console.log(Keypair.fromSecret(process.argv[1]).publicKey())" "$DEPLOYER_SECRET")
-ADMIN_ADDRESS=$(node -e "const { Keypair } = require('@stellar/stellar-sdk'); console.log(Keypair.fromSecret(process.argv[1]).publicKey())" "$ADMIN_SECRET")
-
+# Secrets never reach the transcript; addresses do.
 echo "Funding deployer: $DEPLOYER_ADDRESS"
-fund_key "$DEPLOYER_ADDRESS"
+fund "$DEPLOYER_ADDRESS"
 echo "Funding admin:    $ADMIN_ADDRESS"
-fund_key "$ADMIN_ADDRESS"
+fund "$ADMIN_ADDRESS"
+echo "Funding issuer:   $USDC_ISSUER_ADDRESS"
+fund "$USDC_ISSUER_ADDRESS"
 
 # ---------------------------------------------------------------------------
-# Deploy test USDC SAC
+# Test USDC SAC
 # ---------------------------------------------------------------------------
 
 echo ""
 echo "=== Deploying test USDC SAC ==="
-USDC_ISSUER_SECRET=$(openssl rand -hex 28 | head -c 56)
-USDC_ISSUER_ADDRESS=$(node -e "const { Keypair } = require('@stellar/stellar-sdk'); console.log(Keypair.fromSecret(process.argv[1]).publicKey())" "$USDC_ISSUER_SECRET")
-fund_key "$USDC_ISSUER_ADDRESS"
 
-USDC_ID=$(stellar contract asset deploy \
+if ! run_stellar stellar contract asset deploy \
   "${STELLAR_NETWORK_FLAGS[@]}" \
   --source "$USDC_ISSUER_SECRET" \
-  --asset "USDC:${USDC_ISSUER_ADDRESS}" 2>&1 | grep -E "^C[A-Z2-7]{55}$" | tail -1)
-
+  --asset "USDC:${USDC_ISSUER_ADDRESS}"; then
+  echo "ERROR: failed to deploy the test USDC SAC." >&2
+  printf '%s\n' "$LAST_INVOKE_OUTPUT" >&2
+  exit 1
+fi
+USDC_ID=$(contract_id_from_invoke)
 if [ -z "$USDC_ID" ]; then
-  echo "ERROR: failed to deploy test USDC SAC." >&2
+  echo "ERROR: stellar CLI returned no USDC contract id." >&2
+  printf '%s\n' "$LAST_INVOKE_OUTPUT" >&2
   exit 1
 fi
 echo "Test USDC: $USDC_ID"
 
 # ---------------------------------------------------------------------------
-# Build and deploy mock-blend-pool
+# Mock Blend pool WASM + two deployed instances
 # ---------------------------------------------------------------------------
 
 echo ""
-echo "=== Building and deploying mock-blend-pool ==="
-cd "$REPO_ROOT/packages/contracts"
-cargo build --release -p meridian-mock-blend-pool --target wasm32v1-none --locked 2>&1
-MOCK_POOL_WASM="target/wasm32v1-none/release/meridian_mock_blend_pool.wasm"
+echo "=== Building contract WASMs (mock pool + blend adapter) ==="
+(cd "$REPO_ROOT/packages/contracts" &&
+  cargo build --release -p meridian-mock-blend-pool -p meridian-blend-adapter \
+    --target wasm32v1-none --locked)
 
-MOCK_POOL_HASH=$(stellar contract upload \
-  "${STELLAR_NETWORK_FLAGS[@]}" \
-  --source "$DEPLOYER_SECRET" \
-  --wasm "$MOCK_POOL_WASM" 2>&1 | grep -E "^[0-9a-f]{64}$" | tail -1)
-
-BLEND_POOL_ID=$(stellar contract deploy \
-  "${STELLAR_NETWORK_FLAGS[@]}" \
-  --source "$DEPLOYER_SECRET" \
-  --wasm-hash "$MOCK_POOL_HASH" 2>&1 | grep -E "^C[A-Z2-7]{55}$" | tail -1)
-
-if [ -z "$BLEND_POOL_ID" ]; then
-  echo "ERROR: failed to deploy mock-blend-pool." >&2
+MOCK_POOL_WASM="$REPO_ROOT/packages/contracts/target/wasm32v1-none/release/meridian_mock_blend_pool.wasm"
+if [ ! -f "$MOCK_POOL_WASM" ]; then
+  echo "ERROR: mock pool WASM missing after build: $MOCK_POOL_WASM" >&2
   exit 1
 fi
-echo "Mock Blend pool: $BLEND_POOL_ID"
 
-stellar contract invoke \
+echo "Uploading mock pool WASM..."
+if ! run_stellar stellar contract upload \
   "${STELLAR_NETWORK_FLAGS[@]}" \
   --source "$DEPLOYER_SECRET" \
-  --id "$BLEND_POOL_ID" \
-  -- initialize
+  --wasm "$MOCK_POOL_WASM"; then
+  echo "ERROR: mock pool WASM upload failed." >&2
+  printf '%s\n' "$LAST_INVOKE_OUTPUT" >&2
+  exit 1
+fi
+MOCK_POOL_HASH=$(hash64_from_invoke)
+if [ -z "$MOCK_POOL_HASH" ]; then
+  echo "ERROR: stellar CLI returned no WASM hash for the mock pool." >&2
+  printf '%s\n' "$LAST_INVOKE_OUTPUT" >&2
+  exit 1
+fi
+
+deploy_mock_pool() {
+  local name="$1"
+  local id
+  if ! run_stellar stellar contract deploy \
+    "${STELLAR_NETWORK_FLAGS[@]}" \
+    --source "$DEPLOYER_SECRET" \
+    --wasm-hash "$MOCK_POOL_HASH"; then
+    echo "ERROR: failed to deploy mock pool ${name}." >&2
+    printf '%s\n' "$LAST_INVOKE_OUTPUT" >&2
+    exit 1
+  fi
+  id=$(contract_id_from_invoke)
+  if [ -z "$id" ]; then
+    echo "ERROR: stellar CLI returned no contract id for mock pool ${name}." >&2
+    printf '%s\n' "$LAST_INVOKE_OUTPUT" >&2
+    exit 1
+  fi
+  if ! run_stellar stellar contract invoke \
+    "${STELLAR_NETWORK_FLAGS[@]}" \
+    --source "$DEPLOYER_SECRET" \
+    --id "$id" \
+    -- initialize; then
+    echo "ERROR: failed to initialize mock pool ${name} (${id})." >&2
+    printf '%s\n' "$LAST_INVOKE_OUTPUT" >&2
+    exit 1
+  fi
+  printf '%s' "$id"
+}
+
+BLEND_POOL_ID=$(deploy_mock_pool primary)
+echo "Primary mock Blend pool: $BLEND_POOL_ID"
+SECONDARY_POOL_ID=$(deploy_mock_pool secondary)
+echo "Secondary mock Blend pool: $SECONDARY_POOL_ID"
 
 # ---------------------------------------------------------------------------
-# Deploy vault stack via shared library
+# Secondary adapter (the smoke test's migration target)
+# ---------------------------------------------------------------------------
+
+SECONDARY_ADAPTER_WASM="$REPO_ROOT/packages/contracts/target/wasm32v1-none/release/meridian_blend_adapter.wasm"
+if [ ! -f "$SECONDARY_ADAPTER_WASM" ]; then
+  echo "ERROR: blend-adapter WASM missing: $SECONDARY_ADAPTER_WASM" >&2
+  exit 1
+fi
+
+if ! run_stellar stellar contract upload \
+  "${STELLAR_NETWORK_FLAGS[@]}" \
+  --source "$DEPLOYER_SECRET" \
+  --wasm "$SECONDARY_ADAPTER_WASM"; then
+  echo "ERROR: blend-adapter WASM upload failed." >&2
+  printf '%s\n' "$LAST_INVOKE_OUTPUT" >&2
+  exit 1
+fi
+SECONDARY_ADAPTER_HASH=$(hash64_from_invoke)
+if [ -z "$SECONDARY_ADAPTER_HASH" ]; then
+  echo "ERROR: stellar CLI returned no WASM hash for the blend adapter." >&2
+  printf '%s\n' "$LAST_INVOKE_OUTPUT" >&2
+  exit 1
+fi
+
+# Precompute the vault address exactly as the stack library does, so the
+# secondary adapter can be wired to it before the vault exists. Reuse the
+# stack's own salt pipeline: a fixed random salt for this run.
+VAULT_SALT=$(openssl rand -hex 32)
+SECONDARY_ADAPTER_SALT=$(openssl rand -hex 32)
+VAULT_ID=$(stellar contract id wasm "${STELLAR_NETWORK_FLAGS[@]}" \
+  --source-account "$ADMIN_ADDRESS" --salt "$VAULT_SALT")
+
+if ! run_stellar stellar contract deploy \
+  "${STELLAR_NETWORK_FLAGS[@]}" \
+  --source "$DEPLOYER_SECRET" \
+  --wasm-hash "$SECONDARY_ADAPTER_HASH" \
+  --salt "$SECONDARY_ADAPTER_SALT" \
+  -- --vault "$VAULT_ID" --pool "$SECONDARY_POOL_ID" --usdc "$USDC_ID"; then
+  echo "ERROR: failed to deploy the secondary adapter." >&2
+  printf '%s\n' "$LAST_INVOKE_OUTPUT" >&2
+  exit 1
+fi
+SECONDARY_ADAPTER_ID=$(contract_id_from_invoke)
+if [ -z "$SECONDARY_ADAPTER_ID" ]; then
+  echo "ERROR: stellar CLI returned no contract id for the secondary adapter." >&2
+  printf '%s\n' "$LAST_INVOKE_OUTPUT" >&2
+  exit 1
+fi
+echo "Secondary adapter: $SECONDARY_ADAPTER_ID"
+
+# ---------------------------------------------------------------------------
+# Vault stack via the shared library (sourced in this shell so
+# STELLAR_NETWORK_FLAGS as an array survives)
 # ---------------------------------------------------------------------------
 
 echo ""
 echo "=== Running deploy_vault_stack ==="
-cd "$REPO_ROOT"
 
-MANIFEST_OUT="$MANIFEST_OUT" \
-DEPLOYMENT_NETWORK="localnet" \
-STELLAR_NETWORK_FLAGS=("${STELLAR_NETWORK_FLAGS[@]}") \
-DEPLOYER="$DEPLOYER_SECRET" \
-DEPLOYER_ADDRESS="$DEPLOYER_ADDRESS" \
-ADMIN_ADDRESS="$ADMIN_ADDRESS" \
-ADMIN_KEY="$ADMIN_SECRET" \
-TREASURY_ADDRESS="$ADMIN_ADDRESS" \
-USDC_ID="$USDC_ID" \
-BLEND_POOL_ID="$BLEND_POOL_ID" \
-SKIP_BUILD="${SKIP_BUILD:-}" \
-bash -c '
-  source scripts/lib/deploy-vault-stack.sh
-  deploy_vault_stack
-'
+export MANIFEST_OUT
+export DEPLOYMENT_NETWORK=localnet
+export DEPLOYER="$DEPLOYER_SECRET"
+export DEPLOYER_ADDRESS
+export ADMIN_ADDRESS
+export ADMIN_KEY="$ADMIN_SECRET"
+export TREASURY_ADDRESS="$ADMIN_ADDRESS"
+export USDC_ID
+export BLEND_POOL_ID
+export VAULT_SALT
+# shellcheck source=scripts/lib/deploy-vault-stack.sh
+source "$REPO_ROOT/scripts/lib/deploy-vault-stack.sh"
+deploy_vault_stack
 
 # ---------------------------------------------------------------------------
 # Smoke test
@@ -188,10 +319,12 @@ bash -c '
 
 echo ""
 echo "=== Running localnet smoke test ==="
+
 MANIFEST_OUT="$MANIFEST_OUT" \
 RPC_URL="$RPC_URL" \
 NETWORK_PASS="$NETWORK_PASS" \
-node --loader ts-node/esm scripts/localnet-smoke.ts
+TARGET_ADAPTER_ID="$SECONDARY_ADAPTER_ID" \
+  "$REPO_ROOT/node_modules/.bin/tsx" "$REPO_ROOT/scripts/localnet-smoke.ts"
 
 echo ""
 echo "=== Rehearsal complete ==="
