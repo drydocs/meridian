@@ -1,5 +1,6 @@
 import { readFileSync } from "fs";
 import { resolve } from "path";
+import { pathToFileURL } from "url";
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import { sentryVitePlugin } from "@sentry/vite-plugin";
@@ -22,16 +23,30 @@ const sentryUploadConfig = [
   process.env.SENTRY_PROJECT,
 ].some(Boolean);
 
+// The landing pages (English at "/", French at "/fr/") are rendered from
+// apps/landing/index.template.html and content/*.json, so render them per
+// request instead of reading a built file that a fresh clone does not have.
 const serveLanding = {
   name: "serve-landing",
   configureServer(server: import("vite").ViteDevServer) {
-    server.middlewares.use((req, res, next) => {
-      if (req.url === "/" || req.url === "") {
+    server.middlewares.use(async (req, res, next) => {
+      const path = (req.url ?? "").split(/[?#]/)[0] || "/";
+      try {
+        // A computed specifier keeps the config bundler from inlining it.
+        const builder = resolve(__dirname, "../landing/build.mjs");
+        const { renderAll } = (await import(pathToFileURL(builder).href)) as {
+          renderAll: () => { locale: { path: string }; html: string }[];
+        };
+        const page = renderAll().find(
+          ({ locale }) =>
+            path === locale.path || path === locale.path.replace(/\/$/, "")
+        );
+        if (!page) return next();
         res.setHeader("Content-Type", "text/html; charset=utf-8");
-        res.end(readFileSync(resolve(__dirname, "../landing/index.html")));
-        return;
+        res.end(page.html);
+      } catch (error) {
+        next(error);
       }
-      next();
     });
   },
 };
