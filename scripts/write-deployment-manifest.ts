@@ -4,10 +4,9 @@ import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import {
-  DEPLOYMENT_NETWORKS,
+  DEPLOYMENT_SCRIPT_NETWORKS,
   deploymentManifestSchema,
   replaceNetworkDeployment,
-  type DeploymentNetwork,
   type NetworkDeployment,
 } from "../packages/shared/src/deployment-manifest";
 
@@ -104,25 +103,44 @@ function optionalDefindex(
 
 function main(): void {
   const networkValue = required("network");
-  if (!DEPLOYMENT_NETWORKS.includes(networkValue as DeploymentNetwork)) {
+  if (
+    !DEPLOYMENT_SCRIPT_NETWORKS.includes(
+      networkValue as (typeof DEPLOYMENT_SCRIPT_NETWORKS)[number]
+    )
+  ) {
     throw new Error("Unsupported network: " + networkValue);
   }
-  const network = networkValue as DeploymentNetwork;
+  const network = networkValue as (typeof DEPLOYMENT_SCRIPT_NETWORKS)[number];
 
-  const dirtyContracts = git([
-    "status",
-    "--porcelain",
-    "--untracked-files=all",
-    "--",
-    "packages/contracts",
-  ]);
+  // localnet writes only to $MANIFEST_OUT (defaults to a temp path) and never
+  // touches the checked-in deployed-contracts.json. This lets the deploy
+  // rehearsal CI verify the full deploy-manifest pipeline without dirtying the
+  // source tree.
+  const isLocalnet = network === "localnet";
+  const manifestOutEnv = process.env.MANIFEST_OUT;
+  const outputPath = isLocalnet
+    ? (manifestOutEnv ??
+      join(REPO_ROOT, "packages", "shared", "deployed-contracts.localnet.json"))
+    : MANIFEST_PATH;
+
+  const dirtyContracts =
+    !isLocalnet &&
+    git([
+      "status",
+      "--porcelain",
+      "--untracked-files=all",
+      "--",
+      "packages/contracts",
+    ]);
   if (dirtyContracts) {
     throw new Error(
       "Refusing to record a source commit while packages/contracts has uncommitted changes"
     );
   }
 
-  const sourceCommit = git(["rev-parse", "HEAD"]);
+  // For localnet we skip the git-commit check since the contracts are built
+  // from local state and we write to a separate file anyway.
+  const sourceCommit = isLocalnet ? "localnet" : git(["rev-parse", "HEAD"]);
   const vaultAddress = required("vault-address");
   const blendAddress = required("blend-address");
   const musdcAddress = required("musdc-address");
@@ -181,18 +199,37 @@ function main(): void {
     },
   };
 
-  const manifest = deploymentManifestSchema.parse(
-    JSON.parse(readFileSync(MANIFEST_PATH, "utf8"))
-  );
-  const updated = replaceNetworkDeployment(manifest, network, deployment);
-  const temporaryPath = MANIFEST_PATH + "." + process.pid + ".tmp";
-  writeFileSync(temporaryPath, JSON.stringify(updated, null, 2) + "\n", {
-    mode: 0o644,
-  });
-  renameSync(temporaryPath, MANIFEST_PATH);
-  console.log(
-    "Updated deployment manifest for " + network + ": " + MANIFEST_PATH
-  );
+  if (isLocalnet) {
+    // For localnet: write a standalone JSON file containing only this
+    // deployment. Never read or modify the checked-in deployed-contracts.json.
+    const temporaryPath = outputPath + "." + process.pid + ".tmp";
+    writeFileSync(
+      temporaryPath,
+      JSON.stringify({ network, deployment }, null, 2) + "\n",
+      { mode: 0o644 }
+    );
+    renameSync(temporaryPath, outputPath);
+    console.log("Wrote localnet deployment manifest: " + outputPath);
+  } else {
+    // network is "testnet" | "mainnet" here — not "localnet".
+    const persistNetwork = network as "testnet" | "mainnet";
+    const manifest = deploymentManifestSchema.parse(
+      JSON.parse(readFileSync(MANIFEST_PATH, "utf8"))
+    );
+    const updated = replaceNetworkDeployment(
+      manifest,
+      persistNetwork,
+      deployment
+    );
+    const temporaryPath = MANIFEST_PATH + "." + process.pid + ".tmp";
+    writeFileSync(temporaryPath, JSON.stringify(updated, null, 2) + "\n", {
+      mode: 0o644,
+    });
+    renameSync(temporaryPath, MANIFEST_PATH);
+    console.log(
+      "Updated deployment manifest for " + network + ": " + MANIFEST_PATH
+    );
+  }
 }
 
 main();
