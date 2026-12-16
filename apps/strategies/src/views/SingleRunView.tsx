@@ -22,6 +22,7 @@ import type { ScenarioFormValues } from "../lib/scenario-form";
 import { formatDecimal } from "../lib/format";
 import { runScenario } from "../lib/scenario-run";
 import { RiskMetricsPanel } from "../components/RiskMetricsPanel";
+import { RunChartsPanel } from "../components/RunCharts";
 import type { ScenarioRun, ScenarioRunError } from "../lib/scenario-run";
 
 export interface SingleRunViewProps {
@@ -515,6 +516,13 @@ export function SingleRunView({
             {formatDecimal(run.result.strategyEquity.toString())}.
           </p>
         </section>
+      )}
+
+      {run && error === null && (
+        <RunChartsPanel
+          snapshots={run.result.snapshots}
+          initialCash={run.result.initialCash}
+        />
       )}
 
       {run && error === null && (
