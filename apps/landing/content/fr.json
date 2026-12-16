@@ -1,0 +1,74 @@
+{
+  "lang": "fr",
+  "meta": {
+    "title": "Meridian : Rendement stablecoin sur Stellar",
+    "description": "Gagnez les meilleurs rendements USDC sur Stellar sans compte bancaire ni frais de gaz. Propulsé par Blend Capital et DeFindex.",
+    "ogDescription": "Gagnez les meilleurs rendements USDC sur Stellar.",
+    "canonicalUrl": "https://usemeridian.vercel.app/fr/",
+    "appUrl": "/app/?lang=fr",
+    "altLocaleUrl": "/",
+    "altLocaleLabel": "EN",
+    "altLocaleAriaLabel": "View page in English"
+  },
+  "hero": {
+    "headingLine1": "Gagnez les meilleurs",
+    "headingLine2": "rendements dollar",
+    "headingAccent": "sur Stellar",
+    "subtitle": "Meridian analyse chaque coffre sur Stellar et dirige vos USDC vers celui qui rapporte le plus, afin qu'ils ne dorment jamais lorsqu'un meilleur taux est disponible ailleurs.",
+    "ctaStart": "Commencer à gagner",
+    "ctaGithub": "GitHub"
+  },
+  "mock": {
+    "portfolioLabel": "Votre portefeuille",
+    "depositedLabel": "Déposé",
+    "earnedLabel": "Gagné",
+    "positionsLabel": "Positions",
+    "vaultsLabel": "Coffres disponibles",
+    "lendingProtocol": "Protocole de prêt",
+    "yieldStrategy": "Stratégie de rendement"
+  },
+  "problem": {
+    "headingLine1": "Vos dollars ne font",
+    "headingAccent": "absolument rien",
+    "subtitle": "L'inflation érode l'argent que vous détenez, et la plupart des stablecoins ne rapportent rien. Suivre soi-même le meilleur rendement USDC reviendrait à surveiller le marché à plein temps.",
+    "stat1Name": "Inflation des marchés émergents",
+    "stat1Body": "L'argent laissé hors d'un compte rémunéré perd autant de pouvoir d'achat chaque année.",
+    "stat2Name": "Stablecoins à 0 % de rendement",
+    "stat2Body": "Sur plus de 300 milliards de dollars de stablecoins en circulation, seuls environ 4,6 milliards sont déployés dans des produits générateurs de rendement.",
+    "stat3Name": "c'est la vitesse à laquelle un « bon » taux s'effondre",
+    "stat3Body": "Sans suivre les taux en temps réel, impossible de savoir que votre coffre a baissé ou où se trouve désormais le meilleur rendement."
+  },
+  "howItWorks": {
+    "headingPrefix": "Combattez la",
+    "headingAccent": "« yieldflation »",
+    "headingSuffix": "en trois étapes",
+    "step1Title": "Connectez votre portefeuille",
+    "step1Body": "Connectez n'importe quel portefeuille Stellar pris en charge en un clic pour voir ce que vos USDC pourraient rapporter.",
+    "step2Title": "Déposez et confirmez",
+    "step2Body": "Approuvez une seule transaction dans votre portefeuille pour transférer vos USDC dans le coffre.",
+    "step3Title": "Dormez tranquille",
+    "step3Body": "Meridian s'occupe du reste. Vos USDC génèrent un rendement Blend, et le routage automatique vers le protocole le plus rentable arrive bientôt."
+  },
+  "protocols": {
+    "headingAccent": "Éprouvés",
+    "headingSuffix": "et audités",
+    "subtitle": "Meridian ne réinvente pas la roue. Il agrège les meilleurs rendements des protocoles les plus fiables sur Stellar et dirige votre dépôt vers celui qui paie le plus.",
+    "blendDesc": "Le protocole décentralisé de prêt et d'emprunt de référence sur Stellar. Open-source, audité et activement maintenu, avec une liquidité USDC profonde éprouvée en production.",
+    "defindexDesc": "Des coffres de rendement automatisés construits sur les smart contracts Stellar. Des stratégies composables et efficaces pour optimiser le rendement sans intervention manuelle."
+  },
+  "footer": {
+    "headingLine1": "Construit en public,",
+    "headingPrefix": "pour",
+    "headingAccent": "la communauté",
+    "subtitle": "Meridian est entièrement open-source. Consultez le code, ouvrez une issue (ou une PR) et rejoignez la discussion.",
+    "githubSub": "Voir le code source sur GitHub",
+    "issuesTitle": "Issues ouvertes",
+    "issuesSub": "Choisissez-en une et contribuez",
+    "discussionsTitle": "Discussions",
+    "discussionsSub": "Feuille de route, idées et retours",
+    "license": "Licence MIT",
+    "docs": "Docs",
+    "issues": "Issues",
+    "builtOnStellar": "Construit sur Stellar"
+  }
+}
