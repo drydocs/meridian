@@ -32,8 +32,10 @@ export const useWalletStore = create<WalletStore>()(
 
       connect: (publicKey) =>
         set({ publicKey, connected: true, walletNetwork: null }),
-      disconnect: () =>
-        set({ publicKey: null, connected: false, walletNetwork: null }),
+      disconnect: () => {
+        void wallet.disconnect?.();
+        set({ publicKey: null, connected: false, walletNetwork: null });
+      },
 
       refreshNetwork: async () => {
         const key = get().publicKey;

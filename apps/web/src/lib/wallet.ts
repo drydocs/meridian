@@ -1,4 +1,11 @@
 import { APP_NETWORK } from "@meridian/shared";
+import { WalletConnectWallet } from "./walletConnect";
+
+export {
+  getSignClient,
+  type E2EMockSignClient,
+  type WalletConnectSession,
+} from "./walletConnect";
 
 // Closing the Albedo popup does not reject the request the way a genuine
 // failure does: @albedo-link/intent's transportCloseHandler() resolves every
@@ -276,6 +283,7 @@ export interface WalletAdapter {
   getAddress?(): Promise<string | null>;
   getNetwork?(): Promise<string | null>;
   signMessage?(message: string): Promise<string>;
+  disconnect?(): Promise<void>;
 }
 
 class FreighterWallet implements WalletAdapter {
@@ -743,7 +751,12 @@ export class AlbedoWallet implements WalletAdapter {
 // Wallet registry (#611)
 // ---------------------------------------------------------------------------
 
-export type WalletId = "freighter" | "lobstr" | "xbull" | "albedo";
+export type WalletId =
+  | "freighter"
+  | "lobstr"
+  | "xbull"
+  | "albedo"
+  | "walletconnect";
 
 export interface WalletMeta {
   id: WalletId;
@@ -775,6 +788,12 @@ export const WALLETS: WalletMeta[] = [
     name: "xBull",
     installUrl: "https://xbull.app",
     adapter: new XBullWallet(),
+  },
+  {
+    id: "walletconnect",
+    name: "Mobile wallet",
+    installUrl: "https://walletconnect.com",
+    adapter: new WalletConnectWallet(),
   },
   // AlbedoWallet is implemented and tested but deliberately not wired in
   // here yet: wallet-picker UI exposure is out of scope for the PR that
@@ -856,4 +875,6 @@ export const wallet: WalletAdapter = {
       );
     return adapter.signMessage(message);
   },
+  disconnect: () =>
+    getWalletAdapter(getSelectedWalletId()).disconnect?.() ?? Promise.resolve(),
 };
