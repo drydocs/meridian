@@ -8,6 +8,7 @@ import {
   Asset,
   Horizon,
   Operation,
+  SorobanDataBuilder,
   scValToNative,
   rpc,
   xdr,
@@ -55,6 +56,132 @@ export class ContractSimulationError extends Error {
   ) {
     super(`Simulation failed: ${simErrorMessage(cause)}`);
     this.name = "ContractSimulationError";
+  }
+}
+
+/**
+ * The signed transaction's `maxTime` passed before the network could include
+ * it (`txTooLate`). It can never land, so it has to be rebuilt and re-signed.
+ */
+export class TransactionExpiredError extends Error {
+  readonly code = "TX_EXPIRED";
+
+  constructor(readonly resultCode = "txTooLate") {
+    super(`Transaction rejected at submission: ${resultCode}`);
+    this.name = "TransactionExpiredError";
+  }
+}
+
+/** The account's sequence number moved after the transaction was built. */
+export class StaleSequenceError extends Error {
+  readonly code = "TX_STALE";
+
+  constructor(readonly resultCode = "txBadSeq") {
+    super(`Transaction rejected at submission: ${resultCode}`);
+    this.name = "StaleSequenceError";
+  }
+}
+
+/**
+ * The inclusion fee was below what the network accepts right now
+ * (`txInsufficientFee`), or the RPC asked the caller to try again later, which
+ * it does when the fee is not competitive. A rebuilt transaction is priced
+ * from fresh fee statistics.
+ */
+export class InsufficientFeeError extends Error {
+  readonly code = "TX_FEE_TOO_LOW";
+
+  constructor(
+    message = "Transaction rejected at submission: txInsufficientFee",
+    readonly resultCode = "txInsufficientFee"
+  ) {
+    super(message);
+    this.name = "InsufficientFeeError";
+  }
+}
+
+/** The source account cannot cover the fee or reserve (`txInsufficientBalance`). */
+export class InsufficientXlmError extends Error {
+  readonly code = "TX_NO_XLM";
+
+  constructor(readonly resultCode = "txInsufficientBalance") {
+    super(`Transaction rejected at submission: ${resultCode}`);
+    this.name = "InsufficientXlmError";
+  }
+}
+
+/**
+ * The network included the transaction and it failed. `resultCode` is the
+ * decoded result: the host function result for a failed contract call (for
+ * example `invokeHostFunctionTrapped`), otherwise the transaction result code.
+ * Also raised for a submit-time rejection that has no more specific class.
+ */
+export class OnChainFailureError extends Error {
+  readonly code = "TX_FAILED";
+
+  constructor(
+    readonly hash: string | undefined,
+    readonly resultCode: string
+  ) {
+    super(
+      hash
+        ? `Transaction ${hash} failed on-chain: ${resultCode}`
+        : `Transaction rejected at submission: ${resultCode}`
+    );
+    this.name = "OnChainFailureError";
+  }
+}
+
+/**
+ * Decode a transaction result to the most specific code it carries: the
+ * invoke-host-function result for a failed contract call, else the top-level
+ * transaction result. Never throws on an unexpected XDR shape.
+ */
+export function describeResultCode(
+  result: xdr.TransactionResult | undefined
+): string {
+  try {
+    if (!result) return "unknown";
+    const outcome = result.result();
+    const top = outcome.switch().name;
+    if (top === "txFailed") {
+      const first = outcome.results()[0]?.tr();
+      if (first?.switch().name === "invokeHostFunction") {
+        return first.invokeHostFunctionResult().switch().name;
+      }
+    }
+    return top;
+  } catch {
+    return "unknown";
+  }
+}
+
+/**
+ * Turn a rejected `sendTransaction` response into a typed error, so callers
+ * can tell an expired transaction from a stale sequence, a low fee or an
+ * empty account instead of one generic failure.
+ */
+export function classifySendFailure(
+  res: rpc.Api.SendTransactionResponse
+): Error {
+  if (res.status === "TRY_AGAIN_LATER") {
+    return new InsufficientFeeError(
+      "Transaction could not be submitted yet (try again later)",
+      "TRY_AGAIN_LATER"
+    );
+  }
+  const resultCode = describeResultCode(res.errorResult);
+  switch (resultCode) {
+    case "txTooLate":
+      return new TransactionExpiredError(resultCode);
+    case "txBadSeq":
+      return new StaleSequenceError(resultCode);
+    case "txInsufficientFee":
+      return new InsufficientFeeError(undefined, resultCode);
+    case "txInsufficientBalance":
+      return new InsufficientXlmError(resultCode);
+    default:
+      return new OnChainFailureError(undefined, resultCode);
   }
 }
 
@@ -211,6 +338,77 @@ export async function simulateView(
   return scValToNative(sim.result.retval);
 }
 
+// Bounds on the inclusion fee, in stroops. The floor is the network minimum;
+// the ceiling (0.01 XLM) keeps a fee spike from making a saver transaction
+// expensive, since the saver signs whatever fee is built.
+const MIN_INCLUSION_FEE = Number(BASE_FEE);
+export const MAX_INCLUSION_FEE = 100_000;
+// How long to wait on fee statistics before falling back to the floor.
+const FEE_STATS_TIMEOUT_MS = 3_000;
+
+/**
+ * The inclusion fee for a user transaction, in stroops: the p90 Soroban
+ * inclusion fee from the network's recent fee statistics, held between
+ * `BASE_FEE` and `MAX_INCLUSION_FEE`. Falls back to `BASE_FEE` when the
+ * statistics cannot be read, so a fee lookup never blocks a build.
+ */
+export async function getInclusionFee(
+  network: StellarNetwork
+): Promise<string> {
+  try {
+    const server = getRpcServer(network.rpcUrl, 8_000);
+    const stats = await withSorobanTimeout(
+      () => server.getFeeStats(),
+      FEE_STATS_TIMEOUT_MS
+    );
+    const p90 = Number(stats.sorobanInclusionFee.p90);
+    if (!Number.isFinite(p90)) return BASE_FEE;
+    return String(
+      Math.min(Math.max(Math.ceil(p90), MIN_INCLUSION_FEE), MAX_INCLUSION_FEE)
+    );
+  } catch {
+    return BASE_FEE;
+  }
+}
+
+// Headroom added to the simulated resources and resource fee. A simulation is
+// a snapshot, so the ledger can move before the transaction is applied.
+const RESOURCE_PADDING_NUMERATOR = 115n;
+const RESOURCE_PADDING_DENOMINATOR = 100n;
+const MAX_UINT32 = 4_294_967_295n;
+
+function padUp(value: bigint): bigint {
+  return (
+    (value * RESOURCE_PADDING_NUMERATOR + RESOURCE_PADDING_DENOMINATOR - 1n) /
+    RESOURCE_PADDING_DENOMINATOR
+  );
+}
+
+/**
+ * Returns the simulation with its instructions, resource fee and minimum
+ * resource fee raised by 15%. `assembleTransaction` takes no options for this,
+ * so the padding is applied to the simulation it is given.
+ */
+export function padSimulation<
+  T extends rpc.Api.SimulateTransactionSuccessResponse,
+>(sim: T): T {
+  const data = sim.transactionData.build();
+  const resources = data.resources();
+  const instructions = padUp(BigInt(resources.instructions()));
+  const padded = new SorobanDataBuilder(data)
+    .setResources(
+      Number(instructions > MAX_UINT32 ? MAX_UINT32 : instructions),
+      resources.diskReadBytes(),
+      resources.writeBytes()
+    )
+    .setResourceFee(padUp(data.resourceFee().toBigInt()));
+  return {
+    ...sim,
+    transactionData: padded,
+    minResourceFee: padUp(BigInt(sim.minResourceFee)).toString(),
+  };
+}
+
 /**
  * Fetch the caller's account, simulate the operation to obtain the resource
  * footprint and fee, assemble the transaction, and return the unsigned XDR
@@ -260,14 +458,17 @@ async function prepareSorobanTxInternal(
 ): Promise<{ xdr: string; fee: string; simulationResult?: string }> {
   const passphrase = passphraseFor(network);
   const server = getRpcServer(network.rpcUrl, 8_000);
-  const account = await withRetry(
-    () => withSorobanTimeout(() => server.getAccount(caller)),
-    3,
-    200,
-    (err) => !(err instanceof SorobanTimeoutError)
-  );
+  const [account, inclusionFee] = await Promise.all([
+    withRetry(
+      () => withSorobanTimeout(() => server.getAccount(caller)),
+      3,
+      200,
+      (err) => !(err instanceof SorobanTimeoutError)
+    ),
+    getInclusionFee(network),
+  ]);
   const tx = new TransactionBuilder(account, {
-    fee: BASE_FEE,
+    fee: inclusionFee,
     networkPassphrase: passphrase,
   })
     .addOperation(op)
@@ -293,7 +494,7 @@ async function prepareSorobanTxInternal(
   if (includeSimulationResult && typeof simulatedValue !== "bigint") {
     throw new Error("Transaction simulation returned an unexpected result");
   }
-  const prepared = rpc.assembleTransaction(tx, sim).build();
+  const prepared = rpc.assembleTransaction(tx, padSimulation(sim)).build();
   return {
     xdr: prepared.toEnvelope().toXDR("base64"),
     fee: prepared.fee,
@@ -335,7 +536,7 @@ export async function buildAddTrustlineTx(
     throw new Error("All required trustlines already exist");
 
   const builder = new TransactionBuilder(account, {
-    fee: BASE_FEE,
+    fee: await getInclusionFee(network),
     networkPassphrase: passphrase,
   });
   for (const op of ops) builder.addOperation(op);
@@ -403,7 +604,7 @@ export async function waitForTransaction(
     }
     if (res.status === rpc.Api.GetTransactionStatus.SUCCESS) return res;
     if (res.status === rpc.Api.GetTransactionStatus.FAILED) {
-      throw new Error(`Transaction ${hash} failed on-chain`);
+      throw new OnChainFailureError(hash, describeResultCode(res.resultXdr));
     }
     // NOT_FOUND: still propagating; keep polling until the deadline.
     if (now() >= deadline) {
@@ -599,13 +800,8 @@ export async function submitTx(
     }
     throw err;
   }
-  if (sent.status === "ERROR") {
-    throw new Error(
-      `Transaction rejected at submission: ${describeSendError(sent)}`
-    );
-  }
-  if (sent.status === "TRY_AGAIN_LATER") {
-    throw new Error("Transaction could not be submitted yet (try again later)");
+  if (sent.status === "ERROR" || sent.status === "TRY_AGAIN_LATER") {
+    throw classifySendFailure(sent);
   }
 
   // PENDING or DUPLICATE means the RPC accepted the hash. API callers can

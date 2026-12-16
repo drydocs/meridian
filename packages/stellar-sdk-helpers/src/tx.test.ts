@@ -26,12 +26,71 @@ import {
   simulateView,
   assertFaucetPayment,
   assertSubmittable,
+  submitTx,
+  classifySendFailure,
+  describeResultCode,
+  getInclusionFee,
+  MAX_INCLUSION_FEE,
+  TransactionExpiredError,
+  StaleSequenceError,
+  InsufficientFeeError,
+  InsufficientXlmError,
+  OnChainFailureError,
 } from "./tx";
 import type { StellarNetwork } from "./types";
 import { isMigrationCooldownError } from "./keeper-tx";
 import { CONTRACT_ADDRESSES, USDC_ISSUER } from "@meridian/shared";
 
 const { SUCCESS, FAILED, NOT_FOUND } = rpc.Api.GetTransactionStatus;
+
+// A getFeeStats response whose Soroban inclusion fee p90 is `p90`.
+function feeStats(p90: string): rpc.Api.GetFeeStatsResponse {
+  const dist = {
+    max: p90,
+    min: "100",
+    mode: "100",
+    p10: "100",
+    p20: "100",
+    p30: "100",
+    p40: "100",
+    p50: "100",
+    p60: "100",
+    p70: "100",
+    p80: "100",
+    p90,
+    p95: p90,
+    p99: p90,
+    transactionCount: "10",
+    ledgerCount: 50,
+  };
+  return {
+    sorobanInclusionFee: dist,
+    inclusionFee: dist,
+    latestLedger: 1,
+  };
+}
+
+// A stand-in for a decoded transaction result: only the parts
+// `describeResultCode` reads (the result code name and, for a failed contract
+// call, the invoke-host-function result name).
+function txResult(code: string, hostFunction?: string): xdr.TransactionResult {
+  const named = (name: string) => ({ switch: () => ({ name }) });
+  const operation = hostFunction
+    ? {
+        tr: () => ({
+          ...named("invokeHostFunction"),
+          invokeHostFunctionResult: () =>
+            named(`invokeHostFunction${hostFunction}`),
+        }),
+      }
+    : undefined;
+  return {
+    result: () => ({
+      ...named(code),
+      results: () => (operation ? [operation] : []),
+    }),
+  } as unknown as xdr.TransactionResult;
+}
 
 // A getTransaction stub that replays a fixed sequence of statuses, repeating the
 // last one once exhausted, and counts how many times it was polled.
@@ -254,6 +313,9 @@ describe("prepareSorobanTx contract errors", () => {
 
   it("returns the simulated contract result as stroops with the prepared fee", async () => {
     const caller = "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5";
+    vi.spyOn(rpc.Server.prototype, "getFeeStats").mockResolvedValue(
+      feeStats("100")
+    );
     vi.spyOn(rpc.Server.prototype, "getAccount").mockResolvedValue(
       new Account(caller, "0")
     );
@@ -277,7 +339,7 @@ describe("prepareSorobanTx contract errors", () => {
         new Contract(CONTRACT_ADDRESSES.testnet.vault).call("deposit")
       )
     ).resolves.toMatchObject({
-      fee: "600",
+      fee: "675",
       simulationResult: "12345678",
     });
   });
@@ -287,6 +349,9 @@ describe("prepareSorobanTx contract errors", () => {
     const op = new Contract(CONTRACT_ADDRESSES.testnet.vault).call("deposit");
     const account = new Account(caller, "0");
 
+    vi.spyOn(rpc.Server.prototype, "getFeeStats").mockResolvedValue(
+      feeStats("100")
+    );
     vi.spyOn(rpc.Server.prototype, "getAccount").mockResolvedValue(account);
     vi.spyOn(rpc.Server.prototype, "simulateTransaction").mockResolvedValue({
       id: "1",
@@ -299,7 +364,7 @@ describe("prepareSorobanTx contract errors", () => {
     });
 
     await expect(prepareSorobanTx(TESTNET, caller, op)).resolves.toMatchObject({
-      fee: "600",
+      fee: "675",
     });
   });
 
@@ -314,6 +379,9 @@ describe("prepareSorobanTx contract errors", () => {
     "classifies %s and preserves the diagnostic",
     async (raw, known) => {
       const caller = "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5";
+      vi.spyOn(rpc.Server.prototype, "getFeeStats").mockResolvedValue(
+        feeStats("100")
+      );
       vi.spyOn(rpc.Server.prototype, "getAccount").mockResolvedValue(
         new Account(caller, "0")
       );
@@ -583,6 +651,150 @@ describe("buildAddTrustlineTx", () => {
         TESTNET
       )
     ).rejects.toThrow("All required trustlines already exist");
+  });
+});
+
+describe("getInclusionFee", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it.each([
+    ["50", "100"], // below the network minimum -> floor
+    ["100", "100"],
+    ["2500", "2500"], // congestion -> the network's p90
+    ["2500.4", "2501"],
+    ["9999999", String(MAX_INCLUSION_FEE)], // spike -> ceiling
+  ] as const)("prices p90 %s at %s stroops", async (p90, expected) => {
+    vi.spyOn(rpc.Server.prototype, "getFeeStats").mockResolvedValue(
+      feeStats(p90)
+    );
+    await expect(getInclusionFee(TESTNET)).resolves.toBe(expected);
+  });
+
+  it("falls back to the base fee when the statistics cannot be read", async () => {
+    vi.spyOn(rpc.Server.prototype, "getFeeStats").mockRejectedValue(
+      new Error("rpc down")
+    );
+    await expect(getInclusionFee(TESTNET)).resolves.toBe("100");
+  });
+
+  it("builds the transaction with the congested fee, not a fixed one", async () => {
+    const caller = "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5";
+    vi.spyOn(rpc.Server.prototype, "getFeeStats").mockResolvedValue(
+      feeStats("2500")
+    );
+    vi.spyOn(rpc.Server.prototype, "getAccount").mockResolvedValue(
+      new Account(caller, "0")
+    );
+    vi.spyOn(rpc.Server.prototype, "simulateTransaction").mockResolvedValue({
+      id: "1",
+      latestLedger: 1,
+      minResourceFee: "1000",
+      events: [],
+      transactionData: new SorobanDataBuilder().setResourceFee("1000"),
+      result: { auth: [], retval: xdr.ScVal.scvVoid() },
+      _parsed: true,
+    });
+
+    // 2500 inclusion + 1000 resource fee padded by 15%.
+    await expect(
+      prepareSorobanTx(
+        TESTNET,
+        caller,
+        new Contract(CONTRACT_ADDRESSES.testnet.vault).call("deposit")
+      )
+    ).resolves.toMatchObject({ fee: "3650" });
+  });
+});
+
+describe("classifySendFailure", () => {
+  const rejected = (code: string, hostFunction?: string) =>
+    ({
+      status: "ERROR",
+      hash: "h",
+      latestLedger: 1,
+      latestLedgerCloseTime: 1,
+      errorResult: txResult(code, hostFunction),
+    }) as unknown as rpc.Api.SendTransactionResponse;
+
+  // result code -> error class -> API code
+  it.each([
+    ["txTooLate", TransactionExpiredError, "TX_EXPIRED"],
+    ["txBadSeq", StaleSequenceError, "TX_STALE"],
+    ["txInsufficientFee", InsufficientFeeError, "TX_FEE_TOO_LOW"],
+    ["txInsufficientBalance", InsufficientXlmError, "TX_NO_XLM"],
+    ["txBadAuth", OnChainFailureError, "TX_FAILED"],
+  ] as const)("classifies %s", (code, Klass, apiCode) => {
+    const err = classifySendFailure(rejected(code));
+    expect(err).toBeInstanceOf(Klass);
+    expect(err).toHaveProperty("code", apiCode);
+    expect(err).toHaveProperty("resultCode", code);
+    expect(err.message).not.toBe("Failed to submit transaction");
+  });
+
+  it("treats TRY_AGAIN_LATER as a fee problem and keeps the keeper phrase", () => {
+    const err = classifySendFailure({
+      status: "TRY_AGAIN_LATER",
+      hash: "h",
+      latestLedger: 1,
+      latestLedgerCloseTime: 1,
+    } as rpc.Api.SendTransactionResponse);
+    expect(err).toBeInstanceOf(InsufficientFeeError);
+    expect(err.message).toMatch(/try again/i);
+  });
+
+  it("keeps the phrase the keepers match for an insufficient fee", () => {
+    expect(
+      classifySendFailure(rejected("txInsufficientFee")).message.toLowerCase()
+    ).toContain("txinsufficientfee");
+  });
+
+  it("reports the host function result for a failed contract call", () => {
+    const err = classifySendFailure(rejected("txFailed", "trapped"));
+    expect(err).toBeInstanceOf(OnChainFailureError);
+    expect(err).toHaveProperty("resultCode", "invokeHostFunctionTrapped");
+  });
+
+  it("falls back to unknown for a missing or malformed result", () => {
+    expect(describeResultCode(undefined)).toBe("unknown");
+    const err = classifySendFailure({
+      status: "ERROR",
+      hash: "h",
+      latestLedger: 1,
+      latestLedgerCloseTime: 1,
+    } as rpc.Api.SendTransactionResponse);
+    expect(err).toBeInstanceOf(OnChainFailureError);
+    expect(err).toHaveProperty("resultCode", "unknown");
+  });
+});
+
+describe("submitTx submit-time rejection", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it("throws the typed error for a rejected submission", async () => {
+    const source = new Account(
+      "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5",
+      "0"
+    );
+    const tx = new TransactionBuilder(source, {
+      fee: "100",
+      networkPassphrase: TESTNET.passphrase,
+    })
+      .addOperation(
+        new Contract(CONTRACT_ADDRESSES.testnet.vault).call("deposit")
+      )
+      .setTimeout(30)
+      .build();
+    vi.spyOn(rpc.Server.prototype, "sendTransaction").mockResolvedValue({
+      status: "ERROR",
+      hash: "h",
+      latestLedger: 1,
+      latestLedgerCloseTime: 1,
+      errorResult: txResult("txTooLate"),
+    } as unknown as rpc.Api.SendTransactionResponse);
+
+    await expect(submitTx(tx.toXDR(), TESTNET)).rejects.toBeInstanceOf(
+      TransactionExpiredError
+    );
   });
 });
 

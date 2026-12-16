@@ -18,9 +18,14 @@ import {
   submitTx,
   ContractSimulationError,
   assertRequiredTrustlines,
+  InsufficientFeeError,
+  InsufficientXlmError,
   InvalidTransactionError,
   MissingTrustlineError,
+  OnChainFailureError,
   quoteVaultAction,
+  StaleSequenceError,
+  TransactionExpiredError,
   TransactionOutcomeUnknownError,
 } from "@meridian/stellar-sdk-helpers";
 import { UpstreamDeadlineError } from "@meridian/shared";
@@ -213,6 +218,71 @@ async function setPausedRequest(body: unknown): Promise<RouteResult> {
   }
 }
 
+/**
+ * Maps a typed submit-time or on-chain failure to its own status and `code`.
+ * The server never retries these: an expired, stale or underpriced transaction
+ * has to be rebuilt and signed again, which only the client can do. Returns
+ * undefined for any other error.
+ */
+function submitFailureResult(err: unknown): RouteResult | undefined {
+  if (err instanceof TransactionExpiredError) {
+    return {
+      status: 409,
+      body: {
+        error:
+          "The transaction expired before it could be submitted. Review it again to build a new one.",
+        code: "TX_EXPIRED",
+      },
+      error: err,
+    };
+  }
+  if (err instanceof StaleSequenceError) {
+    return {
+      status: 409,
+      body: {
+        error:
+          "The account changed after this transaction was built. Review it again to build a new one.",
+        code: "TX_STALE",
+      },
+      error: err,
+    };
+  }
+  if (err instanceof InsufficientFeeError) {
+    return {
+      status: 409,
+      body: {
+        error:
+          "The network fee was too low for current demand. Review it again to build a new one with an updated fee.",
+        code: "TX_FEE_TOO_LOW",
+      },
+      error: err,
+    };
+  }
+  if (err instanceof InsufficientXlmError) {
+    return {
+      status: 400,
+      body: {
+        error:
+          "The account does not hold enough XLM to pay the network fee. Add XLM and try again.",
+        code: "TX_NO_XLM",
+      },
+      error: err,
+    };
+  }
+  if (err instanceof OnChainFailureError) {
+    return {
+      status: 422,
+      body: {
+        error: `The transaction failed (${err.resultCode}).`,
+        code: "TX_FAILED",
+        resultCode: err.resultCode,
+      },
+      error: err,
+    };
+  }
+  return undefined;
+}
+
 async function submitRequest(body: unknown): Promise<RouteResult> {
   const parsed = SubmitRequestSchema.safeParse(body);
   if (!parsed.success) {
@@ -251,7 +321,10 @@ async function submitRequest(body: unknown): Promise<RouteResult> {
         error: err,
       };
     }
-    return txFailureResult(err, "Failed to submit transaction");
+    return (
+      submitFailureResult(err) ??
+      txFailureResult(err, "Failed to submit transaction")
+    );
   }
 }
 

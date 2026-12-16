@@ -13,6 +13,21 @@ vi.mock("@meridian/stellar-sdk-helpers", async (importOriginal) => ({
   TransactionOutcomeUnknownError: (
     await importOriginal<typeof import("@meridian/stellar-sdk-helpers")>()
   ).TransactionOutcomeUnknownError,
+  InsufficientFeeError: (
+    await importOriginal<typeof import("@meridian/stellar-sdk-helpers")>()
+  ).InsufficientFeeError,
+  InsufficientXlmError: (
+    await importOriginal<typeof import("@meridian/stellar-sdk-helpers")>()
+  ).InsufficientXlmError,
+  OnChainFailureError: (
+    await importOriginal<typeof import("@meridian/stellar-sdk-helpers")>()
+  ).OnChainFailureError,
+  StaleSequenceError: (
+    await importOriginal<typeof import("@meridian/stellar-sdk-helpers")>()
+  ).StaleSequenceError,
+  TransactionExpiredError: (
+    await importOriginal<typeof import("@meridian/stellar-sdk-helpers")>()
+  ).TransactionExpiredError,
   buildDepositTx: vi.fn(async () => ({
     xdr: "DEPOSIT_XDR",
     fee: "100",
@@ -64,6 +79,11 @@ import {
   MissingTrustlineError,
   quoteVaultAction,
   TransactionOutcomeUnknownError,
+  TransactionExpiredError,
+  StaleSequenceError,
+  InsufficientFeeError,
+  InsufficientXlmError,
+  OnChainFailureError,
 } from "@meridian/stellar-sdk-helpers";
 import { trackPositionHistoryUser } from "./position-tracking";
 import { createInMemoryIdempotencyStore } from "./idempotency";
@@ -556,6 +576,37 @@ describe("handleSubmitRequest", () => {
     const result = await handleSubmitRequest({ xdr: "SIGNED" });
     expect(result.status).toBe(400);
     expect(result.body).toEqual({ error: USER_FIXABLE_MESSAGES[18] });
+  });
+
+  // error class -> HTTP status -> API code; never the generic message
+  it.each([
+    [new TransactionExpiredError(), 409, "TX_EXPIRED"],
+    [new StaleSequenceError(), 409, "TX_STALE"],
+    [new InsufficientFeeError(), 409, "TX_FEE_TOO_LOW"],
+    [new InsufficientXlmError(), 400, "TX_NO_XLM"],
+    [
+      new OnChainFailureError("HASH", "invokeHostFunctionTrapped"),
+      422,
+      "TX_FAILED",
+    ],
+  ] as const)("maps %s to %i %s", async (err, status, code) => {
+    vi.mocked(submitTx).mockRejectedValueOnce(err);
+    const result = await handleSubmitRequest({ xdr: "SIGNED" });
+    expect(result.status).toBe(status);
+    expect(result.body).toMatchObject({ code });
+    expect(result.body).not.toEqual({ error: "Failed to submit transaction" });
+    expect(result.error).toBe(err);
+  });
+
+  it("returns the result code for a failed transaction", async () => {
+    vi.mocked(submitTx).mockRejectedValueOnce(
+      new OnChainFailureError("HASH", "invokeHostFunctionTrapped")
+    );
+    const result = await handleSubmitRequest({ xdr: "SIGNED" });
+    expect(result.body).toMatchObject({
+      code: "TX_FAILED",
+      resultCode: "invokeHostFunctionTrapped",
+    });
   });
 
   it("answers 400 when the signed envelope cannot be parsed", async () => {
