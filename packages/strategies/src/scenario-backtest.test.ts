@@ -220,15 +220,15 @@ describe("delta-neutral scenario backtests", () => {
   it("resolves and runs every regime through parseScenario, resolveScenarioSources, resolveStrategy, and runBacktest", async () => {
     for (const regime of MARKET_REGIMES) {
       const raw = buildRegimeScenario(regime);
-      expect(raw.strategy.id).toBe(DELTA_NEUTRAL_ID);
-      expect(raw.strategy.version).toBe(STRATEGY_VERSION_1);
+      expect(raw.strategy?.id).toBe(DELTA_NEUTRAL_ID);
+      expect(raw.strategy?.version).toBe(STRATEGY_VERSION_1);
 
       const scenario = parseScenario(raw);
       const sources = await resolveScenarioSources(scenario);
       const resolved = resolveStrategy(
-        scenario.strategy.id,
-        scenario.strategy.version,
-        scenario.strategy.params,
+        scenario.strategy!.id,
+        scenario.strategy!.version,
+        scenario.strategy!.params,
         { priceFeed: sources.prices }
       );
       const result = runBacktest({

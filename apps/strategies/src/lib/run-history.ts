@@ -6,6 +6,7 @@ import {
   maxDrawdown,
   parseScenario,
   ScenarioValidationError,
+  serializeComposedAttribution,
   sharpeRatio,
   serializeSnapshots,
   valueAtRisk,
@@ -14,6 +15,9 @@ import type {
   AssetSymbol,
   BacktestResult,
   BacktestSnapshot,
+  ComposedAttribution,
+  ComposedAttributionSnapshot,
+  ComposedMemberAttribution,
   Position,
   Scenario,
   VenuePosition,
@@ -41,6 +45,7 @@ export interface RunRecord {
   readonly scenario: Scenario;
   readonly market: ScenarioRun["market"];
   readonly result: BacktestResult;
+  readonly attribution?: ComposedAttribution;
   readonly riskMetrics: RunRiskMetrics;
 }
 
@@ -51,6 +56,7 @@ interface SerializedRunRecord {
   readonly scenario: unknown;
   readonly market: unknown;
   readonly result: unknown;
+  readonly attribution?: unknown;
   readonly riskMetrics: unknown;
 }
 
@@ -170,6 +176,72 @@ function hydrateSnapshots(serialized: unknown): readonly BacktestSnapshot[] {
   });
 }
 
+function hydrateAttribution(serialized: unknown): ComposedAttribution {
+  if (typeof serialized !== "string") {
+    throw new TypeError("run attribution must be serialized JSON");
+  }
+  const parsed: unknown = JSON.parse(serialized);
+  if (
+    !isObject(parsed) ||
+    !isFixedPoint(parsed.totalPnl) ||
+    !isFixedPoint(parsed.totalFees) ||
+    !Array.isArray(parsed.members)
+  ) {
+    throw new TypeError("invalid run attribution");
+  }
+
+  const members = parsed.members.map((member): ComposedMemberAttribution => {
+    if (
+      !isObject(member) ||
+      typeof member.id !== "string" ||
+      !isFixedPoint(member.initialCapital) ||
+      !isFixedPoint(member.finalValue) ||
+      !isFixedPoint(member.pnlContribution) ||
+      !isFixedPoint(member.totalFees) ||
+      !Array.isArray(member.snapshots)
+    ) {
+      throw new TypeError("invalid attribution member");
+    }
+
+    const snapshots = member.snapshots.map(
+      (snapshot): ComposedAttributionSnapshot => {
+        if (
+          !isObject(snapshot) ||
+          typeof snapshot.index !== "number" ||
+          !Number.isInteger(snapshot.index) ||
+          typeof snapshot.timestamp !== "number" ||
+          !Number.isFinite(snapshot.timestamp) ||
+          !isFixedPoint(snapshot.value) ||
+          !isFixedPoint(snapshot.pnl)
+        ) {
+          throw new TypeError("invalid attribution snapshot");
+        }
+        return {
+          index: snapshot.index,
+          timestamp: snapshot.timestamp,
+          value: FixedPointDecimal.fromString(snapshot.value),
+          pnl: FixedPointDecimal.fromString(snapshot.pnl),
+        };
+      }
+    );
+
+    return {
+      id: member.id,
+      initialCapital: FixedPointDecimal.fromString(member.initialCapital),
+      snapshots,
+      finalValue: FixedPointDecimal.fromString(member.finalValue),
+      pnlContribution: FixedPointDecimal.fromString(member.pnlContribution),
+      totalFees: FixedPointDecimal.fromString(member.totalFees),
+    };
+  });
+
+  return {
+    members,
+    totalPnl: FixedPointDecimal.fromString(parsed.totalPnl),
+    totalFees: FixedPointDecimal.fromString(parsed.totalFees),
+  };
+}
+
 function deserializeRecord(value: unknown): RunRecord | null {
   if (!isObject(value) || value.version !== RUN_HISTORY_VERSION) return null;
   if (
@@ -186,9 +258,13 @@ function deserializeRecord(value: unknown): RunRecord | null {
 
   let scenario: Scenario;
   let snapshots: readonly BacktestSnapshot[];
+  let attribution: ComposedAttribution | undefined;
   try {
     scenario = parseScenario(value.scenario);
     snapshots = hydrateSnapshots(value.result.snapshots);
+    if (value.attribution !== undefined) {
+      attribution = hydrateAttribution(value.attribution);
+    }
   } catch (error) {
     if (
       error instanceof TypeError ||
@@ -233,6 +309,7 @@ function deserializeRecord(value: unknown): RunRecord | null {
       totalFunding: FixedPointDecimal.fromString(result.totalFunding),
       totalFees: FixedPointDecimal.fromString(result.totalFees),
     },
+    ...(attribution ? { attribution } : {}),
     riskMetrics: {
       maxDrawdown: riskMetrics.maxDrawdown,
       sharpeRatio: riskMetrics.sharpeRatio,
@@ -258,6 +335,9 @@ function serializeRecord(record: RunRecord): SerializedRunRecord {
       totalFunding: record.result.totalFunding.toString(),
       totalFees: record.result.totalFees.toString(),
     },
+    ...(record.attribution
+      ? { attribution: serializeComposedAttribution(record.attribution) }
+      : {}),
     riskMetrics: record.riskMetrics,
   };
 }
@@ -434,6 +514,7 @@ export function createRunRecord(
     scenario: run.scenario,
     market: run.market,
     result: run.result,
+    ...(run.attribution ? { attribution: run.attribution } : {}),
     riskMetrics: calculateRiskMetrics(run.result),
   };
 }
@@ -465,5 +546,6 @@ export function toScenarioRun(record: RunRecord): ScenarioRun {
     scenario: record.scenario,
     market: record.market,
     result: record.result,
+    ...(record.attribution ? { attribution: record.attribution } : {}),
   };
 }

@@ -59,6 +59,10 @@ function main(): void {
   const prices = scenarioPriceFeed(scenario);
   const assets = toAssetSymbols(scenario.assets);
 
+  if (!scenario.strategy) {
+    throw new Error("run-example.ts requires a single-strategy scenario");
+  }
+
   let resolved: ResolvedStrategy;
   if (
     scenario.strategy.id === targetWeightDefinition.id &&
