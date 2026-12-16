@@ -294,6 +294,26 @@
     "audit": {
       "title": "Audit de sécurité",
       "notYetAvailable": "Aucun audit de sécurité indépendant n'a encore été réalisé. Un rapport sera lié ici dès qu'il existera."
+    },
+    "service": {
+      "title": "État du service",
+      "vaultPaused": "Les dépôts sont suspendus. L'administrateur du coffre a arrêté les nouveaux dépôts.",
+      "overall": {
+        "operational": "Opérationnel",
+        "degraded": "Dégradé",
+        "outage": "Panne"
+      },
+      "api": {
+        "label": "API",
+        "operational": "Opérationnel",
+        "degraded": "Dégradé",
+        "unreachable": "Inaccessible"
+      },
+      "keeper": {
+        "lastRun": "il y a {{duration}}",
+        "stale": "Accumulation en retard",
+        "none": "Aucune donnée de keeper disponible."
+      }
     }
   },
 
