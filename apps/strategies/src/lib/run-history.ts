@@ -1,14 +1,10 @@
 import {
-  Decimal,
   FixedPointDecimal,
   KNOWN_ASSET_SYMBOLS,
   MARKET_REGIMES,
-  maxDrawdown,
   parseScenario,
   ScenarioValidationError,
-  sharpeRatio,
   serializeSnapshots,
-  valueAtRisk,
 } from "@meridian/strategies";
 import type {
   AssetSymbol,
@@ -18,24 +14,30 @@ import type {
   Scenario,
   VenuePosition,
 } from "@meridian/strategies";
+import {
+  parseRunRiskMetrics,
+  runRiskMetrics,
+  serializeRunRiskMetrics,
+} from "./risk-series";
+import type { RunRiskMetrics } from "./risk-series";
 import type { ScenarioRun } from "./scenario-run";
 
 /** Keep the 50 most recent completed simulation runs in browser storage. */
 export const MAX_RUN_HISTORY = 50;
 export const RUN_HISTORY_STORAGE_KEY = "meridian.strategies.run-history.v1";
+/** Version of the stored envelope; each record carries its own version. */
 const RUN_HISTORY_VERSION = 1;
-const DECIMAL_PATTERN = /^-?\d+(?:\.\d{1,18})?$/;
+/**
+ * Version 1 records stored three risk metrics measured differently from the
+ * risk panel. They are still read, with the metrics recomputed on load.
+ */
+const LEGACY_RECORD_VERSION = 1;
+const RUN_RECORD_VERSION = 2;
 const FIXED_POINT_PATTERN = /^-?\d+(?:\.\d{1,7})?$/;
 const KNOWN_ASSETS = new Set<string>(KNOWN_ASSET_SYMBOLS);
 
-export interface RunRiskMetrics {
-  readonly maxDrawdown: string;
-  readonly sharpeRatio: string;
-  readonly valueAtRisk: string;
-}
-
 export interface RunRecord {
-  readonly version: 1;
+  readonly version: typeof RUN_RECORD_VERSION;
   readonly id: string;
   readonly createdAt: string;
   readonly scenario: Scenario;
@@ -63,10 +65,6 @@ let fallbackId = 0;
 
 function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function isDecimal(value: unknown): value is string {
-  return typeof value === "string" && DECIMAL_PATTERN.test(value);
 }
 
 function isFixedPoint(value: unknown): value is string {
@@ -170,15 +168,18 @@ function hydrateSnapshots(serialized: unknown): readonly BacktestSnapshot[] {
   });
 }
 
+function isReadableVersion(version: unknown): boolean {
+  return version === RUN_RECORD_VERSION || version === LEGACY_RECORD_VERSION;
+}
+
 function deserializeRecord(value: unknown): RunRecord | null {
-  if (!isObject(value) || value.version !== RUN_HISTORY_VERSION) return null;
+  if (!isObject(value) || !isReadableVersion(value.version)) return null;
   if (
     typeof value.id !== "string" ||
     value.id.length === 0 ||
     typeof value.createdAt !== "string" ||
     !Number.isFinite(Date.parse(value.createdAt)) ||
     !isObject(value.result) ||
-    !isObject(value.riskMetrics) ||
     !isMarket(value.market)
   ) {
     return null;
@@ -201,7 +202,6 @@ function deserializeRecord(value: unknown): RunRecord | null {
   }
 
   const result = value.result;
-  const riskMetrics = value.riskMetrics;
   if (
     typeof result.strategyName !== "string" ||
     !isFixedPoint(result.initialCash) ||
@@ -209,41 +209,43 @@ function deserializeRecord(value: unknown): RunRecord | null {
     !isFixedPoint(result.strategyEquity) ||
     !isFixedPoint(result.totalInterest) ||
     !isFixedPoint(result.totalFunding) ||
-    !isFixedPoint(result.totalFees) ||
-    !isDecimal(riskMetrics.maxDrawdown) ||
-    !isDecimal(riskMetrics.sharpeRatio) ||
-    !isDecimal(riskMetrics.valueAtRisk)
+    !isFixedPoint(result.totalFees)
   ) {
     return null;
   }
 
+  const hydrated: BacktestResult = {
+    strategyName: result.strategyName,
+    initialCash: FixedPointDecimal.fromString(result.initialCash),
+    snapshots,
+    finalValue: FixedPointDecimal.fromString(result.finalValue),
+    strategyEquity: FixedPointDecimal.fromString(result.strategyEquity),
+    totalInterest: FixedPointDecimal.fromString(result.totalInterest),
+    totalFunding: FixedPointDecimal.fromString(result.totalFunding),
+    totalFees: FixedPointDecimal.fromString(result.totalFees),
+  };
+  const riskMetrics =
+    value.version === LEGACY_RECORD_VERSION
+      ? runRiskMetrics({ scenario, result: hydrated })
+      : parseRunRiskMetrics(value.riskMetrics);
+  if (riskMetrics === null || riskMetrics.step !== scenario.window.step) {
+    return null;
+  }
+
   return {
-    version: RUN_HISTORY_VERSION,
+    version: RUN_RECORD_VERSION,
     id: value.id,
     createdAt: value.createdAt,
     scenario,
     market: value.market,
-    result: {
-      strategyName: result.strategyName,
-      initialCash: FixedPointDecimal.fromString(result.initialCash),
-      snapshots,
-      finalValue: FixedPointDecimal.fromString(result.finalValue),
-      strategyEquity: FixedPointDecimal.fromString(result.strategyEquity),
-      totalInterest: FixedPointDecimal.fromString(result.totalInterest),
-      totalFunding: FixedPointDecimal.fromString(result.totalFunding),
-      totalFees: FixedPointDecimal.fromString(result.totalFees),
-    },
-    riskMetrics: {
-      maxDrawdown: riskMetrics.maxDrawdown,
-      sharpeRatio: riskMetrics.sharpeRatio,
-      valueAtRisk: riskMetrics.valueAtRisk,
-    },
+    result: hydrated,
+    riskMetrics,
   };
 }
 
 function serializeRecord(record: RunRecord): SerializedRunRecord {
   return {
-    version: RUN_HISTORY_VERSION,
+    version: RUN_RECORD_VERSION,
     id: record.id,
     createdAt: record.createdAt,
     scenario: record.scenario,
@@ -258,7 +260,7 @@ function serializeRecord(record: RunRecord): SerializedRunRecord {
       totalFunding: record.result.totalFunding.toString(),
       totalFees: record.result.totalFees.toString(),
     },
-    riskMetrics: record.riskMetrics,
+    riskMetrics: serializeRunRiskMetrics(record.riskMetrics),
   };
 }
 
@@ -303,7 +305,7 @@ function unsupportedStoredRecords(storage: Storage): unknown[] {
       (record) =>
         isObject(record) &&
         typeof record.version === "number" &&
-        record.version !== RUN_HISTORY_VERSION
+        !isReadableVersion(record.version)
     );
   } catch (error) {
     if (error instanceof SyntaxError) return [];
@@ -378,42 +380,6 @@ export function loadRunHistory(
   return { records: recent, dropped };
 }
 
-function calculateRiskMetrics(result: BacktestResult): RunRiskMetrics {
-  const scale = 18;
-  const one = Decimal.one(scale);
-  let peak = Decimal.fromString(result.initialCash.toString(), scale);
-  const drawdowns: Decimal[] = [];
-  const returns: Decimal[] = [];
-  let previous = peak;
-
-  for (const snapshot of result.snapshots) {
-    const value = Decimal.fromString(snapshot.value.toString(), scale);
-    if (value.gt(peak)) peak = value;
-    if (peak.isPositive()) {
-      drawdowns.push(value.div(peak).sub(one));
-    }
-    if (previous.isPositive()) {
-      returns.push(value.sub(previous).div(previous));
-    }
-    previous = value;
-  }
-
-  let sharpe = Decimal.zero(scale);
-  if (returns.length >= 2) {
-    try {
-      sharpe = sharpeRatio(returns);
-    } catch (error) {
-      if (!(error instanceof RangeError)) throw error;
-    }
-  }
-  return {
-    maxDrawdown: maxDrawdown(drawdowns).toString(),
-    sharpeRatio: sharpe.toString(),
-    valueAtRisk:
-      returns.length > 0 ? valueAtRisk(returns, 0.95).toString() : "0",
-  };
-}
-
 function makeId(createdAt: string): string {
   if (typeof globalThis.crypto?.randomUUID === "function") {
     return globalThis.crypto.randomUUID();
@@ -428,13 +394,13 @@ export function createRunRecord(
 ): RunRecord {
   const timestamp = createdAt.toISOString();
   return {
-    version: RUN_HISTORY_VERSION,
+    version: RUN_RECORD_VERSION,
     id: makeId(timestamp),
     createdAt: timestamp,
     scenario: run.scenario,
     market: run.market,
     result: run.result,
-    riskMetrics: calculateRiskMetrics(run.result),
+    riskMetrics: runRiskMetrics(run),
   };
 }
 
