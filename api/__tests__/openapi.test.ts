@@ -138,6 +138,7 @@ describe("docs/openapi.yaml", () => {
           body: {
             vaults: [],
             recommendedVaultId: null,
+            recommendedVaultIds: {},
             updatedAt: "2026-11-01T00:00:00.000Z",
             cached: false,
           },
@@ -157,7 +158,9 @@ describe("docs/openapi.yaml", () => {
           status: 200,
           body: { vaults: [] },
         })
-      ).toThrow(/required keys: recommendedVaultId, updatedAt, cached/);
+      ).toThrow(
+        /required keys: recommendedVaultId, recommendedVaultIds, updatedAt, cached/
+      );
     });
 
     it("rejects an undocumented route", () => {

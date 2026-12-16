@@ -1179,6 +1179,7 @@ components:
       required:
         - vaults
         - recommendedVaultId
+        - recommendedVaultIds
         - updatedAt
         - cached
       properties:
@@ -1190,6 +1191,12 @@ components:
           type:
             - string
             - "null"
+        recommendedVaultIds:
+          type: object
+          additionalProperties:
+            type:
+              - string
+              - "null"
         updatedAt:
           type: string
           format: date-time
