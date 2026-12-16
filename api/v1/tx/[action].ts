@@ -7,6 +7,7 @@ import {
   handleSetPausedRequest,
   handleAddTrustlineRequest,
   handleQuoteRequest,
+  handleTxStatusRequest,
 } from "@meridian/api-core";
 import {
   applyCors,
@@ -44,7 +45,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (applyCors(req, res)) return;
   try {
     const rateLimitRoute =
-      req.query.action === "submit" ? "tx-submit" : "tx-build";
+      req.method === "GET"
+        ? "read"
+        : req.query.action === "submit"
+          ? "tx-submit"
+          : "tx-build";
     if (!(await checkRateLimit(req, res, { route: rateLimitRoute }))) return;
   } catch (err) {
     logError("tx.rate_limit_failed", req, err);
@@ -52,10 +57,23 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       error: "Rate limiter unavailable; refusing to run",
     });
   }
+
+  const { action } = req.query;
+
+  if (req.method === "GET") {
+    if (isAction(action)) {
+      return sendResponse(req, res, 405, { error: "Method not allowed" });
+    }
+    const result = await handleTxStatusRequest(action);
+    if (result.error) {
+      logError("tx.status_failed", req, result.error);
+    }
+    return sendResponse(req, res, result.status, result.body);
+  }
+
   if (req.method !== "POST")
     return sendResponse(req, res, 405, { error: "Method not allowed" });
 
-  const { action } = req.query;
   if (!isAction(action)) {
     return sendResponse(req, res, 404, { error: "Unknown action" });
   }

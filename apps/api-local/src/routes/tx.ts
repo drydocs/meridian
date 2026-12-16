@@ -7,6 +7,7 @@ import {
   handleSubmitRequest,
   handleSetPausedRequest,
   handleQuoteRequest,
+  handleTxStatusRequest,
 } from "@meridian/api-core";
 
 // A repeated header arrives as one comma-joined string, which the key check
@@ -84,6 +85,14 @@ export const txRoute: FastifyPluginAsync = async (app) => {
     const result = await handleQuoteRequest(req.body);
     if (result.error)
       app.log.error({ err: result.error }, "[tx/quote] quote failed");
+    reply.code(result.status).send(result.body);
+  });
+
+  app.get<{ Params: { hash: string } }>("/:hash", async (req, reply) => {
+    const result = await handleTxStatusRequest(req.params.hash);
+    if (result.error) {
+      req.log.error({ err: result.error }, "[tx/:hash] status lookup failed");
+    }
     reply.code(result.status).send(result.body);
   });
 

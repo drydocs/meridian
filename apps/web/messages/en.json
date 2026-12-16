@@ -302,12 +302,14 @@
     "receipt": "Transaction receipt",
     "dismiss": "Dismiss receipt",
     "viewTx": "View tx",
+    "didNotFinish": "Transaction did not finish signing.",
     "actions": {
       "deposit": "Deposited",
       "withdraw": "Withdrew"
     },
     "status": {
       "pending": "Pending",
+      "submitted": "Confirming",
       "confirmed": "Confirmed",
       "failed": "Failed"
     }
