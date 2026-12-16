@@ -7,7 +7,7 @@ import { useTransactionReviewStore } from "../../store/transactionReview";
 import { APP_NETWORK } from "@meridian/shared";
 import { useWalletConnect } from "../../hooks/useWalletConnect";
 import { useRiskDisclosure } from "../../hooks/useRiskDisclosure";
-import { useUsdcBalance } from "../../hooks/useUsdcBalance";
+import { useDepositReadiness } from "../../hooks/useDepositReadiness";
 import { getWalletMeta, hasAcceptedRiskDisclosure } from "../../lib/wallet";
 import { PositionSummary } from "./PositionSummary";
 import { PositionPnlCard } from "./PositionPnlCard";
@@ -64,10 +64,15 @@ export function VaultPanel() {
     walletNetwork !== null &&
     walletNetwork !== APP_NETWORK.network;
   const {
-    balance: availableBalance,
-    isError: balanceError,
+    status: readinessStatus,
+    data: readinessData,
     refetch: refetchBalance,
-  } = useUsdcBalance();
+  } = useDepositReadiness();
+  const availableBalance =
+    readinessStatus === "ready"
+      ? readinessData?.usdc.availableBalance
+      : undefined;
+  const balanceError = readinessStatus === "error";
   const {
     handleConnect,
     cancelConnect,
@@ -88,8 +93,10 @@ export function VaultPanel() {
   const {
     deposit,
     withdraw,
+    addTrustline,
     isDepositing,
     isWithdrawing,
+    isAddingTrustline,
     isSigning,
     cancelPending,
   } = useVaultActions();
@@ -112,6 +119,22 @@ export function VaultPanel() {
   // with no way to ever see or accept it. Both gates now share the same
   // useRiskDisclosure hook (#814) rather than duplicating its state/logic.
   const depositRiskDisclosure = useRiskDisclosure();
+  const [riskDisclosureAccepted, setRiskDisclosureAccepted] = useState(() =>
+    hasAcceptedRiskDisclosure()
+  );
+
+  async function handleAddTrustline() {
+    const ok = await addTrustline();
+    if (ok) {
+      refetchBalance();
+    }
+  }
+
+  function handleOpenRiskDisclosure() {
+    void depositRiskDisclosure.requireAcceptance(() => {
+      setRiskDisclosureAccepted(true);
+    });
+  }
 
   function onAmountKeyDown(e: React.KeyboardEvent<HTMLInputElement>) {
     if (e.ctrlKey || e.metaKey || e.altKey) return;
@@ -515,6 +538,15 @@ export function VaultPanel() {
                   availableBalance={availableBalance}
                   isBalanceError={balanceError}
                   onRetryBalance={refetchBalance}
+                  readiness={{
+                    status: readinessStatus,
+                    data: readinessData,
+                    riskDisclosureAccepted,
+                    onRetry: refetchBalance,
+                    onAddTrustline: () => void handleAddTrustline(),
+                    isAddingTrustline,
+                    onOpenRiskDisclosure: handleOpenRiskDisclosure,
+                  }}
                 />
               </>
             ) : heldPositions.length === 0 ? (
@@ -571,7 +603,10 @@ export function VaultPanel() {
         )}
         {depositRiskDisclosure.show && (
           <RiskDisclosureModal
-            onAccept={() => void depositRiskDisclosure.accept()}
+            onAccept={() => {
+              setRiskDisclosureAccepted(true);
+              void depositRiskDisclosure.accept();
+            }}
             onCancel={depositRiskDisclosure.cancel}
           />
         )}

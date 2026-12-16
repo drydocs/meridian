@@ -3,6 +3,11 @@ import { useTranslation } from "react-i18next";
 import { AmountInput } from "../ui/AmountInput";
 import type { ApiPosition, ApiVault } from "../../lib/api";
 import { formatUsd, parseMoneyInput } from "../../lib/format";
+import {
+  ReadinessChecklist,
+  type DepositReadinessProps,
+} from "./ReadinessChecklist";
+import { getBlockingReadinessItems } from "../../hooks/useDepositReadiness";
 
 type DepositAmountError =
   "required" | "invalid" | "nonPositive" | "exceedsBalance";
@@ -43,6 +48,7 @@ interface DepositTabProps {
   availableBalance?: number;
   isBalanceError?: boolean;
   onRetryBalance?: () => void;
+  readiness?: DepositReadinessProps;
 }
 
 export function DepositTab({
@@ -58,6 +64,7 @@ export function DepositTab({
   availableBalance,
   isBalanceError,
   onRetryBalance,
+  readiness,
 }: DepositTabProps) {
   const { t, i18n } = useTranslation();
   // True only when the user emptied the field themselves. A completed deposit
@@ -65,6 +72,14 @@ export function DepositTab({
   const [clearedByUser, setClearedByUser] = useState(false);
   const error = validateDepositAmount(amount, availableBalance, i18n.language);
   const showError = error !== null && (amount !== "" || clearedByUser);
+  const blockingItems = readiness
+    ? getBlockingReadinessItems(
+        readiness.status,
+        readiness.data,
+        readiness.riskDisclosureAccepted
+      )
+    : [];
+  const isReadinessBlocked = blockingItems.length > 0;
 
   function handleMax() {
     if (availableBalance === undefined) return;
@@ -77,6 +92,7 @@ export function DepositTab({
 
   return (
     <div className="space-y-4">
+      {readiness && <ReadinessChecklist {...readiness} />}
       <div>
         <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
           <span className="text-xs font-medium text-gray-400">
@@ -139,11 +155,28 @@ export function DepositTab({
           </p>
         )}
       </div>
+      {isReadinessBlocked && (
+        <p
+          data-testid="deposit-blocked-reason"
+          role="status"
+          className="text-xs text-amber-300"
+        >
+          {t("readiness.blockedBy", {
+            items: blockingItems
+              .map((key) => t(`readiness.items.${key}`))
+              .join(", "),
+          })}
+        </p>
+      )}
       <button
         data-testid="vault-deposit-submit"
         onClick={onSubmit}
         disabled={
-          error !== null || !bestVault || isDepositing || isNetworkBlocked
+          error !== null ||
+          !bestVault ||
+          isDepositing ||
+          isNetworkBlocked ||
+          isReadinessBlocked
         }
         className="w-full rounded-full bg-settled hover:bg-emerald-400 disabled:bg-gray-800 disabled:text-gray-500 text-night text-base font-semibold min-h-14 transition-colors duration-150 disabled:cursor-not-allowed focus-visible:ring-2 focus-visible:ring-paper focus-visible:outline-none"
       >
