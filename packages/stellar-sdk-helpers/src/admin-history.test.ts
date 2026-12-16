@@ -7,7 +7,7 @@ import {
   InvalidAdminHistoryCursorError,
   getRpcAdminHistory,
 } from "./admin-history";
-import { Address, rpc, xdr } from "@stellar/stellar-sdk";
+import { Address, nativeToScVal, rpc, xdr } from "@stellar/stellar-sdk";
 import type { StellarNetwork } from "./types";
 
 const network: StellarNetwork = {
@@ -889,6 +889,69 @@ describe("getRpcAdminHistory", () => {
       action: "mig_begin",
       payload: { newAdapter: NEW_ADAPTER, earliestLedger: 17380 },
     });
+  });
+
+  it("parses rescue, cap, and mig_canc RPC admin events (#1577)", async () => {
+    vi.spyOn(rpc.Server.prototype, "getEvents").mockResolvedValueOnce({
+      events: [
+        adminEvent(
+          "rescue",
+          xdr.ScVal.scvVec([
+            Address.fromString(OLD_ADAPTER).toScVal(),
+            Address.fromString(NEW_ADMIN).toScVal(),
+            nativeToScVal(50_000_000n, { type: "i128" }),
+          ])
+        ),
+        adminEvent("cap", nativeToScVal(1_000_000_000_000n, { type: "i128" })),
+        adminEvent("mig_canc", Address.fromString(NEW_ADAPTER).toScVal()),
+      ],
+      latestLedger: 100,
+    } as never);
+
+    const { actions } = await getRpcAdminHistory(network.rpcUrl, VAULT_ID);
+
+    expect(actions).toHaveLength(3);
+    expect(actions[0]).toMatchObject({
+      action: "rescue",
+      payload: {
+        token: OLD_ADAPTER,
+        to: NEW_ADMIN,
+        amount: "50000000",
+      },
+    });
+    expect(actions[1]).toMatchObject({
+      action: "cap",
+      payload: { cap: "1000000000000" },
+    });
+    expect(actions[2]).toMatchObject({
+      action: "mig_canc",
+      payload: { cancelledAdapter: NEW_ADAPTER },
+    });
+  });
+
+  it("summarizes Horizon rescue_token, set_total_deposit_cap, and cancel_migration invocations (#1577)", () => {
+    expect(
+      summarizeAction("rescue_token", [
+        { type: "scvAddress", value: VAULT_ID },
+        { type: "scvSymbol", value: "rescue_token" },
+        { type: "scvAddress", value: OLD_ADAPTER },
+        { type: "scvAddress", value: NEW_ADMIN },
+        { type: "scvI128", value: "50000000" },
+      ])
+    ).toContain("tokens rescued: 50000000");
+    expect(
+      summarizeAction("set_total_deposit_cap", [
+        { type: "scvAddress", value: VAULT_ID },
+        { type: "scvSymbol", value: "set_total_deposit_cap" },
+        { type: "scvI128", value: "1000000000000" },
+      ])
+    ).toBe("total deposit cap set to 1000000000000");
+    expect(
+      summarizeAction("cancel_migration", [
+        { type: "scvAddress", value: VAULT_ID },
+        { type: "scvSymbol", value: "cancel_migration" },
+      ])
+    ).toBe("migration cancelled");
   });
 
   it("skips a mig_begin event whose value is not a vec", async () => {
