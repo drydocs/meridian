@@ -65,6 +65,21 @@ const ALERT_EXAMPLES: Record<RpcAdminActionType, RpcAdminAction> = {
     ledgerSequence: 300,
     payload: { newAdapter: NEW_ADAPTER, earliestLedger: 17380 },
   },
+  op_set: {
+    action: "op_set",
+    ledgerSequence: 300,
+    payload: { operator: NEW_ADMIN },
+  },
+  adpt_appr: {
+    action: "adpt_appr",
+    ledgerSequence: 300,
+    payload: { adapter: NEW_ADAPTER },
+  },
+  adpt_rev: {
+    action: "adpt_rev",
+    ledgerSequence: 300,
+    payload: { adapter: NEW_ADAPTER },
+  },
 };
 
 function adminEvent(

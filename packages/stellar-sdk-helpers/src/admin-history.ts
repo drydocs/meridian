@@ -26,7 +26,11 @@ export type AdminActionType =
   | "migrate_adapter"
   | "begin_migration"
   | "transfer_admin"
-  | "accept_admin";
+  | "accept_admin"
+  | "set_operator"
+  | "clear_operator"
+  | "approve_adapter"
+  | "revoke_adapter";
 
 const ADMIN_FUNCTIONS = new Set<AdminActionType>([
   "set_admin",
@@ -36,6 +40,10 @@ const ADMIN_FUNCTIONS = new Set<AdminActionType>([
   "begin_migration",
   "transfer_admin",
   "accept_admin",
+  "set_operator",
+  "clear_operator",
+  "approve_adapter",
+  "revoke_adapter",
 ]);
 
 function buildHorizonServer(network: StellarNetwork["network"]): {
@@ -86,7 +94,10 @@ export function summarizeAction(
         : "Admin address changed";
     }
     case "set_paused": {
-      const paused = params[2]?.value;
+      const paused =
+        typeof params[2]?.value === "boolean"
+          ? params[2].value
+          : params[3]?.value;
       return typeof paused === "boolean"
         ? paused
           ? "Vault deposits paused"
@@ -100,13 +111,19 @@ export function summarizeAction(
         : "Adapter updated";
     }
     case "migrate_adapter": {
-      const adapter = params[2]?.value;
+      const adapter =
+        typeof params[3]?.value === "string"
+          ? params[3].value
+          : params[2]?.value;
       return typeof adapter === "string"
         ? `Migrated adapter to ${adapter.slice(0, 8)}...${adapter.slice(-4)}`
         : "Adapter migrated";
     }
     case "begin_migration": {
-      const adapter = params[2]?.value;
+      const adapter =
+        typeof params[3]?.value === "string"
+          ? params[3].value
+          : params[2]?.value;
       return typeof adapter === "string"
         ? `Migration cooldown started for ${adapter.slice(0, 8)}...${adapter.slice(-4)}`
         : "Migration cooldown started";
@@ -119,6 +136,27 @@ export function summarizeAction(
     }
     case "accept_admin": {
       return "Admin transfer accepted";
+    }
+    case "set_operator": {
+      const operator = params[2]?.value;
+      return typeof operator === "string"
+        ? `Operator set to ${operator.slice(0, 8)}...${operator.slice(-4)}`
+        : "Operator updated";
+    }
+    case "clear_operator": {
+      return "Operator cleared";
+    }
+    case "approve_adapter": {
+      const adapter = params[2]?.value;
+      return typeof adapter === "string"
+        ? `Approved adapter ${adapter.slice(0, 8)}...${adapter.slice(-4)}`
+        : "Adapter approved";
+    }
+    case "revoke_adapter": {
+      const adapter = params[2]?.value;
+      return typeof adapter === "string"
+        ? `Revoked adapter ${adapter.slice(0, 8)}...${adapter.slice(-4)}`
+        : "Adapter revoked";
     }
   }
 }
@@ -377,7 +415,15 @@ export async function getAdminActionHistoryPage(
  * ──────────────────────────────────────────────────────────────────────── */
 
 export type RpcAdminActionType =
-  "paused" | "transfer" | "accept" | "adapter" | "migrate" | "mig_begin";
+  | "paused"
+  | "transfer"
+  | "accept"
+  | "adapter"
+  | "migrate"
+  | "mig_begin"
+  | "op_set"
+  | "adpt_appr"
+  | "adpt_rev";
 
 export interface RpcAdminAction {
   /** The kind of admin action recorded on-chain. */
@@ -399,7 +445,9 @@ export type RpcAdminActionPayload =
   | { newAdmin: string }
   | { newAdapter: string }
   | { oldAdapter: string; newAdapter: string }
-  | { newAdapter: string; earliestLedger: number };
+  | { newAdapter: string; earliestLedger: number }
+  | { operator: string | null }
+  | { adapter: string };
 
 export interface RpcAdminHistoryOptions {
   /** First ledger to scan. Defaults to 0 (genesis). Ignored when `cursor` is set. */
@@ -564,6 +612,18 @@ function parseAdminEvent(event: rpc.Api.EventResponse): RpcAdminAction | null {
       if (!newAdapter || earliestLedger === null) return null;
       return { ...base, payload: { newAdapter, earliestLedger } };
     }
+    case "op_set": {
+      if (value.switch().name === "scvVoid") {
+        return { ...base, payload: { operator: null } };
+      }
+      const operator = parseScValAddress(value);
+      return operator ? { ...base, payload: { operator } } : null;
+    }
+    case "adpt_appr":
+    case "adpt_rev": {
+      const adapter = parseScValAddress(value);
+      return adapter ? { ...base, payload: { adapter } } : null;
+    }
   }
 }
 
@@ -611,6 +671,9 @@ function parseTopicAction(
     case "adapter":
     case "migrate":
     case "mig_begin":
+    case "op_set":
+    case "adpt_appr":
+    case "adpt_rev":
       return symbol;
     default:
       return null;

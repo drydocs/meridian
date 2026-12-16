@@ -27,17 +27,17 @@ is done. What's left on both networks is operational, not code:
 
 - **Testnet**: nothing has actually exercised a real end-to-end migration
   against the redeployed vault yet.
-- **Mainnet**: `mainnet-migration-keeper`'s secret key is generated but was
-  never granted `ADMIN` authority over the mainnet vault. `migrate_adapter`
-  checks `require_auth()` against whatever address `ADMIN` currently is, and
-  there's no separate operator role, so this key can only act once `ADMIN`
-  either transfers to it directly (rejected as a plan: it would hand full
-  vault control, not just migration authority, to an automated key sitting in
-  a Vercel env var) or `ADMIN` becomes a multisig with this key meeting only
-  the "medium" threshold. See
+- **Mainnet**: The vault contract now supports a dedicated **operator role**
+  ([#1642](https://github.com/drydocs/meridian/issues/1642)) configured via
+  `set_operator(addr)` and `approve_adapter(addr)`. The operator
+  (`MERIDIAN_MIGRATION_KEEPER_SECRET_KEY`) can call `begin_migration` and
+  `migrate_adapter` only against admin-approved adapters, `cancel_migration`,
+  and pause-only `set_paused(caller, true)` — without holding `ADMIN`
+  authority (`set_adapter`, `transfer_admin`, `rescue_token`, unpause, and
+  `set_operator` remain admin-only). Because deployed vaults are immutable
+  (ADR-0004), this takes effect on the next vault deployment. See
   [`operations/mainnet-deployment.md`](./mainnet-deployment.md)'s go-live
-  checklist; this is deliberately deferred pending that decision, not an
-  oversight.
+  checklist.
 
 ## Rate comparison
 
