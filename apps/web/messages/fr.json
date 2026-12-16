@@ -21,7 +21,6 @@
     "timedOut": "Le portefeuille n'a pas répondu",
     "timedOutHint": "La fenêtre du portefeuille est peut-être derrière votre navigateur. Vérifiez-la et réessayez.",
     "accountChanged": "Compte de portefeuille changé pour {{address}}",
-    "networkChanged": "Réseau de portefeuille changé pour {{network}}",
     "networkMismatchTitle": "Mauvais réseau",
     "networkMismatch": "Votre portefeuille est sur {{walletNetwork}}. Passez-le sur {{appNetwork}} pour déposer.",
     "networkUnknownTitle": "Réseau inconnu",
