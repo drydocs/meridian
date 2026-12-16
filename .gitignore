@@ -19,3 +19,8 @@ apps/web/playwright-report/
 apps/web/blob-report/
 .vercel
 .env*
+
+# Landing pages rendered by apps/landing/build.mjs from index.template.html
+# and content/*.json (scripts/build-vercel.sh runs it).
+apps/landing/index.html
+apps/landing/fr/
