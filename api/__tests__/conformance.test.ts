@@ -12,6 +12,25 @@ import { buildApp } from "@meridian/api-local/app";
 import type { FastifyInstance } from "fastify";
 import { resetRateLimitForTesting } from "../_lib/middleware.js";
 import { assertDocumentedResponse, loadSpec } from "./openapi-spec";
+import {
+  VaultListResponseSchema,
+  VaultDetailResponseSchema,
+  PositionsResponseSchema,
+  PositionHistoryResponseSchema,
+  KeeperHealthResponseSchema,
+  VaultStateResponseSchema,
+  AdminHistoryResponseSchema,
+  SimulatedTransactionResponseSchema,
+  TrustlineTransactionResponseSchema,
+  QuoteResponseSchema,
+  SubmitResponseSchema,
+  PublicConfigResponseSchema,
+  HealthResponseSchema,
+  AdminChallengeResponseSchema,
+  AdminVerifyResponseSchema,
+  UnsignedTransactionResponseSchema,
+} from "@meridian/shared";
+import { z } from "zod";
 
 // Deterministic test fixtures for Soroban RPC, ledger data, and vault states
 const FIXTURE_PUBLIC_KEY =
@@ -388,6 +407,81 @@ describe("Cross-Implementation API Conformance Suite (#1298)", () => {
     };
   }
 
+  /**
+   * Assert that a successful response body parses against its Zod schema.
+   * This validates that the actual response matches the shared schema definitions.
+   */
+  function assertSchemaResponse(
+    req: ConformanceRequest,
+    response: NormalizedResponse
+  ): void {
+    const label = `${req.method} ${req.url}`;
+    let schema: z.ZodSchema | null = null;
+
+    // Map routes to their response schemas
+    const path = req.url.split("?")[0] ?? req.url;
+
+    if (path === "/api/v1/vaults" && req.method === "GET") {
+      const view = new URL(req.url, "http://localhost").searchParams.get("view");
+      if (view === "state") {
+        schema = VaultStateResponseSchema;
+      } else if (view === "history") {
+        schema = AdminHistoryResponseSchema;
+      } else {
+        schema = VaultListResponseSchema;
+      }
+    } else if (path.match(/^\/api\/v1\/vaults\/[^/]+$/)) {
+      schema = VaultDetailResponseSchema;
+    } else if (path.match(/^\/api\/v1\/positions\/[^/]+$/)) {
+      schema = PositionsResponseSchema;
+    } else if (path.match(/^\/api\/v1\/positions\/[^/]+\/history$/)) {
+      schema = PositionHistoryResponseSchema;
+    } else if (path === "/api/v1/tx/deposit") {
+      schema = SimulatedTransactionResponseSchema;
+    } else if (path === "/api/v1/tx/withdraw") {
+      schema = SimulatedTransactionResponseSchema;
+    } else if (path === "/api/v1/tx/withdraw-assets") {
+      schema = SimulatedTransactionResponseSchema;
+    } else if (path === "/api/v1/tx/add-trustline") {
+      schema = TrustlineTransactionResponseSchema;
+    } else if (path === "/api/v1/tx/set-paused") {
+      schema = UnsignedTransactionResponseSchema;
+    } else if (path === "/api/v1/tx/quote") {
+      schema = QuoteResponseSchema;
+    } else if (path === "/api/v1/tx/submit") {
+      schema = SubmitResponseSchema;
+    } else if (path === "/api/v1/keepers/health") {
+      schema = KeeperHealthResponseSchema;
+    } else if (path === "/api/v1/admin/vault-state") {
+      schema = VaultStateResponseSchema;
+    } else if (path === "/api/v1/admin/history") {
+      schema = AdminHistoryResponseSchema;
+    } else if (path === "/api/v1/config") {
+      schema = PublicConfigResponseSchema;
+    } else if (path === "/api/v1/health/live" || path === "/api/v1/health/ready") {
+      schema = HealthResponseSchema;
+    } else if (path === "/api/v1/admin/challenge") {
+      schema = AdminChallengeResponseSchema;
+    } else if (path === "/api/v1/admin/verify") {
+      schema = AdminVerifyResponseSchema;
+    }
+    // Keeper run endpoints (accrue, rebalance, snapshot, alert, plan, doctor)
+    // return KeeperRunResponse which is a generic Record<string, unknown>
+    // and doesn't have a strict schema.
+
+    if (schema) {
+      const result = schema.safeParse(response.body);
+      if (!result.success) {
+        const zodError: z.ZodError = result.error;
+        throw new Error(
+          `[Schema Validation Failure] ${label} returned a body that does not match its Zod schema:\n` +
+            `  Errors: ${zodError.issues.map((e) => `${e.path.join(".")}: ${e.message}`).join("; ")}\n` +
+            `  Body: ${JSON.stringify(response.body)}`
+        );
+      }
+    }
+  }
+
   async function assertConformance(
     req: ConformanceRequest,
     options: {
@@ -473,7 +567,14 @@ describe("Cross-Implementation API Conformance Suite (#1298)", () => {
       assertDocumentedResponse(openApiSpec, req, surface);
     }
 
-    // 7. Assert body parity
+    // 7. Assert successful responses parse against Zod schemas
+    if (vercel.status === 200 || vercel.status === 202) {
+      for (const surface of [vercel, fastify]) {
+        assertSchemaResponse(req, surface);
+      }
+    }
+
+    // 8. Assert body parity
     const normVercel = normalizeBody(vercel.body);
     const normFastify = normalizeBody(fastify.body);
     expect(
