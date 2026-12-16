@@ -3,7 +3,13 @@ import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { appendFileSync, existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { Contract, rpc, scValToNative } from "@stellar/stellar-sdk";
+import {
+  Account,
+  Contract,
+  TransactionBuilder,
+  rpc,
+  scValToNative,
+} from "@stellar/stellar-sdk";
 import {
   DEPLOYMENT_NETWORKS,
   deploymentManifestSchema,
@@ -18,7 +24,10 @@ import {
   CONTRACT_ADDRESSES,
   STELLAR_NETWORKS,
 } from "../packages/shared/src/constants";
-import { KNOWN_POOLS } from "../packages/stellar-sdk-helpers/src/known-pools";
+import {
+  KNOWN_POOLS,
+  type KnownBlendPoolMeta,
+} from "../packages/stellar-sdk-helpers/src/known-pools";
 
 const REPO_ROOT = join(__dirname, "..");
 const CONTRACTS_DIR = join(REPO_ROOT, "packages", "contracts");
@@ -308,27 +317,91 @@ async function fetchLiveDeployment(
   return { vault, blendAdapter, defindexAdapter, musdc };
 }
 
-function resolveActiveAdapter(
-  deployment: NetworkDeployment
-): { label: "blendAdapter" | "defindexAdapter"; address: string } {
-  const active = deployment.expectedState.activeAdapter;
-  if (active === deployment.blendAdapter.address) {
-    return { label: "blendAdapter", address: deployment.blendAdapter.address };
-  }
-  if (
-    deployment.defindexAdapter &&
-    active === deployment.defindexAdapter.address
-  ) {
-    return {
-      label: "defindexAdapter",
-      address: deployment.defindexAdapter.address,
-    };
-  }
-  throw new Error(
-    "expectedState.activeAdapter (" +
-      active +
-      ") does not match any recorded adapter in the manifest"
+const SIM_SOURCE_ACCOUNT =
+  "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF";
+
+async function fetchBlendReserveList(
+  server: rpc.Server,
+  passphrase: string,
+  poolContractId: string
+): Promise<string[]> {
+  return retry(async () => {
+    const tx = new TransactionBuilder(new Account(SIM_SOURCE_ACCOUNT, "0"), {
+      fee: "100",
+      networkPassphrase: passphrase,
+    })
+      .addOperation(new Contract(poolContractId).call("get_reserve_list"))
+      .setTimeout(30)
+      .build();
+    const sim = await server.simulateTransaction(tx);
+    if (!rpc.Api.isSimulationSuccess(sim) || !sim.result) {
+      const detail =
+        "error" in sim && typeof sim.error === "string"
+          ? sim.error
+          : "simulation failed";
+      throw new Error(
+        `get_reserve_list failed for Blend pool ${poolContractId}: ${detail}`
+      );
+    }
+    const native = scValToNative(sim.result.retval);
+    if (
+      !Array.isArray(native) ||
+      !native.every((item) => typeof item === "string")
+    ) {
+      throw new Error(
+        `get_reserve_list returned unexpected value for Blend pool ${poolContractId}`
+      );
+    }
+    return native;
+  });
+}
+
+async function verifyBlendPools(network: DeploymentNetwork): Promise<string[]> {
+  const blendPools = Object.values(KNOWN_POOLS[network]).filter(
+    (pool): pool is KnownBlendPoolMeta => pool.protocol === "blend"
   );
+  if (blendPools.length === 0) {
+    return [];
+  }
+
+  const net = STELLAR_NETWORKS[network];
+  const server = new rpc.Server(net.rpcUrl, { timeout: 20_000 });
+  const reservesByPool = new Map<string, string[] | Error>();
+
+  for (const contractId of new Set(blendPools.map((p) => p.contractId))) {
+    try {
+      reservesByPool.set(
+        contractId,
+        await fetchBlendReserveList(server, net.passphrase, contractId)
+      );
+    } catch (error) {
+      reservesByPool.set(
+        contractId,
+        error instanceof Error ? error : new Error(String(error))
+      );
+    }
+  }
+
+  const failures: string[] = [];
+  for (const pool of blendPools) {
+    const result = reservesByPool.get(pool.contractId);
+    if (result instanceof Error) {
+      failures.push(
+        `Blend pool ${pool.id} (${pool.contractId}): ${result.message}`
+      );
+      continue;
+    }
+    if (!result || !result.includes(pool.assetId)) {
+      failures.push(
+        `Blend pool ${pool.id} (${pool.contractId}): expected asset ${pool.asset} (${pool.assetId}) in reserve list [${(result ?? []).join(", ")}]`
+      );
+      continue;
+    }
+    console.log(
+      `  OK: Blend pool ${pool.id} (${pool.contractId}) includes ${pool.asset} (${pool.assetId}).`
+    );
+  }
+  return failures;
 }
 
 async function verifyLiveState(manifest: DeploymentManifest): Promise<void> {
@@ -366,12 +439,21 @@ async function verifyLiveState(manifest: DeploymentManifest): Promise<void> {
           activeAdapter.label +
           " match."
       );
-      continue;
+    } else {
+      failed = true;
+      console.error("  " + network + " deployment drift:");
+      for (const mismatch of mismatches) {
+        console.error("    - " + mismatch);
+      }
     }
-    failed = true;
-    console.error("  " + network + " deployment drift:");
-    for (const mismatch of mismatches) {
-      console.error("    - " + mismatch);
+
+    const blendFailures = await verifyBlendPools(network);
+    if (blendFailures.length > 0) {
+      failed = true;
+      console.error("  " + network + " Blend pool verification failed:");
+      for (const failure of blendFailures) {
+        console.error("    - " + failure);
+      }
     }
   }
   if (failed) {
