@@ -11,10 +11,15 @@
 // keeper-heartbeat.ts, spoken over plain `fetch` for the same reason: this
 // package is bundled by the web build, so no Redis client dependency.
 
-import { withRaceTimeout } from "@meridian/shared";
+import {
+  DEFAULT_UPSTASH_TIMEOUT_MS,
+  isDeployedEnvironment,
+  resolveUpstashConfig,
+  upstashCommand,
+} from "@meridian/shared";
 import { type KeeperLogger } from "./keeper-retry";
 
-const DEFAULT_STORE_TIMEOUT_MS = 5_000;
+const DEFAULT_STORE_TIMEOUT_MS = DEFAULT_UPSTASH_TIMEOUT_MS;
 
 /** How long a delivered marker is remembered. A ledger is never replayed
  *  after the cursor passes it, so this only has to outlive a retry window. */
@@ -97,37 +102,15 @@ export function createUpstashAlertStateStore(options: {
   timeoutMs?: number;
   deliveredTtlSeconds?: number;
 }): AlertStateStore {
-  const url = options.url.replace(/\/+$/, "");
-  const fetchImpl = options.fetchImpl ?? fetch;
-  const timeoutMs = options.timeoutMs ?? DEFAULT_STORE_TIMEOUT_MS;
+  const config = { url: options.url, token: options.token };
+  const commandOptions = {
+    timeoutMs: options.timeoutMs ?? DEFAULT_STORE_TIMEOUT_MS,
+    ...(options.fetchImpl && { fetchImpl: options.fetchImpl }),
+  };
   const ttl = options.deliveredTtlSeconds ?? DEFAULT_DELIVERED_TTL_SECONDS;
 
   async function command(args: (string | number)[]): Promise<unknown> {
-    const response = await withRaceTimeout(
-      () =>
-        fetchImpl(url, {
-          method: "POST",
-          headers: {
-            Authorization: `Bearer ${options.token}`,
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify(args),
-          signal: AbortSignal.timeout(timeoutMs),
-        }),
-      timeoutMs,
-      "Upstash Redis"
-    );
-    if (!response.ok) {
-      throw new Error(
-        `Upstash Redis request failed with HTTP ${response.status}`
-      );
-    }
-    const body = (await response.json()) as {
-      result?: unknown;
-      error?: string;
-    };
-    if (body.error) throw new Error(`Upstash Redis error: ${body.error}`);
-    return body.result ?? null;
+    return upstashCommand(config, args, commandOptions);
   }
 
   return {
@@ -170,23 +153,18 @@ export function loadAlertStateStore(
     timeoutMs?: number;
   }
 ): AlertStateStore {
-  const url = (
-    env.UPSTASH_REDIS_REST_URL ?? env.UPSTASH_REDIS_REST_KV_REST_API_URL
-  )?.trim();
-  const token = (
-    env.UPSTASH_REDIS_REST_TOKEN ?? env.UPSTASH_REDIS_REST_KV_REST_API_TOKEN
-  )?.trim();
-  if (url && token) {
+  const creds = resolveUpstashConfig(env);
+  if (creds) {
     return createUpstashAlertStateStore({
-      url,
-      token,
+      url: creds.url,
+      token: creds.token,
       ...(options.fetchImpl && { fetchImpl: options.fetchImpl }),
       ...(options.timeoutMs !== undefined && { timeoutMs: options.timeoutMs }),
     });
   }
   const message =
     "[alert-state] no shared alert state store configured; alert dedupe and the cursor will not persist across invocations";
-  if (env.VERCEL_ENV) {
+  if (isDeployedEnvironment(env)) {
     options.logger.warn(message, { store: "in-memory", env: env.VERCEL_ENV });
   } else {
     options.logger.info(message, { store: "in-memory" });
