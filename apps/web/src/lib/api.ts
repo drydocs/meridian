@@ -221,6 +221,35 @@ export const api = {
         body: JSON.stringify(body),
       }
     ),
+  buildWithdrawAssets: (body: {
+    walletAddress: string;
+    vaultId: string;
+    assets: string;
+    max_shares_in?: string;
+  }) =>
+    apiFetch<{ xdr: string; fee: string; simulationResult: string }>(
+      "/api/v1/tx/withdraw-assets",
+      {
+        method: "POST",
+        body: JSON.stringify(body),
+      }
+    ),
+  quoteWithdrawAssets: (body: {
+    walletAddress: string;
+    vaultId: string;
+    assets: string;
+  }) =>
+    apiFetch<{
+      action: "withdraw_assets";
+      expectedShares: string;
+      expectedAssets: string;
+      recommendedMinimum: string;
+      recommendedMaximum: string;
+      slippageBps: number;
+    }>("/api/v1/tx/quote", {
+      method: "POST",
+      body: JSON.stringify({ action: "withdraw_assets", ...body }),
+    }),
   buildSetPaused: (body: {
     walletAddress: string;
     vaultId: string;

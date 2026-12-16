@@ -25,7 +25,7 @@ const BUILT: BuiltTransaction = {
 const store = () => useTransactionReviewStore.getState();
 
 function open(
-  operation: "deposit" | "withdraw",
+  operation: "deposit" | "withdraw" | "withdraw_assets",
   prepare: () => Promise<BuiltTransaction>
 ) {
   let outcome!: Promise<TransactionReviewOutcome>;
@@ -87,6 +87,31 @@ describe("TransactionSimulationDialog", () => {
       "vaultPanel.simulation.expectedPayout"
     );
     expect(dialog.textContent).toContain("4.95 USDC");
+  });
+
+  it("shows the shares to burn for an exact USDC withdrawal", async () => {
+    render(<TransactionSimulationDialog />);
+    open("withdraw_assets", async () => ({
+      ...BUILT,
+      simulationResult: "100000000",
+      sharesToBurn: "9.6",
+      maxSharesIn: "9.648",
+    }));
+
+    const dialog = await screen.findByTestId("transaction-simulation-dialog");
+    expect(dialog.textContent).toContain("vaultPanel.simulation.withdraw");
+    expect(dialog.textContent).toContain("10 USDC");
+    expect(dialog.textContent).toContain(
+      "vaultPanel.simulation.expectedPayout"
+    );
+    expect(dialog.textContent).toContain("10 USDC");
+    expect(dialog.textContent).toContain("vaultPanel.simulation.sharesToBurn");
+    expect(dialog.textContent).toContain("9.6 mUSDC");
+    expect(dialog.textContent).toContain("vaultPanel.simulation.maximumShares");
+    expect(dialog.textContent).toContain("9.648 mUSDC");
+    expect(dialog.textContent).not.toContain(
+      "vaultPanel.simulation.minimumReceived"
+    );
   });
 
   it("formats the numbers for the active locale", async () => {

@@ -12,7 +12,7 @@ import { getWalletMeta, hasAcceptedRiskDisclosure } from "../../lib/wallet";
 import { PositionSummary } from "./PositionSummary";
 import { PositionPnlCard } from "./PositionPnlCard";
 import { DepositTab } from "./DepositTab";
-import { WithdrawTab } from "./WithdrawTab";
+import { WithdrawTab, type WithdrawMode } from "./WithdrawTab";
 import { RiskDisclosureModal } from "../onboarding/RiskDisclosureModal";
 import { useTranslation } from "react-i18next";
 import { PROTOCOL_LABEL } from "../../lib/protocolLabels";
@@ -97,6 +97,11 @@ export function VaultPanel() {
 
   const [tab, setTab] = useState<Tab>("deposit");
   const [amount, setAmount] = useState("");
+  // One withdraw mode per vault; a vault with no entry receives an exact USDC
+  // amount, the default.
+  const [withdrawModes, setWithdrawModes] = useState<
+    Record<string, WithdrawMode>
+  >({});
   // One withdraw amount per vault, so each position row is independent.
   const [withdrawAmounts, setWithdrawAmounts] = useState<
     Record<string, string>
@@ -175,19 +180,36 @@ export function VaultPanel() {
     const rawAmount = withdrawAmounts[held.vaultId] ?? "";
     if (!rawAmount || !vault) return;
     const canonicalAmount = parseMoneyInput(rawAmount, i18n.language);
+    const mode = withdrawModes[held.vaultId] ?? "usdc";
     if (
       canonicalAmount === null ||
       canonicalAmount === "" ||
-      Number(canonicalAmount) > held.shares
+      Number(canonicalAmount) > (mode === "usdc" ? held.deposited : held.shares)
     ) {
       return;
     }
-    const ok = await withdraw(
-      canonicalAmount,
-      vault.id,
-      vault.asset,
-      undefined
-    );
+    // Withdrawing the whole position's value goes through the shares path, so
+    // a full exit burns every share and leaves no dust behind.
+    const isFullExit =
+      mode === "usdc" &&
+      Number(canonicalAmount) >= Number(held.deposited.toFixed(7));
+    const ok = isFullExit
+      ? await withdraw(
+          held.shares.toFixed(7),
+          vault.id,
+          vault.asset,
+          undefined,
+          "shares"
+        )
+      : mode === "usdc"
+        ? await withdraw(
+            canonicalAmount,
+            vault.id,
+            vault.asset,
+            undefined,
+            "usdc"
+          )
+        : await withdraw(canonicalAmount, vault.id, vault.asset, undefined);
     if (ok) {
       setWithdrawAmounts((prev) => ({ ...prev, [held.vaultId]: "" }));
       refetchBalance();
@@ -210,7 +232,19 @@ export function VaultPanel() {
         hasAcceptedRiskDisclosure()
       );
     } else if (heldPositions.some((p) => p.vaultId === activity.vaultId)) {
-      await withdraw(activity.amount, activity.vaultId, activity.asset);
+      // A share-count withdrawal is recorded against mUSDC; anything else was
+      // an exact USDC amount.
+      if (activity.asset === "mUSDC") {
+        await withdraw(activity.amount, activity.vaultId, activity.asset);
+      } else {
+        await withdraw(
+          activity.amount,
+          activity.vaultId,
+          activity.asset,
+          undefined,
+          "usdc"
+        );
+      }
     }
   }
 
@@ -499,6 +533,19 @@ export function VaultPanel() {
                       <WithdrawTab
                         idSuffix={held.vaultId}
                         amount={withdrawAmounts[held.vaultId] ?? ""}
+                        mode={withdrawModes[held.vaultId] ?? "usdc"}
+                        onModeChange={(next) => {
+                          setWithdrawModes((prev) => ({
+                            ...prev,
+                            [held.vaultId]: next,
+                          }));
+                          // The two modes use different units, so a typed
+                          // amount would change meaning.
+                          setWithdrawAmounts((prev) => ({
+                            ...prev,
+                            [held.vaultId]: "",
+                          }));
+                        }}
                         onAmountChange={(value) =>
                           setWithdrawAmounts((prev) => ({
                             ...prev,

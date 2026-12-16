@@ -38,18 +38,43 @@ vi.mock("@meridian/stellar-sdk-helpers", async (importOriginal) => ({
     fee: "100",
     simulationResult: "49500000",
   })),
+  buildWithdrawAssetsTx: vi.fn(async () => ({
+    xdr: "WITHDRAW_ASSETS_XDR",
+    fee: "100",
+    simulationResult: "50000000",
+  })),
   buildSetPausedTx: vi.fn(async () => ({ xdr: "PAUSE_XDR", fee: "100" })),
   buildAddTrustlineTx: vi.fn(async () => ({ xdr: "TRUST_XDR" })),
   submitTx: vi.fn(async () => ({ hash: "HASH" })),
   assertRequiredTrustlines: vi.fn(async () => undefined),
   quoteVaultAction: vi.fn(
-    async ({ action }: { action: "deposit" | "withdraw" }) => ({
+    async ({
       action,
-      expectedShares: action === "deposit" ? "9.5" : undefined,
-      expectedAssets: action === "withdraw" ? "4.75" : undefined,
+    }: {
+      action: "deposit" | "withdraw" | "withdraw_assets";
+    }) => ({
+      action,
+      expectedShares:
+        action === "deposit"
+          ? "9.5"
+          : action === "withdraw_assets"
+            ? "4.8"
+            : undefined,
+      expectedAssets:
+        action === "withdraw"
+          ? "4.75"
+          : action === "withdraw_assets"
+            ? "5"
+            : undefined,
       fee: "100",
       ledger: 123,
-      recommendedMinimum: action === "deposit" ? "9.4525" : "4.72625",
+      recommendedMinimum:
+        action === "deposit"
+          ? "9.4525"
+          : action === "withdraw_assets"
+            ? "4.9999999"
+            : "4.72625",
+      ...(action === "withdraw_assets" ? { recommendedMaximum: "4.824" } : {}),
       slippageBps: 50,
     })
   ),
@@ -62,6 +87,7 @@ vi.mock("./position-tracking", () => ({
 import {
   handleDepositRequest,
   handleWithdrawRequest,
+  handleWithdrawAssetsRequest,
   handleAddTrustlineRequest,
   handleSetPausedRequest,
   handleSubmitRequest,
@@ -70,6 +96,7 @@ import {
 import {
   buildDepositTx,
   buildWithdrawTx,
+  buildWithdrawAssetsTx,
   buildAddTrustlineTx,
   buildSetPausedTx,
   submitTx,
@@ -95,6 +122,9 @@ const USER_FIXABLE_MESSAGES: Record<number, string> = {
   7: "Insufficient shares for this withdrawal.",
   15: "Withdrawal returned less USDC than your minimum. Adjust slippage and retry.",
   18: "Slippage tolerance exceeded. Adjust slippage and retry.",
+  31: "That USDC amount needs more shares than your maximum allows. Try a smaller amount or retry.",
+  40: "This deposit would exceed the vault's deposit cap. Try a smaller amount.",
+  41: "Insufficient liquidity in the underlying yield protocol for this withdrawal. Try a smaller amount or retry later.",
 };
 
 // The per-action fallback txErrorResult passes to sanitizeTxError, which is
@@ -121,6 +151,7 @@ describe.each([
       500,
       "The adapter reported no assets while shares are still outstanding.",
     ],
+    [40, 400, USER_FIXABLE_MESSAGES[40]],
     [23, 500, "The adapter did not credit any shares for this deposit."],
     [24, 500, "The vault hit a divide-by-zero in adapter accounting."],
   ] as const)(
@@ -365,6 +396,157 @@ describe("handleWithdrawRequest", () => {
     });
     expect(result.error).toBe(err);
     expect(trackPositionHistoryUser).not.toHaveBeenCalled();
+  });
+});
+
+describe("handleWithdrawAssetsRequest", () => {
+  const body = {
+    walletAddress: PUBKEY,
+    vaultId: "meridian-usdc",
+    assets: "5",
+  };
+
+  it("returns 400 when assets is missing", async () => {
+    const result = await handleWithdrawAssetsRequest({
+      walletAddress: PUBKEY,
+      vaultId: "meridian-usdc",
+    });
+    expect(result.status).toBe(400);
+    expect(result.body).toEqual({
+      error: "assets: Invalid input: expected string, received undefined",
+    });
+    expect(buildWithdrawAssetsTx).not.toHaveBeenCalled();
+  });
+
+  it.each(["0", "0.0000000", "-1", "1.12345678", "abc"])(
+    "returns 400 for the invalid assets value %s",
+    async (assets) => {
+      const result = await handleWithdrawAssetsRequest({ ...body, assets });
+      expect(result.status).toBe(400);
+      expect(buildWithdrawAssetsTx).not.toHaveBeenCalled();
+    }
+  );
+
+  it("defaults max_shares_in to the quoted share cap", async () => {
+    const result = await handleWithdrawAssetsRequest(body);
+
+    expect(result.status).toBe(200);
+    expect(result.body).toEqual({
+      xdr: "WITHDRAW_ASSETS_XDR",
+      fee: "100",
+      simulationResult: "50000000",
+    });
+    expect(quoteVaultAction).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: "withdraw_assets",
+        assets: "5",
+        slippageBps: 50,
+      })
+    );
+    expect(buildWithdrawAssetsTx).toHaveBeenCalledWith(
+      "meridian-usdc",
+      PUBKEY,
+      "5",
+      "4.824",
+      expect.anything()
+    );
+    expect(assertRequiredTrustlines).toHaveBeenCalledOnce();
+    expect(trackPositionHistoryUser).toHaveBeenCalledWith(PUBKEY);
+  });
+
+  it("forwards an explicit max_shares_in without quoting", async () => {
+    await handleWithdrawAssetsRequest({ ...body, max_shares_in: "6" });
+
+    expect(buildWithdrawAssetsTx).toHaveBeenCalledWith(
+      "meridian-usdc",
+      PUBKEY,
+      "5",
+      "6",
+      expect.anything()
+    );
+    expect(quoteVaultAction).not.toHaveBeenCalled();
+  });
+
+  it("returns 400 with the trustline message when a trustline is missing", async () => {
+    const err = new MissingTrustlineError(["USDC"]);
+    vi.mocked(assertRequiredTrustlines).mockRejectedValueOnce(err);
+    const result = await handleWithdrawAssetsRequest(body);
+    expect(result.status).toBe(400);
+    expect(result.body).toEqual({ error: err.message });
+    expect(buildWithdrawAssetsTx).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [31, USER_FIXABLE_MESSAGES[31]],
+    [7, USER_FIXABLE_MESSAGES[7]],
+    [41, USER_FIXABLE_MESSAGES[41]],
+  ] as const)(
+    "maps contract error %i from the builder to HTTP 400",
+    async (code, message) => {
+      const err = new ContractSimulationError(
+        code,
+        `HostError: Error(Contract, #${code})\nEvent log`
+      );
+      vi.mocked(buildWithdrawAssetsTx).mockRejectedValueOnce(err);
+      const result = await handleWithdrawAssetsRequest({
+        ...body,
+        max_shares_in: "1",
+      });
+      expect(result.status).toBe(400);
+      expect(result.body).toEqual({ error: message });
+      expect(result.error).toBe(err);
+    }
+  );
+
+  it("maps MaxSharesExceeded raised while quoting an oversized amount to HTTP 400", async () => {
+    vi.mocked(quoteVaultAction).mockRejectedValueOnce(
+      new Error("Simulation failed: Error(Contract, #31)")
+    );
+    const result = await handleWithdrawAssetsRequest({
+      ...body,
+      assets: "1000000",
+    });
+    expect(result.status).toBe(400);
+    expect(result.body).toEqual({ error: USER_FIXABLE_MESSAGES[31] });
+    expect(buildWithdrawAssetsTx).not.toHaveBeenCalled();
+  });
+
+  it("hides internal builder errors while retaining them for logging", async () => {
+    const err = new Error("boom");
+    vi.mocked(buildWithdrawAssetsTx).mockRejectedValueOnce(err);
+    const result = await handleWithdrawAssetsRequest(body);
+    expect(result.status).toBe(500);
+    expect(result.body).toEqual({
+      error: "Failed to build withdraw-assets transaction",
+    });
+    expect(result.error).toBe(err);
+    expect(trackPositionHistoryUser).not.toHaveBeenCalled();
+  });
+
+  it("builds once for a repeated Idempotency-Key and replays the response", async () => {
+    const options = {
+      idempotencyKey: "withdraw-assets-1",
+      store: createInMemoryIdempotencyStore(),
+    };
+    const first = await handleWithdrawAssetsRequest(body, options);
+    const replay = await handleWithdrawAssetsRequest(body, options);
+
+    expect(replay).toEqual(first);
+    expect(buildWithdrawAssetsTx).toHaveBeenCalledOnce();
+  });
+
+  it("rejects a reused key with a different amount", async () => {
+    const options = {
+      idempotencyKey: "withdraw-assets-2",
+      store: createInMemoryIdempotencyStore(),
+    };
+    await handleWithdrawAssetsRequest(body, options);
+    const result = await handleWithdrawAssetsRequest(
+      { ...body, assets: "6" },
+      options
+    );
+    expect(result.status).toBe(409);
+    expect(buildWithdrawAssetsTx).toHaveBeenCalledOnce();
   });
 });
 
@@ -615,6 +797,39 @@ describe("handleSubmitRequest", () => {
     const result = await handleSubmitRequest({ xdr: "SIGNED" });
     expect(result.status).toBe(400);
     expect(result.body).toEqual({ error: err.message });
+  });
+});
+
+describe("handleQuoteRequest withdraw_assets", () => {
+  it("quotes the shares to burn and the recommended cap", async () => {
+    const result = await handleQuoteRequest({
+      action: "withdraw_assets",
+      walletAddress: PUBKEY,
+      vaultId: "meridian-usdc",
+      assets: "5",
+    });
+
+    expect(result.status).toBe(200);
+    expect(result.body).toMatchObject({
+      action: "withdraw_assets",
+      expectedShares: "4.8",
+      recommendedMaximum: "4.824",
+    });
+    expect(quoteVaultAction).toHaveBeenCalledWith(
+      expect.objectContaining({ action: "withdraw_assets", assets: "5" })
+    );
+  });
+
+  it("returns 400 when assets is missing", async () => {
+    const result = await handleQuoteRequest({
+      action: "withdraw_assets",
+      walletAddress: PUBKEY,
+      vaultId: "meridian-usdc",
+    });
+    expect(result.status).toBe(400);
+    expect(result.body).toEqual({
+      error: "assets: assets is required for withdraw_assets quotes",
+    });
   });
 });
 

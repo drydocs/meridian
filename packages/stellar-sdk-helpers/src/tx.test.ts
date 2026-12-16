@@ -24,6 +24,7 @@ import {
   assertRequiredTrustlines,
   MissingTrustlineError,
   simulateView,
+  simulateContractCall,
   assertFaucetPayment,
   assertSubmittable,
   submitTx,
@@ -749,7 +750,7 @@ describe("classifySendFailure", () => {
   });
 
   it("reports the host function result for a failed contract call", () => {
-    const err = classifySendFailure(rejected("txFailed", "trapped"));
+    const err = classifySendFailure(rejected("txFailed", "Trapped"));
     expect(err).toBeInstanceOf(OnChainFailureError);
     expect(err).toHaveProperty("resultCode", "invokeHostFunctionTrapped");
   });
@@ -1024,5 +1025,67 @@ describe("assertSubmittable", () => {
     expect(() => assertSubmittable(tx, network)).toThrow(
       /disallowed operation type/
     );
+  });
+});
+
+describe("simulateContractCall", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  const server = new rpc.Server("https://soroban-testnet.stellar.org");
+  const VAULT = CONTRACT_ADDRESSES.testnet.vault;
+  const PASSPHRASE = "Test SDF Network ; September 2015";
+
+  function success(events: xdr.DiagnosticEvent[]) {
+    return {
+      id: "1",
+      latestLedger: 1,
+      minResourceFee: "500",
+      events,
+      transactionData: new SorobanDataBuilder().setResourceFee("500"),
+      result: {
+        auth: [],
+        retval: nativeToScVal(50_000_000n, { type: "i128" }),
+      },
+      _parsed: true,
+    };
+  }
+
+  it("returns the decoded value together with the simulation events", async () => {
+    const events = [{} as xdr.DiagnosticEvent];
+    vi.spyOn(rpc.Server.prototype, "simulateTransaction").mockResolvedValue(
+      success(events)
+    );
+
+    await expect(
+      simulateContractCall(server, VAULT, PASSPHRASE, "withdraw_assets")
+    ).resolves.toEqual({ value: 50_000_000n, events });
+  });
+
+  it("throws ContractSimulationError for a recognized vault rejection", async () => {
+    vi.spyOn(rpc.Server.prototype, "simulateTransaction").mockResolvedValue({
+      id: "1",
+      latestLedger: 1,
+      events: [],
+      error: "HostError: Error(Contract, #41)\nEvent log",
+      _parsed: true,
+    });
+
+    await expect(
+      simulateContractCall(server, VAULT, PASSPHRASE, "withdraw_assets")
+    ).rejects.toMatchObject({ name: "ContractSimulationError", code: 41 });
+  });
+
+  it("keeps an unrecognized contract code in the error message", async () => {
+    vi.spyOn(rpc.Server.prototype, "simulateTransaction").mockResolvedValue({
+      id: "1",
+      latestLedger: 1,
+      events: [],
+      error: "HostError: Error(Contract, #31)\nEvent log",
+      _parsed: true,
+    });
+
+    await expect(
+      simulateContractCall(server, VAULT, PASSPHRASE, "withdraw_assets")
+    ).rejects.toThrow(/Error\(Contract, #31\)/);
   });
 });

@@ -2,6 +2,7 @@ import type { FastifyPluginAsync, FastifyRequest } from "fastify";
 import {
   handleDepositRequest,
   handleWithdrawRequest,
+  handleWithdrawAssetsRequest,
   handleAddTrustlineRequest,
   handleSubmitRequest,
   handleSetPausedRequest,
@@ -34,6 +35,17 @@ export const txRoute: FastifyPluginAsync = async (app) => {
     );
     if (result.error) {
       req.log.error({ err: result.error }, "[tx/withdraw] build failed");
+    }
+    reply.code(result.status).send(result.body);
+  });
+
+  app.post("/withdraw-assets", async (req, reply) => {
+    const result = await handleWithdrawAssetsRequest(
+      req.body,
+      idempotencyOptions(req)
+    );
+    if (result.error) {
+      req.log.error({ err: result.error }, "[tx/withdraw-assets] build failed");
     }
     reply.code(result.status).send(result.body);
   });
@@ -78,6 +90,7 @@ export const txRoute: FastifyPluginAsync = async (app) => {
   for (const url of [
     "/deposit",
     "/withdraw",
+    "/withdraw-assets",
     "/add-trustline",
     "/set-paused",
     "/submit",

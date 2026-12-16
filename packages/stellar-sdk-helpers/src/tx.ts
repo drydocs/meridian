@@ -410,6 +410,47 @@ export function padSimulation<
 }
 
 /**
+ * Like {@link simulateView}, but also returns the events the simulation
+ * emitted, so a caller can read values the contract publishes rather than
+ * returns (for example the shares a `withdraw_assets` call would burn). A
+ * recognized vault contract rejection throws {@link ContractSimulationError}.
+ */
+export async function simulateContractCall(
+  server: rpc.Server,
+  contractId: string,
+  networkPassphrase: string,
+  method: string,
+  ...args: xdr.ScVal[]
+): Promise<{ value: unknown; events: xdr.DiagnosticEvent[] }> {
+  const dummyAccount = new Account(
+    "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5",
+    "0"
+  );
+  const tx = new TransactionBuilder(dummyAccount, {
+    fee: BASE_FEE,
+    networkPassphrase,
+  })
+    .addOperation(new Contract(contractId).call(method, ...args))
+    .setTimeout(0)
+    .build();
+  const sim = await withSorobanTimeout(() => server.simulateTransaction(tx));
+  if (rpc.Api.isSimulationError(sim)) {
+    const code = leadingContractErrorCode(sim.error);
+    if (code !== undefined && VAULT_CONTRACT_ERROR_MESSAGES[code]) {
+      throw new ContractSimulationError(code, sim.error);
+    }
+    throw new Error(`Simulation failed: ${simErrorMessage(sim.error)}`);
+  }
+  if (!rpc.Api.isSimulationSuccess(sim) || !sim.result) {
+    return { value: null, events: [] };
+  }
+  return {
+    value: scValToNative(sim.result.retval),
+    events: sim.events,
+  };
+}
+
+/**
  * Fetch the caller's account, simulate the operation to obtain the resource
  * footprint and fee, assemble the transaction, and return the unsigned XDR
  * and total transaction fee, including the inclusion fee. Throws if

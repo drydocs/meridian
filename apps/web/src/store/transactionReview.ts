@@ -2,8 +2,11 @@ import { create } from "zustand";
 
 /** What the user is about to sign, shown while the transaction is simulated. */
 export interface TransactionReviewRequest {
-  operation: "deposit" | "withdraw";
-  /** Amount as the user typed it: assets for a deposit, shares for a withdrawal. */
+  operation: "deposit" | "withdraw" | "withdraw_assets";
+  /**
+   * Amount as the user typed it: assets for a deposit or an exact-USDC
+   * withdrawal, shares for a share-count withdrawal.
+   */
   amount: string;
   /** Underlying asset symbol. */
   asset: string;
@@ -21,6 +24,10 @@ export interface BuiltTransaction {
   fee: string;
   /** Simulated i128 result in stroops: shares minted or assets paid out. */
   simulationResult: string;
+  /** Exact-USDC withdrawals only: mUSDC shares the vault will burn, decimal. */
+  sharesToBurn?: string;
+  /** Exact-USDC withdrawals only: most mUSDC shares the transaction may burn. */
+  maxSharesIn?: string;
 }
 
 /** How a review ended: confirmed with an XDR, or dismissed. */

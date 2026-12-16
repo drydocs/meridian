@@ -84,6 +84,19 @@ vi.mock("../../lib/api", () => ({
     addTrustline: vi.fn(async () => ({ xdr: "TRUSTLINE_XDR" })),
     buildDeposit: vi.fn(async () => ({ xdr: "DEPOSIT_XDR" })),
     buildWithdraw: vi.fn(async () => ({ xdr: "WITHDRAW_XDR" })),
+    quoteWithdrawAssets: vi.fn(async () => ({
+      action: "withdraw_assets",
+      expectedShares: "2.4",
+      expectedAssets: "5",
+      recommendedMinimum: "4.9999999",
+      recommendedMaximum: "2.412",
+      slippageBps: 50,
+    })),
+    buildWithdrawAssets: vi.fn(async () => ({
+      xdr: "WITHDRAW_ASSETS_XDR",
+      fee: "125000",
+      simulationResult: "50000000",
+    })),
     submitTx: vi.fn(async () => ({ hash: "TX_HASH" })),
     getPositions: vi.fn(async () => ({ positions: [] })),
     getPublicVaultState: vi.fn(async () => ({
@@ -442,6 +455,146 @@ describe("useVaultActions — withdraw", () => {
     let ok: boolean | undefined;
     await act(async () => {
       ok = await result.current.withdraw("5", "blend-usdc-fixed", "USDC");
+    });
+
+    expect(ok).toBe(false);
+    expect(wallet.sign).not.toHaveBeenCalled();
+  });
+});
+
+describe("useVaultActions — withdraw an exact USDC amount", () => {
+  const position = {
+    vaultId: "blend-usdc-fixed",
+    shares: 10,
+    deposited: 20,
+    earned: 2,
+    entryTime: 0,
+  };
+
+  it("quotes, then builds with the quoted share cap and signs the result", async () => {
+    const { result } = renderHook(() => useVaultActions());
+
+    let ok: boolean | undefined;
+    await act(async () => {
+      ok = await result.current.withdraw(
+        "5",
+        "blend-usdc-fixed",
+        "USDC",
+        undefined,
+        "usdc"
+      );
+    });
+
+    expect(ok).toBe(true);
+    expect(api.quoteWithdrawAssets).toHaveBeenCalledWith({
+      walletAddress: KEY,
+      vaultId: "blend-usdc-fixed",
+      assets: "5",
+    });
+    expect(api.buildWithdrawAssets).toHaveBeenCalledWith({
+      walletAddress: KEY,
+      vaultId: "blend-usdc-fixed",
+      assets: "5",
+      max_shares_in: "2.412",
+    });
+    // The share-count route and its vault-state slippage floor stay unused.
+    expect(api.buildWithdraw).not.toHaveBeenCalled();
+    expect(api.getPublicVaultState).not.toHaveBeenCalled();
+    expect(wallet.sign).toHaveBeenCalled();
+    expect(useToastStore.getState().toasts[0]).toMatchObject({
+      kind: "success",
+      message: "Withdrew 5 USDC",
+    });
+  });
+
+  it("shows the shares to burn in the review before the wallet is asked", async () => {
+    const reviewSpy = vi.spyOn(useTransactionReviewStore.getState(), "review");
+    const { result } = renderHook(() => useVaultActions());
+
+    await act(async () => {
+      await result.current.withdraw(
+        "5",
+        "blend-usdc-fixed",
+        "USDC",
+        undefined,
+        "usdc"
+      );
+    });
+
+    const [request, prepare] = reviewSpy.mock.calls[0]!;
+    reviewSpy.mockRestore();
+    expect(request).toMatchObject({
+      operation: "withdraw_assets",
+      amount: "5",
+      asset: "USDC",
+    });
+    await expect(prepare()).resolves.toMatchObject({
+      simulationResult: "50000000",
+      sharesToBurn: "2.4",
+      maxSharesIn: "2.412",
+    });
+  });
+
+  it("scales the cached position down by the quoted shares", async () => {
+    getQueryData.mockImplementation((key: unknown[]) =>
+      key[0] === "positions" ? [position] : undefined
+    );
+    const { result } = renderHook(() => useVaultActions());
+
+    await act(async () => {
+      await result.current.withdraw(
+        "5",
+        "blend-usdc-fixed",
+        "USDC",
+        undefined,
+        "usdc"
+      );
+    });
+
+    const [write] = positionWrites();
+    expect((write![1] as (typeof position)[])[0]).toMatchObject({
+      shares: 10 - 2.4,
+      deposited: 20 * ((10 - 2.4) / 10),
+    });
+  });
+
+  it("returns false without a wallet prompt when the quote is rejected", async () => {
+    vi.mocked(api.quoteWithdrawAssets).mockRejectedValueOnce(
+      new Error("That USDC amount needs more shares")
+    );
+    const { result } = renderHook(() => useVaultActions());
+
+    let ok: boolean | undefined;
+    await act(async () => {
+      ok = await result.current.withdraw(
+        "500",
+        "blend-usdc-fixed",
+        "USDC",
+        undefined,
+        "usdc"
+      );
+    });
+
+    expect(ok).toBe(false);
+    expect(api.buildWithdrawAssets).not.toHaveBeenCalled();
+    expect(wallet.sign).not.toHaveBeenCalled();
+  });
+
+  it("returns false without a wallet prompt when the build is rejected", async () => {
+    vi.mocked(api.buildWithdrawAssets).mockRejectedValueOnce(
+      new Error("Simulation failed")
+    );
+    const { result } = renderHook(() => useVaultActions());
+
+    let ok: boolean | undefined;
+    await act(async () => {
+      ok = await result.current.withdraw(
+        "5",
+        "blend-usdc-fixed",
+        "USDC",
+        undefined,
+        "usdc"
+      );
     });
 
     expect(ok).toBe(false);

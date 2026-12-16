@@ -277,21 +277,29 @@ export function useVaultActions() {
     }
   }
 
+  /**
+   * Withdraws from a vault. In the default "shares" mode `shares` is an mUSDC
+   * share count to burn. In "usdc" mode it is the exact USDC amount to receive
+   * and the vault works out the shares to burn.
+   */
   async function withdraw(
     shares: string,
     vaultId: string,
     asset: string,
-    minUsdcOut?: string
+    minUsdcOut?: string,
+    mode: "shares" | "usdc" = "shares"
   ): Promise<boolean> {
     if (!publicKey || !passphrase) return false;
+    const exactUsdc = mode === "usdc";
     const canonicalShares = parseMoneyInput(shares, i18n.language);
     if (canonicalShares === null || canonicalShares === "") return false;
     setIsWithdrawing(true);
     const activityId = addPending({
       action: "withdraw",
       amount: shares,
-      // The amount is a share count, so it is labelled with the share token.
-      asset: "mUSDC",
+      // A share count is labelled with the share token; an exact USDC amount
+      // keeps the vault's own asset.
+      asset: exactUsdc ? asset : "mUSDC",
       vaultId,
       publicKey,
     });
@@ -308,14 +316,14 @@ export function useVaultActions() {
       // matching the deposit path.
       const matchedBefore = positionsBefore?.find((p) => p.vaultId === vaultId);
       const sharesBefore = matchedBefore?.shares ?? Infinity;
-      const withdrawnShares = parseFloat(canonicalShares);
+      let withdrawnShares = parseFloat(canonicalShares);
 
       // Price the floor from live vault totals, net of the performance fee the
       // vault charges before it enforces the floor. Failing to price one must
       // not submit the withdrawal unprotected, since bounding the cost of a
       // ratio shift is the whole point of the floor.
       let resolvedMinUsdcOut = minUsdcOut;
-      if (resolvedMinUsdcOut === undefined) {
+      if (!exactUsdc && resolvedMinUsdcOut === undefined) {
         const state = await resolveVaultState(queryClient);
         if (!state) {
           push("error", t("vaultActions.vaultStateUnavailable"));
@@ -333,23 +341,46 @@ export function useVaultActions() {
       // Simulate and show the result before the wallet is asked to sign.
       const submitted = await reviewAndSubmit({
         request: () => ({
-          operation: "withdraw",
+          operation: exactUsdc ? "withdraw_assets" : "withdraw",
           amount: shares,
           asset,
           minimumReceived: resolvedMinUsdcOut,
         }),
-        prepare: () =>
-          api.buildWithdraw({
+        prepare: async () => {
+          if (!exactUsdc) {
+            return api.buildWithdraw({
+              walletAddress: publicKey,
+              vaultId,
+              shares: canonicalShares,
+              min_usdc_out: resolvedMinUsdcOut,
+            });
+          }
+          // Quote first, so the review can show the shares that will burn and
+          // the transaction carries a cap on them.
+          const quote = await api.quoteWithdrawAssets({
             walletAddress: publicKey,
             vaultId,
-            shares: canonicalShares,
-            min_usdc_out: resolvedMinUsdcOut,
-          }),
+            assets: canonicalShares,
+          });
+          const built = await api.buildWithdrawAssets({
+            walletAddress: publicKey,
+            vaultId,
+            assets: canonicalShares,
+            max_shares_in: quote.recommendedMaximum,
+          });
+          withdrawnShares = parseFloat(quote.expectedShares);
+          return {
+            ...built,
+            sharesToBurn: quote.expectedShares,
+            maxSharesIn: quote.recommendedMaximum,
+          };
+        },
         describeError: (err) =>
           mapError(err, t, "vaultActions.withdrawalFailed").message,
-        // A rebuilt withdrawal is priced against the vault as it is now.
+        // A rebuilt withdrawal is priced against the vault as it is now. An
+        // exact USDC withdrawal is quoted again by `prepare`.
         refresh: async () => {
-          if (minUsdcOut !== undefined) return;
+          if (exactUsdc || minUsdcOut !== undefined) return;
           const state = await resolveVaultState(queryClient);
           if (!state) return;
           resolvedMinUsdcOut = computeMinUsdcOut({
