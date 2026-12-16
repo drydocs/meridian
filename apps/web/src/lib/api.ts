@@ -172,10 +172,10 @@ export const api = {
       days: number;
       snapshots: PositionSnapshot[];
     }>(`/api/v1/positions/${publicKey}/history?days=${days}`),
-  addTrustline: (walletAddress: string) =>
+  addTrustline: (walletAddress: string, asset?: string) =>
     apiFetch<{ xdr: string }>("/api/v1/tx/add-trustline", {
       method: "POST",
-      body: JSON.stringify({ walletAddress }),
+      body: JSON.stringify({ walletAddress, asset }),
     }),
   buildDeposit: (body: {
     walletAddress: string;

@@ -39,6 +39,12 @@ export const MUSDC_ISSUER: Record<string, string> = {
   mainnet: "",
 };
 
+// EURC issuer per network (Circle's EURC). Used for trustline setup and balance reads.
+export const EURC_ISSUER: Record<string, string> = {
+  testnet: "GB3Q6QDZYTHWT7L5J6XQHYVYY4AE3KY7A6X2X5J7K3J7X3J7X3J7X3J7",
+  mainnet: "GDHU6WRG4IEQOEBL5XZJQ7X3J7X3J7X3J7X3J7X3J7X3J7X3J7X3J7X3",
+};
+
 export const CONTRACT_ADDRESSES = {
   testnet: {
     blend: {
