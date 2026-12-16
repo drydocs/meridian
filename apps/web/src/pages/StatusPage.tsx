@@ -1,5 +1,11 @@
 import { useTranslation } from "react-i18next";
-import { APP_ADDRESSES, APP_NETWORK } from "@meridian/shared";
+import {
+  APP_ADDRESSES,
+  APP_NETWORK,
+  APP_VAULTS,
+  type SupportedStablecoin,
+  type VaultRegistryEntry,
+} from "@meridian/shared";
 import { useVaultState } from "../hooks/useVaultState";
 import { VaultStatePanel } from "../components/admin/VaultStatePanel";
 import { AdminActionHistory } from "../components/dashboard/AdminActionHistory";
@@ -16,7 +22,8 @@ const EXPLORER_CONTRACT_BASE: Record<string, string> = {
 };
 
 interface AddressRow {
-  labelKey: string;
+  key: string;
+  label: string;
   address: string | undefined;
 }
 
@@ -28,12 +35,10 @@ function AddressList({ rows }: { rows: AddressRow[] }) {
     <div className="divide-y divide-gray-800">
       {rows.map((row) => (
         <div
-          key={row.labelKey}
+          key={row.key}
           className="flex items-center justify-between gap-4 py-3.5"
         >
-          <span className="text-sm text-gray-400 shrink-0">
-            {t(row.labelKey)}
-          </span>
+          <span className="text-sm text-gray-400 shrink-0">{row.label}</span>
           {row.address ? (
             <a
               href={`${explorerBase}/${row.address}`}
@@ -59,28 +64,54 @@ export function StatusPage() {
   const { t } = useTranslation();
   const { data: vaultState } = useVaultState();
 
-  const addressRows: AddressRow[] = [
-    {
-      labelKey: "status.addresses.vault",
-      address: APP_ADDRESSES.vault || undefined,
-    },
-    {
-      labelKey: "status.addresses.adapter",
-      address: vaultState?.adapterId,
-    },
-    {
-      labelKey: "status.addresses.musdc",
-      address: APP_ADDRESSES.musdc || undefined,
-    },
-    {
-      labelKey: "status.addresses.usdc",
-      address: APP_ADDRESSES.usdc || undefined,
-    },
-    {
-      labelKey: "status.addresses.eurc",
-      address: APP_ADDRESSES.eurc || undefined,
-    },
-  ];
+  const vaultRows: AddressRow[] = [];
+  for (const [asset, entry] of Object.entries(APP_VAULTS) as Array<
+    [SupportedStablecoin, VaultRegistryEntry | undefined]
+  >) {
+    if (!entry) continue;
+    if (asset === "USDC") {
+      vaultRows.push(
+        {
+          key: `vault-${asset}`,
+          label: t("status.addresses.vault"),
+          address: entry.vault || undefined,
+        },
+        {
+          key: `adapter-${asset}`,
+          label: t("status.addresses.adapter"),
+          address: vaultState?.adapterId,
+        },
+        {
+          key: `share-${asset}`,
+          label: t("status.addresses.musdc"),
+          address: entry.shareToken || undefined,
+        }
+      );
+    } else {
+      vaultRows.push(
+        {
+          key: `vault-${asset}`,
+          label: t("status.addresses.vaultForAsset", { asset }),
+          address: entry.vault || undefined,
+        },
+        {
+          key: `share-${asset}`,
+          label: t("status.addresses.shareTokenForAsset", { asset }),
+          address: entry.shareToken || undefined,
+        }
+      );
+    }
+  }
+
+  const assetRows: AddressRow[] = Object.entries(APP_ADDRESSES.assets).map(
+    ([assetKey, address]) => ({
+      key: `asset-${assetKey}`,
+      label: t(`status.addresses.${assetKey}`),
+      address: address || undefined,
+    })
+  );
+
+  const addressRows: AddressRow[] = [...vaultRows, ...assetRows];
 
   return (
     <div className="min-h-[100dvh] bg-night text-paper">
