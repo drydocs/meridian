@@ -30,6 +30,7 @@ jobs:
       contracts: ${{ steps.filter.outputs.contracts }}
       strategies: ${{ steps.filter.outputs.strategies }}
       docs: ${{ steps.filter.outputs.docs }}
+      web: ${{ steps.filter.outputs.web }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -94,6 +95,10 @@ jobs:
               - "packages/strategies/**"
               - "packages/shared/**"
               - "packages/stellar-sdk-helpers/**"
+              - "!**/*.md"
+            web:
+              - *workspace
+              - "apps/web/**"
               - "!**/*.md"
 
   lint-typecheck:
@@ -446,3 +451,73 @@ jobs:
         run: |
           pnpm generate:bindings
           git diff --exit-code -- packages/sdk/src/generated
+
+  # Runs three Lighthouse mobile passes against the production build, takes
+  # the median of each score and metric, and gates against fixed thresholds
+  # (see apps/web/scripts/check-lighthouse.mjs). On a pull request the job
+  # sets continue-on-error: true so a score below threshold never marks the
+  # PR failed; the failure is written to the job summary instead. On a push
+  # to main the job fails when a threshold is missed (#1573). Not a required
+  # check.
+  lighthouse:
+    permissions:
+      contents: read
+    name: Lighthouse Mobile Gate
+    needs: changes
+    if: needs.changes.outputs.web == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    continue-on-error: ${{ github.event_name == 'pull_request' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Build web app
+        run: pnpm --filter @meridian/web build
+        env:
+          STELLAR_NETWORK: testnet
+      - name: Start preview server
+        run: pnpm --filter @meridian/web preview &
+        env:
+          STELLAR_NETWORK: testnet
+      - name: Wait for preview server
+        run: |
+          for i in $(seq 1 30); do
+            if curl -sf http://localhost:3000/app/ > /dev/null 2>&1; then
+              echo "Preview server is up"
+              exit 0
+            fi
+            echo "Waiting ($i/30)..."
+            sleep 2
+          done
+          echo "ERROR: preview server did not start in time" >&2
+          exit 1
+      - name: Run Lighthouse gate
+        id: lighthouse
+        run: |
+          set -o pipefail
+          node apps/web/scripts/check-lighthouse.mjs http://localhost:3000/app/ \
+            2>&1 | tee /tmp/lighthouse-output.txt
+          EXIT_CODE=${PIPESTATUS[0]}
+          # Write median table and any failures to the job summary.
+          {
+            echo "## Lighthouse Mobile Gate"
+            echo ""
+            echo '```'
+            cat /tmp/lighthouse-output.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit $EXIT_CODE
+      - name: Upload Lighthouse raw reports
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: lighthouse-reports
+          path: /tmp/meridian-lh-*/
+          if-no-files-found: ignore
