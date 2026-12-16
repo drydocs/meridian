@@ -356,9 +356,7 @@ async function fetchBlendReserveList(
   });
 }
 
-async function verifyBlendPools(
-  network: DeploymentNetwork
-): Promise<string[]> {
+async function verifyBlendPools(network: DeploymentNetwork): Promise<string[]> {
   const blendPools = Object.values(KNOWN_POOLS[network]).filter(
     (pool): pool is KnownBlendPoolMeta => pool.protocol === "blend"
   );
