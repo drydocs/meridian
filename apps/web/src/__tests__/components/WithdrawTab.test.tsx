@@ -39,6 +39,7 @@ function renderWithdrawTab(
   return render(
     <WithdrawTab
       amount=""
+      mode="shares"
       onAmountChange={onAmountChange}
       onAmountKeyDown={onAmountKeyDown}
       vault={VAULT}
@@ -134,6 +135,7 @@ describe("WithdrawTab idSuffix", () => {
     render(
       <WithdrawTab
         amount="500"
+        mode="shares"
         onAmountChange={vi.fn()}
         onAmountKeyDown={vi.fn()}
         vault={VAULT}
@@ -157,6 +159,114 @@ describe("WithdrawTab idSuffix", () => {
     ).toBeDefined();
     expect(
       screen.getByTestId("withdraw-amount-error-meridian-usdc")
+    ).toBeDefined();
+  });
+});
+
+describe("WithdrawTab modes", () => {
+  const onModeChange = vi.fn();
+
+  it("receives an exact USDC amount by default", () => {
+    render(
+      <WithdrawTab
+        amount=""
+        onAmountChange={onAmountChange}
+        onAmountKeyDown={onAmountKeyDown}
+        vault={VAULT}
+        position={POSITION}
+        hasPosition
+        isWithdrawing={false}
+        onSubmit={onSubmit}
+      />
+    );
+
+    expect(
+      screen
+        .getByTestId("vault-withdraw-mode-usdc")
+        .getAttribute("aria-pressed")
+    ).toBe("true");
+    expect(
+      screen
+        .getByTestId("vault-withdraw-mode-shares")
+        .getAttribute("aria-pressed")
+    ).toBe("false");
+    expect(screen.getByText("USDC")).toBeDefined();
+    expect(screen.queryByText("mUSDC")).toBeNull();
+  });
+
+  it("labels the toggle options through translation keys", () => {
+    renderWithdrawTab({ mode: "usdc" });
+
+    expect(screen.getByTestId("vault-withdraw-mode-usdc").textContent).toBe(
+      "vaultPanel.withdrawMode.usdc"
+    );
+    expect(screen.getByTestId("vault-withdraw-mode-shares").textContent).toBe(
+      "vaultPanel.withdrawMode.shares"
+    );
+  });
+
+  it("reports the other mode when it is chosen", () => {
+    renderWithdrawTab({ mode: "usdc", onModeChange });
+
+    fireEvent.click(screen.getByTestId("vault-withdraw-mode-shares"));
+    expect(onModeChange).toHaveBeenCalledWith("shares");
+
+    onModeChange.mockClear();
+    fireEvent.click(screen.getByTestId("vault-withdraw-mode-usdc"));
+    expect(onModeChange).not.toHaveBeenCalled();
+  });
+
+  it("USDC mode: Max fills the position's USDC value", () => {
+    renderWithdrawTab({ mode: "usdc" });
+
+    fireEvent.click(screen.getByTestId("vault-withdraw-max"));
+
+    expect(onAmountChange).toHaveBeenCalledWith("100.0000000");
+    expect(screen.getByTestId("vault-withdraw-max").textContent).toBe(
+      "vaultPanel.max: 100.00"
+    );
+  });
+
+  it("USDC mode: accepts more than the share count but not more than the value", () => {
+    // 60 exceeds the 50 shares but is within the 100 USDC position value.
+    const { unmount } = renderWithdrawTab({ mode: "usdc", amount: "60" });
+    expect(screen.getByTestId("vault-withdraw-submit")).toHaveProperty(
+      "disabled",
+      false
+    );
+    unmount();
+
+    renderWithdrawTab({ mode: "usdc", amount: "101" });
+    expect(screen.getByTestId("vault-withdraw-submit")).toHaveProperty(
+      "disabled",
+      true
+    );
+    expect(screen.getByTestId("withdraw-amount-error").textContent).toBe(
+      "vaultPanel.validation.exceedsPosition"
+    );
+  });
+
+  it("shares mode: Max fills the share count and the limit is the share count", () => {
+    const { unmount } = renderWithdrawTab({ mode: "shares", amount: "60" });
+    expect(screen.getByTestId("vault-withdraw-submit")).toHaveProperty(
+      "disabled",
+      true
+    );
+    unmount();
+
+    renderWithdrawTab({ mode: "shares" });
+    fireEvent.click(screen.getByTestId("vault-withdraw-max"));
+    expect(onAmountChange).toHaveBeenCalledWith("50.0000000");
+    expect(screen.getByText("mUSDC")).toBeDefined();
+  });
+
+  it("suffixes the toggle ids per position", () => {
+    renderWithdrawTab({ idSuffix: "meridian-usdc" });
+    expect(
+      screen.getByTestId("vault-withdraw-mode-usdc-meridian-usdc")
+    ).toBeDefined();
+    expect(
+      screen.getByTestId("vault-withdraw-mode-shares-meridian-usdc")
     ).toBeDefined();
   });
 });

@@ -1,7 +1,8 @@
-import { Address, nativeToScVal, rpc, xdr } from "@stellar/stellar-sdk";
+import { Address, StrKey, nativeToScVal, rpc, xdr } from "@stellar/stellar-sdk";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   getVaultEvents,
+  sharesBurnedFromSimulation,
   VAULT_EVENTS_MAX_LEDGER_RANGE,
   VAULT_EVENTS_MAX_PAGE_SIZE,
   VaultEventsRpcError,
@@ -225,5 +226,81 @@ describe("getVaultEvents", () => {
       })
     ).rejects.toThrow(/pageSize must be an integer/);
     expect(getEvents).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("sharesBurnedFromSimulation", () => {
+  const OTHER_CONTRACT =
+    "CBK5RI4BCA7TLSD2S5Q5TH2LUQAT55GF34OBTWPFUKWZ5O6YXSQDAWOJ";
+  const OTHER_CALLER =
+    "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5";
+
+  function diagnostic(options: {
+    contractId?: string;
+    topics?: xdr.ScVal[];
+    caller?: string;
+    shares?: bigint;
+    inSuccessfulContractCall?: boolean;
+  }): xdr.DiagnosticEvent {
+    return new xdr.DiagnosticEvent({
+      inSuccessfulContractCall: options.inSuccessfulContractCall ?? true,
+      event: new xdr.ContractEvent({
+        ext: new xdr.ExtensionPoint(0),
+        contractId: StrKey.decodeContract(options.contractId ?? VAULT_ID),
+        type: xdr.ContractEventType.contract(),
+        body: new xdr.ContractEventBody(
+          0,
+          new xdr.ContractEventV0({
+            topics: options.topics ?? [
+              xdr.ScVal.scvSymbol("withdraw"),
+              xdr.ScVal.scvU32(1),
+            ],
+            data: xdr.ScVal.scvVec([
+              Address.fromString(options.caller ?? CALLER).toScVal(),
+              nativeToScVal(options.shares ?? 480n, { type: "i128" }),
+              nativeToScVal(500n, { type: "i128" }),
+            ]),
+          })
+        ),
+      }),
+    });
+  }
+
+  it("reads the burned shares from the vault's withdraw event", () => {
+    expect(sharesBurnedFromSimulation([diagnostic({})], VAULT_ID, CALLER)).toBe(
+      480n
+    );
+  });
+
+  it("accepts the legacy unversioned topic", () => {
+    const legacy = diagnostic({ topics: [xdr.ScVal.scvSymbol("withdraw")] });
+    expect(sharesBurnedFromSimulation([legacy], VAULT_ID, CALLER)).toBe(480n);
+  });
+
+  it("skips events from other contracts, other callers and failed calls", () => {
+    const events = [
+      diagnostic({ contractId: OTHER_CONTRACT, shares: 1n }),
+      diagnostic({ caller: OTHER_CALLER, shares: 2n }),
+      diagnostic({ inSuccessfulContractCall: false, shares: 3n }),
+      diagnostic({
+        topics: [xdr.ScVal.scvSymbol("deposit"), xdr.ScVal.scvU32(1)],
+        shares: 4n,
+      }),
+      diagnostic({ shares: 480n }),
+    ];
+    expect(sharesBurnedFromSimulation(events, VAULT_ID, CALLER)).toBe(480n);
+  });
+
+  it("rejects an unknown schema version", () => {
+    const future = diagnostic({
+      topics: [xdr.ScVal.scvSymbol("withdraw"), xdr.ScVal.scvU32(2)],
+    });
+    expect(
+      sharesBurnedFromSimulation([future], VAULT_ID, CALLER)
+    ).toBeUndefined();
+  });
+
+  it("returns undefined when no withdraw event was emitted", () => {
+    expect(sharesBurnedFromSimulation([], VAULT_ID, CALLER)).toBeUndefined();
   });
 });

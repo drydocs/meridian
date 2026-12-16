@@ -376,7 +376,7 @@ describe("VaultPanel — withdraw", () => {
     }
   );
 
-  it("shows the position and calls withdraw with the entered shares", async () => {
+  it("shows the position and withdraws the entered USDC amount by default", async () => {
     mockPositions({ isError: false, data: [POSITION] });
     render(<VaultPanel />);
 
@@ -391,9 +391,86 @@ describe("VaultPanel — withdraw", () => {
         "10",
         "meridian-usdc",
         "USDC",
+        undefined,
+        "usdc"
+      );
+    });
+  });
+
+  it("burns the entered shares once the share mode is chosen", async () => {
+    mockPositions({ isError: false, data: [POSITION] });
+    render(<VaultPanel />);
+
+    fireEvent.click(screen.getByTestId("vault-tab-withdraw"));
+    fireEvent.click(
+      screen.getByTestId("vault-withdraw-mode-shares-meridian-usdc")
+    );
+    fireEvent.change(screen.getByPlaceholderText("0.00"), {
+      target: { value: "10" },
+    });
+    fireEvent.click(screen.getByTestId("vault-withdraw-submit-meridian-usdc"));
+
+    await waitFor(() => {
+      expect(withdraw).toHaveBeenCalledWith(
+        "10",
+        "meridian-usdc",
+        "USDC",
         undefined
       );
     });
+  });
+
+  it("clears the typed amount when the withdraw mode changes", () => {
+    mockPositions({ isError: false, data: [POSITION] });
+    render(<VaultPanel />);
+
+    fireEvent.click(screen.getByTestId("vault-tab-withdraw"));
+    const input = screen.getByPlaceholderText("0.00") as HTMLInputElement;
+    fireEvent.change(input, { target: { value: "10" } });
+    expect(input.value).toBe("10");
+
+    fireEvent.click(
+      screen.getByTestId("vault-withdraw-mode-shares-meridian-usdc")
+    );
+    expect(
+      (screen.getByPlaceholderText("0.00") as HTMLInputElement).value
+    ).toBe("");
+  });
+
+  it("sends Max in USDC mode down the shares path so no dust is left", async () => {
+    mockPositions({ isError: false, data: [POSITION] });
+    render(<VaultPanel />);
+
+    fireEvent.click(screen.getByTestId("vault-tab-withdraw"));
+    fireEvent.click(screen.getByTestId("vault-withdraw-max-meridian-usdc"));
+    fireEvent.click(screen.getByTestId("vault-withdraw-submit-meridian-usdc"));
+
+    await waitFor(() => {
+      expect(withdraw).toHaveBeenCalledWith(
+        "50.0000000",
+        "meridian-usdc",
+        "USDC",
+        undefined,
+        "shares"
+      );
+    });
+  });
+
+  it("does not withdraw more USDC than the position is worth", () => {
+    mockPositions({ isError: false, data: [POSITION] });
+    render(<VaultPanel />);
+
+    fireEvent.click(screen.getByTestId("vault-tab-withdraw"));
+    fireEvent.change(screen.getByPlaceholderText("0.00"), {
+      target: { value: "100.5" },
+    });
+
+    expect(
+      screen
+        .getByTestId("vault-withdraw-submit-meridian-usdc")
+        .hasAttribute("disabled")
+    ).toBe(true);
+    expect(withdraw).not.toHaveBeenCalled();
   });
 
   it("shows the no-position message when withdrawing with nothing deposited", () => {
@@ -437,21 +514,23 @@ describe("VaultPanel — withdraw", () => {
         "15",
         "blend-usdc-fixed",
         "USDC",
-        undefined
+        undefined,
+        "usdc"
       );
     });
   });
 
-  it("keeps each position's amount separate and checks it against that position's shares", () => {
+  it("keeps each position's amount separate and checks it against that position's value", () => {
     mockVaultList();
     mockPositions({ isError: false, data: [POSITION, OTHER_POSITION] });
     render(<VaultPanel />);
 
     fireEvent.click(screen.getByTestId("vault-tab-withdraw"));
     const inputs = screen.getAllByPlaceholderText("0.00") as HTMLInputElement[];
-    // 30 is within the 50 shares of the first position, over the 20 of the second.
+    // 30 is within the 100 USDC of the first position, 45 is over the 40 of
+    // the second.
     fireEvent.change(inputs[0]!, { target: { value: "30" } });
-    fireEvent.change(inputs[1]!, { target: { value: "30" } });
+    fireEvent.change(inputs[1]!, { target: { value: "45" } });
 
     expect(inputs[0]!.value).toBe("30");
     expect(

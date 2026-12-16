@@ -1,4 +1,4 @@
-import { Address, rpc, scValToNative, xdr } from "@stellar/stellar-sdk";
+import { Address, StrKey, rpc, scValToNative, xdr } from "@stellar/stellar-sdk";
 
 export const VAULT_EVENTS_DEFAULT_PAGE_SIZE = 200;
 export const VAULT_EVENTS_MAX_PAGE_SIZE = 1_000;
@@ -297,6 +297,43 @@ function parseVaultEvent(event: rpc.Api.EventResponse): VaultEvent {
     }
   }
   return { ...base, type: "unknown", raw: event };
+}
+
+/**
+ * Reads the mUSDC shares a simulated withdrawal burns from the vault's own
+ * `withdraw` event, which carries `(caller, shares, usdc_out)`. Events from
+ * other contracts, failed sub-calls and other callers are ignored. Returns
+ * undefined when the simulation emitted no such event.
+ */
+export function sharesBurnedFromSimulation(
+  events: xdr.DiagnosticEvent[],
+  vaultContractId: string,
+  caller: string
+): bigint | undefined {
+  for (const diagnostic of events) {
+    if (!diagnostic.inSuccessfulContractCall()) continue;
+    const event = diagnostic.event();
+    const emitter = event.contractId();
+    if (!emitter || StrKey.encodeContract(emitter) !== vaultContractId) {
+      continue;
+    }
+    const body = event.body().v0();
+    const topics = body.topics();
+    if (topicSymbol(topics[0]) !== "withdraw") continue;
+    const version = topics[1];
+    const versioned =
+      topics.length === 2 &&
+      version?.switch().name === "scvU32" &&
+      version.u32() === 1;
+    if (topics.length !== 1 && !versioned) continue;
+    const data = body.data();
+    if (data.switch().name !== "scvVec") continue;
+    const [who, shares] = data.vec() ?? [];
+    if (!who || !shares || parseAddress(who) !== caller) continue;
+    const parsed = parseInteger(shares);
+    if (parsed !== null) return BigInt(parsed);
+  }
+  return undefined;
 }
 
 function topicSymbol(topic: xdr.ScVal | undefined): string | null {

@@ -63,6 +63,18 @@ describe("mapError", () => {
       "errors.slippageExceeded",
     ],
     [
+      "That USDC amount needs more shares than your maximum allows. Try a smaller amount or retry.",
+      "errors.maxSharesExceeded",
+    ],
+    [
+      "This deposit would exceed the vault's deposit cap. Try a smaller amount.",
+      "errors.depositCapExceeded",
+    ],
+    [
+      "Failed to build withdraw-assets transaction",
+      "errors.withdrawBuildFailed",
+    ],
+    [
       "Missing USDC trustline. Add the trustline via POST /api/v1/tx/add-trustline before depositing or withdrawing.",
       "errors.missingUsdcTrustline",
     ],
@@ -224,6 +236,8 @@ describe("errors i18n keys", () => {
     "withdrawalSlippage",
     "adapterLiquidityInsufficient",
     "slippageExceeded",
+    "maxSharesExceeded",
+    "depositCapExceeded",
     "missingUsdcTrustline",
     "missingTrustline",
     "trustlinesAlreadyExist",

@@ -76,6 +76,8 @@
       "amount": "Montant",
       "expectedShares": "Parts attendues",
       "expectedPayout": "Paiement attendu",
+      "sharesToBurn": "Parts à brûler",
+      "maximumShares": "Maximum de parts à brûler",
       "fee": "Frais réseau",
       "minimumReceived": "Minimum reçu",
       "cancel": "Annuler",
@@ -83,6 +85,11 @@
     },
     "positionsErrorTitle": "Position indisponible",
     "positionsError": "Les dépôts et retraits fonctionnent toujours.",
+    "withdrawMode": {
+      "label": "Retirer par",
+      "usdc": "Recevoir un montant en USDC",
+      "shares": "Brûler des parts mUSDC"
+    },
     "balanceError": "Impossible de charger votre solde.",
     "retryBalance": "Réessayer de charger le solde",
     "validation": {
@@ -232,6 +239,8 @@
     "depositsPaused": "Les dépôts sont suspendus. Veuillez réessayer plus tard.",
     "insufficientShares": "Vous n'avez pas assez de parts pour ce retrait.",
     "withdrawalSlippage": "Le retrait a renvoyé moins que votre minimum. Ajustez la tolérance de glissement et réessayez.",
+    "maxSharesExceeded": "Ce montant en USDC nécessite plus de parts que le maximum autorisé. Essayez un montant plus petit ou réessayez.",
+    "depositCapExceeded": "Ce dépôt dépasserait le plafond de dépôt du coffre. Essayez un montant plus petit.",
     "adapterLiquidityInsufficient": "Le protocole de rendement sous-jacent ne dispose pas d'assez de liquidités disponibles pour ce retrait actuellement. Essayez un montant plus petit ou réessayez plus tard.",
     "slippageExceeded": "Tolérance de glissement dépassée. Ajustez la tolérance et réessayez.",
     "missingUsdcTrustline": "Votre portefeuille ne dispose pas de la ligne de confiance USDC. Ajoutez-la et réessayez.",
