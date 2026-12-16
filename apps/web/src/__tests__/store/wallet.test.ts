@@ -12,6 +12,7 @@ vi.mock("../../lib/wallet", async (importOriginal) => {
       isAuthorized: vi.fn(),
       getAddress: vi.fn(),
       getNetwork: vi.fn(),
+      disconnect: vi.fn().mockResolvedValue(undefined),
     },
   };
 });
@@ -62,6 +63,46 @@ describe("useWalletStore", () => {
   it("disconnect clears publicKey and marks disconnected", () => {
     useWalletStore.setState({ publicKey: KEY, connected: true });
     useWalletStore.getState().disconnect();
+    expect(useWalletStore.getState()).toMatchObject({
+      publicKey: null,
+      connected: false,
+    });
+  });
+
+  it("disconnect clears the store state before calling the adapter (#1597)", async () => {
+    // Arrange: when the adapter's disconnect resolves, the store must already
+    // be cleared — not still showing the old key.
+    const { wallet } = await import("../../lib/wallet");
+    let storeStateAtAdapterDisconnect: {
+      publicKey: unknown;
+      connected: unknown;
+    } | null = null;
+    vi.mocked(wallet.disconnect!).mockImplementation(async () => {
+      storeStateAtAdapterDisconnect = {
+        publicKey: useWalletStore.getState().publicKey,
+        connected: useWalletStore.getState().connected,
+      };
+    });
+
+    useWalletStore.setState({ publicKey: KEY, connected: true });
+    useWalletStore.getState().disconnect();
+    // Let the fire-and-forget promise settle.
+    await new Promise<void>((r) => setTimeout(r, 0));
+
+    expect(storeStateAtAdapterDisconnect).toMatchObject({
+      publicKey: null,
+      connected: false,
+    });
+  });
+
+  it("disconnect leaves store cleared even when adapter.disconnect rejects (#1597)", async () => {
+    const { wallet } = await import("../../lib/wallet");
+    vi.mocked(wallet.disconnect!).mockRejectedValue(new Error("stale topic"));
+
+    useWalletStore.setState({ publicKey: KEY, connected: true });
+    useWalletStore.getState().disconnect();
+    await new Promise<void>((r) => setTimeout(r, 0));
+
     expect(useWalletStore.getState()).toMatchObject({
       publicKey: null,
       connected: false,

@@ -276,6 +276,8 @@ export interface WalletAdapter {
   getAddress?(): Promise<string | null>;
   getNetwork?(): Promise<string | null>;
   signMessage?(message: string): Promise<string>;
+  /** Ends the wallet session. Resolves when done or when unsupported. */
+  disconnect?(): Promise<void>;
 }
 
 class FreighterWallet implements WalletAdapter {
@@ -740,10 +742,85 @@ export class AlbedoWallet implements WalletAdapter {
 }
 
 // ---------------------------------------------------------------------------
+// WalletConnect adapter (#1597)
+// ---------------------------------------------------------------------------
+
+// Dynamically imported so the WalletConnect SDK bundle is excluded from the
+// initial chunk. All imports are deferred inside each async method.
+export class WalletConnectWallet implements WalletAdapter {
+  // WalletConnect is protocol-based: there is nothing to "install" on the
+  // user's device. isInstalled always returns true so the picker never
+  // shows an "install" prompt for this wallet.
+  async isInstalled(): Promise<boolean> {
+    return true;
+  }
+
+  async isAuthorized(): Promise<boolean> {
+    const { isAuthorized: wc } = await import("./walletconnect/client");
+    return wc();
+  }
+
+  async connect(): Promise<string> {
+    const { connect: wc } = await import("./walletconnect/client");
+    return wc();
+  }
+
+  async sign(
+    xdr: string,
+    networkPassphrase: string,
+    options: WalletCallOptions = {}
+  ): Promise<string> {
+    return withWalletDeadline(
+      "sign",
+      async () => {
+        const { getSignClient, getStoredTopic } =
+          await import("./walletconnect/client");
+        const topic = getStoredTopic();
+        if (!topic) throw new Error("No active WalletConnect session");
+        const client = await getSignClient();
+        const result = await client.request<string>({
+          topic,
+          chainId:
+            networkPassphrase ===
+            "Public Global Stellar Network ; September 2015"
+              ? "stellar:pubnet"
+              : "stellar:testnet",
+          request: {
+            method: "stellar_signXDR",
+            params: { xdr },
+          },
+        });
+        if (typeof result !== "string" || !result) {
+          throw new Error("WalletConnect signing returned no XDR");
+        }
+        return result;
+      },
+      options
+    );
+  }
+
+  async getAddress(): Promise<string | null> {
+    const { getAddress: wc } = await import("./walletconnect/client");
+    return wc();
+  }
+
+  async getNetwork(): Promise<string | null> {
+    const { getNetwork: wc } = await import("./walletconnect/client");
+    return wc();
+  }
+
+  async disconnect(): Promise<void> {
+    const { disconnect: wc } = await import("./walletconnect/client");
+    return wc();
+  }
+}
+
+// ---------------------------------------------------------------------------
 // Wallet registry (#611)
 // ---------------------------------------------------------------------------
 
-export type WalletId = "freighter" | "lobstr" | "xbull" | "albedo";
+export type WalletId =
+  "freighter" | "lobstr" | "xbull" | "albedo" | "walletconnect";
 
 export interface WalletMeta {
   id: WalletId;
@@ -779,6 +856,13 @@ export const WALLETS: WalletMeta[] = [
   // AlbedoWallet is implemented and tested but deliberately not wired in
   // here yet: wallet-picker UI exposure is out of scope for the PR that
   // added it (#674), gated on #611 landing separately.
+  {
+    id: "walletconnect",
+    name: "WalletConnect",
+    // WalletConnect is protocol-based; no extension to install.
+    installUrl: "https://walletconnect.com",
+    adapter: new WalletConnectWallet(),
+  },
 ];
 
 const DEFAULT_WALLET_ID: WalletId = "freighter";
@@ -855,5 +939,10 @@ export const wallet: WalletAdapter = {
         new Error("This wallet cannot sign an admin login message")
       );
     return adapter.signMessage(message);
+  },
+  disconnect: () => {
+    const adapter = getWalletAdapter(getSelectedWalletId());
+    if (!adapter.disconnect) return Promise.resolve();
+    return adapter.disconnect();
   },
 };

@@ -44,6 +44,12 @@ vi.mock("../../lib/wallet", () => ({
     id === "lobstr"
       ? { id, name: "LOBSTR", installUrl: "https://lobstr.co" }
       : { id, name: "Freighter", installUrl: "https://freighter.app" },
+  // The wallet store's disconnect() now calls wallet.disconnect?.() (#1596);
+  // export a no-op dispatcher so the mocked module keeps export parity with
+  // the real one instead of surfacing an unhandled undefined access.
+  wallet: {
+    disconnect: vi.fn(async () => undefined),
+  },
 }));
 
 vi.mock("react-i18next", () => ({
