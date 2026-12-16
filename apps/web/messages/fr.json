@@ -191,7 +191,6 @@
       "loadMore": "Charger plus d'événements",
       "downloadCsv": "Télécharger le CSV",
       "mismatchWarning_one": "{{count}} événement de frais a été versé à une adresse qui n'est pas la trésorerie actuelle.",
-      "mismatchWarning_many": "{{count}} événements de frais ont été versés à une adresse qui n'est pas la trésorerie actuelle.",
       "mismatchWarning_other": "{{count}} événements de frais ont été versés à une adresse qui n'est pas la trésorerie actuelle.",
       "mismatchBadge": "Pas la trésorerie actuelle",
       "columns": {
