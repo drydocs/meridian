@@ -3,6 +3,8 @@ import {
   prepareSorobanTx,
   prepareSorobanTxWithResult,
   simulateView,
+  type PrepareSorobanTxOptions,
+  type PreparedSorobanTxWithResult,
 } from "./tx";
 import { getRpcServer, toBigInt } from "./internal";
 import type { StellarNetwork } from "./types";
@@ -30,8 +32,9 @@ export async function buildCoordinatorDepositTx(
   config: CoordinatorConfig,
   walletAddress: string,
   amount: bigint,
-  minSharesOut: bigint = 0n
-): Promise<{ xdr: string; fee: string; simulationResult: string }> {
+  minSharesOut: bigint = 0n,
+  options?: PrepareSorobanTxOptions
+): Promise<PreparedSorobanTxWithResult> {
   if (amount <= 0n) throw new Error("amount must be positive");
   if (minSharesOut < 0n) throw new Error("minSharesOut must be non-negative");
   const contract = new Contract(config.contractId);
@@ -43,7 +46,8 @@ export async function buildCoordinatorDepositTx(
       Address.fromString(walletAddress).toScVal(),
       i128(amount),
       i128(minSharesOut)
-    )
+    ),
+    options
   );
 }
 
@@ -78,8 +82,9 @@ export async function buildCoordinatorWithdrawTx(
   config: CoordinatorConfig,
   walletAddress: string,
   shares: bigint,
-  minUsdcOut: bigint = 0n
-): Promise<{ xdr: string; fee: string; simulationResult: string }> {
+  minUsdcOut: bigint = 0n,
+  options?: PrepareSorobanTxOptions
+): Promise<PreparedSorobanTxWithResult> {
   if (shares <= 0n) throw new Error("shares must be positive");
   if (minUsdcOut < 0n) throw new Error("minUsdcOut must be non-negative");
   const contract = new Contract(config.contractId);
@@ -91,7 +96,8 @@ export async function buildCoordinatorWithdrawTx(
       Address.fromString(walletAddress).toScVal(),
       i128(shares),
       i128(minUsdcOut)
-    )
+    ),
+    options
   );
 }
 
@@ -108,8 +114,9 @@ export async function buildCoordinatorWithdrawAssetsTx(
   config: CoordinatorConfig,
   walletAddress: string,
   assets: bigint,
-  maxSharesIn: bigint
-): Promise<{ xdr: string; fee: string; simulationResult: string }> {
+  maxSharesIn: bigint,
+  options?: PrepareSorobanTxOptions
+): Promise<PreparedSorobanTxWithResult> {
   if (assets <= 0n) throw new Error("assets must be positive");
   if (maxSharesIn < 0n) throw new Error("maxSharesIn must be non-negative");
   const contract = new Contract(config.contractId);
@@ -121,7 +128,8 @@ export async function buildCoordinatorWithdrawAssetsTx(
       Address.fromString(walletAddress).toScVal(),
       i128(assets),
       i128(maxSharesIn)
-    )
+    ),
+    options
   );
 }
 

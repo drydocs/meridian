@@ -104,6 +104,34 @@ vi.mock("@meridian/stellar-sdk-helpers", async (importOriginal) => {
     isAlertKeeperConfigured: vi.fn((env: Record<string, string | undefined>) =>
       Boolean(env.MERIDIAN_ALERT_WEBHOOK_URL?.trim())
     ),
+    isTtlKeeperConfigured: vi.fn((env: Record<string, string | undefined>) =>
+      Boolean(env.MERIDIAN_KEEPER_SECRET_KEY?.trim() || env.KEEPER_SECRET_KEY?.trim())
+    ),
+    loadTtlKeeperConfig: vi.fn(() => ({
+      network: {
+        network: "testnet",
+        rpcUrl: "https://rpc.example",
+        passphrase: "Test SDF Network ; September 2015",
+      },
+      secretKey: "SKEY",
+      maxAttempts: 3,
+      baseDelayMs: 1,
+      rpcTimeoutMs: 100,
+      submissionTtlMs: 360_000,
+      maxHoldersPerRun: 25,
+      nearExpiryThresholdLedgers: 113 * 17_280,
+    })),
+    loadKeeperStateStore: vi.fn(() => ({})),
+    runTtlKeeper: vi.fn(async () => ({
+      network: "testnet",
+      startedAt: "2026-08-06T00:00:00.000Z",
+      finishedAt: "2026-08-06T00:00:01.000Z",
+      vaultsChecked: 1,
+      holdersConsidered: 1,
+      extended: [],
+      skipped: [],
+      failures: [],
+    })),
     loadMigrationKeeperConfig: vi.fn(() => ({
       network: {
         network: "testnet",
@@ -162,7 +190,11 @@ vi.mock("@meridian/stellar-sdk-helpers", async (importOriginal) => {
     recordKeeperHeartbeat: vi.fn(async () => {}),
     getKeeperHeartbeat: vi.fn(async () => null),
     isKeeperHealthy: vi.fn(() => false),
-    KEEPER_SCHEDULE_MS: { accrual: 15 * 60_000, migration: 60 * 60_000 },
+    KEEPER_SCHEDULE_MS: {
+      accrual: 15 * 60_000,
+      migration: 60 * 60_000,
+      ttl: 24 * 60 * 60_000,
+    },
     KNOWN_POOLS: {
       testnet: {
         "meridian-usdc": {
@@ -1759,11 +1791,15 @@ describe("GET /api/v1/keepers/health", () => {
 
     expect(res.statusCode).toBe(200);
     const body = res.body as { keepers: Array<Record<string, unknown>> };
-    expect(body.keepers).toHaveLength(2);
+    expect(body.keepers).toHaveLength(3);
     expect(body.keepers.find((k) => k.id === "accrual")).toMatchObject({
       healthy: true,
     });
     expect(body.keepers.find((k) => k.id === "migration")).toMatchObject({
+      healthy: false,
+      lastSuccessMs: null,
+    });
+    expect(body.keepers.find((k) => k.id === "ttl")).toMatchObject({
       healthy: false,
       lastSuccessMs: null,
     });

@@ -21,6 +21,7 @@ export * from "./positions";
 export * from "./rate-sources";
 export * from "./routing";
 export * from "./rpc-pool";
+export * from "./ttl-keeper";
 export * from "./tx";
 export * from "./types";
 // `keeper-state` owns the concrete `SubmissionLease` class while `./types`
