@@ -5,15 +5,18 @@ vi.mock("@meridian/stellar-sdk-helpers", () => ({
   loadPositionSnapshotStore: vi.fn(() => ({})),
   recordPositionSnapshot: vi.fn(async () => true),
   getLatestLedgerSequence: vi.fn(async () => 100),
-  resolvePositions: vi.fn(async () => [
-    {
-      vaultId: "blend-usdc-fixed",
-      shares: 1,
-      deposited: 1,
-      earned: 0,
-      entryTime: 0,
-    },
-  ]),
+  resolvePositions: vi.fn(async () => ({
+    positions: [
+      {
+        vaultId: "blend-usdc-fixed",
+        shares: 1,
+        deposited: 1,
+        earned: 0,
+        entryTime: 0,
+      },
+    ],
+    failedVaults: [] as string[],
+  })),
 }));
 
 import {
@@ -80,21 +83,30 @@ describe("handleGetPositions", () => {
     expect(result.error).toBe(err);
   });
 
-  it("does not cache partial results or return an ETag when a vault read fails", async () => {
-    vi.mocked(resolvePositions).mockImplementationOnce(
-      async (_publicKey, _network, options) => {
-        options?.onVaultError?.(new Error("vault RPC down"));
-        return [
-          {
-            vaultId: "blend-usdc-fixed",
-            shares: 1,
-            deposited: 1,
-            earned: 0,
-            entryTime: 0,
-          },
-        ];
-      }
-    );
+  it("returns 503 when every vault read fails", async () => {
+    vi.mocked(resolvePositions).mockResolvedValueOnce({
+      positions: [],
+      failedVaults: ["meridian-usdc"],
+    });
+    const result = await handleGetPositions(PUBKEY);
+    expect(result.status).toBe(503);
+    expect(result.etag).toBeUndefined();
+    expect(result.body).toEqual({ error: "Failed to read positions" });
+  });
+
+  it("returns incomplete: true, does not cache, and omits ETag when one of two vaults fails", async () => {
+    vi.mocked(resolvePositions).mockResolvedValueOnce({
+      positions: [
+        {
+          vaultId: "blend-usdc-fixed",
+          shares: 1,
+          deposited: 1,
+          earned: 0,
+          entryTime: 0,
+        },
+      ],
+      failedVaults: ["meridian-eurc"],
+    });
 
     const partial = await handleGetPositions(PUBKEY);
     expect(partial.status).toBe(200);
@@ -109,6 +121,8 @@ describe("handleGetPositions", () => {
           entryTime: 0,
         },
       ],
+      incomplete: true,
+      failedVaults: ["meridian-eurc"],
     });
 
     const complete = await handleGetPositions(PUBKEY);
@@ -123,7 +137,10 @@ describe("handleGetPositions", () => {
   });
 
   it("does not write a snapshot for a wallet holding nothing", async () => {
-    vi.mocked(resolvePositions).mockResolvedValueOnce([]);
+    vi.mocked(resolvePositions).mockResolvedValueOnce({
+      positions: [],
+      failedVaults: [],
+    });
     const result = await handleGetPositions(PUBKEY);
     expect(result.status).toBe(200);
     expect(recordPositionSnapshot).not.toHaveBeenCalled();
@@ -164,15 +181,18 @@ describe("handleGetPositions", () => {
     const first = handleGetPositions(PUBKEY);
     const second = handleGetPositions(PUBKEY);
     await vi.waitFor(() => expect(resolvePositions).toHaveBeenCalledOnce());
-    finishRead([
-      {
-        vaultId: "blend-usdc-fixed",
-        shares: 1,
-        deposited: 1,
-        earned: 0,
-        entryTime: 0,
-      },
-    ]);
+    finishRead({
+      positions: [
+        {
+          vaultId: "blend-usdc-fixed",
+          shares: 1,
+          deposited: 1,
+          earned: 0,
+          entryTime: 0,
+        },
+      ],
+      failedVaults: [],
+    });
     const [firstResult, secondResult] = await Promise.all([first, second]);
     expect(firstResult.body).toEqual(secondResult.body);
     expect(getLatestLedgerSequence).toHaveBeenCalledOnce();

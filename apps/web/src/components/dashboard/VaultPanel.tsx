@@ -518,9 +518,11 @@ export function VaultPanel() {
                 />
               </>
             ) : heldPositions.length === 0 ? (
-              <p className="text-sm text-gray-400 py-2">
-                {t("vaultPanel.position")}
-              </p>
+              positionsError ? null : (
+                <p className="text-sm text-gray-400 py-2">
+                  {t("vaultPanel.position")}
+                </p>
+              )
             ) : (
               <div className="space-y-6">
                 {heldPositions.map((held) => {
