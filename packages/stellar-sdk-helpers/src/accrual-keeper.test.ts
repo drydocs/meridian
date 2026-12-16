@@ -135,6 +135,8 @@ const DIRECT_BLEND: KnownPoolMeta = {
   protocol: "blend",
   label: "Fixed Pool",
   contractId: "CBLENDPOOL",
+  assetId: "CUSDC",
+  asset: "USDC",
 };
 
 const BLEND_ADAPTER: DiscoveredAdapter = {
