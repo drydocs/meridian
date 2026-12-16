@@ -10,6 +10,7 @@ vi.mock("@meridian/api-core", async (importOriginal) => {
     handleGetProtectedAdminHistory: vi.fn(),
     handleGetVaultState: vi.fn(),
     handleGetGovernanceState: vi.fn(),
+    handleGetTreasurySummary: vi.fn(),
     handleGetKeeperHealth: vi.fn(),
     handleGetKeeperPlan: vi.fn(),
     createAdminChallenge: vi.fn(),
@@ -22,6 +23,7 @@ import {
   handleGetProtectedAdminHistory,
   handleGetVaultState,
   handleGetGovernanceState,
+  handleGetTreasurySummary,
   handleGetKeeperHealth,
   handleGetKeeperPlan,
   verifyAdminChallenge,
@@ -573,6 +575,49 @@ describe("GET /api/v1/admin/governance", () => {
     const res = await buildApp().inject({
       method: "POST",
       url: "/api/v1/admin/governance",
+    });
+    expect(res.statusCode).toBe(405);
+    expect(res.headers["allow"]).toBe("GET");
+  });
+});
+
+describe("GET /api/v1/admin/treasury", () => {
+  it("passes the session header and query through, uncached", async () => {
+    const app = buildApp();
+    vi.mocked(handleGetTreasurySummary).mockResolvedValue({
+      status: 200,
+      body: { treasury: "GTREASURY" },
+    });
+    const res = await app.inject({
+      method: "GET",
+      url: "/api/v1/admin/treasury?startLedger=7",
+      headers: { authorization: "Bearer t" },
+    });
+    expect(res.statusCode).toBe(200);
+    expect(res.headers["cache-control"]).toBe("no-store");
+    expect(handleGetTreasurySummary).toHaveBeenCalledWith(
+      "Bearer t",
+      expect.objectContaining({ startLedger: "7" })
+    );
+  });
+
+  it("returns the auth failure", async () => {
+    const app = buildApp();
+    vi.mocked(handleGetTreasurySummary).mockResolvedValue({
+      status: 401,
+      body: { error: "Admin authentication required" },
+    });
+    const res = await app.inject({
+      method: "GET",
+      url: "/api/v1/admin/treasury",
+    });
+    expect(res.statusCode).toBe(401);
+  });
+
+  it("rejects POST with 405 and Allow: GET", async () => {
+    const res = await buildApp().inject({
+      method: "POST",
+      url: "/api/v1/admin/treasury",
     });
     expect(res.statusCode).toBe(405);
     expect(res.headers["allow"]).toBe("GET");

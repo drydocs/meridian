@@ -2,7 +2,7 @@ import { describe, it, expect, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
 import { StatusPage } from "../../pages/StatusPage";
 import { useVaultState } from "../../hooks/useVaultState";
-import { APP_ADDRESSES } from "@meridian/shared";
+import { APP_VAULTS } from "@meridian/shared";
 
 vi.mock("../../hooks/useVaultState", () => ({
   useVaultState: vi.fn(),
@@ -44,12 +44,37 @@ describe("StatusPage", () => {
     mockVaultState(undefined);
     render(<StatusPage />);
 
-    const vaultLink = screen.getByTitle(APP_ADDRESSES.vault);
+    const usdcVault = APP_VAULTS.USDC!.vault;
+    const vaultLink = screen.getByTitle(usdcVault);
     expect(vaultLink.textContent).toBe(
-      `${APP_ADDRESSES.vault.slice(0, 6)}...${APP_ADDRESSES.vault.slice(-6)}`
+      `${usdcVault.slice(0, 6)}...${usdcVault.slice(-6)}`
     );
-    expect(vaultLink.getAttribute("href")).toContain(APP_ADDRESSES.vault);
+    expect(vaultLink.getAttribute("href")).toContain(usdcVault);
     expect(vaultLink.getAttribute("target")).toBe("_blank");
+  });
+
+  it("renders a row for an added EURC registry vault", () => {
+    const fakeEurcVault =
+      "CEURCVAULTFAKEADDRESS00000000000000000000000000000000000";
+    const fakeEurcShare =
+      "CEURCSHAREFAKEADDRESS00000000000000000000000000000000000";
+    APP_VAULTS.EURC = {
+      vault: fakeEurcVault,
+      shareToken: fakeEurcShare,
+    };
+    try {
+      mockVaultState(undefined);
+      render(<StatusPage />);
+
+      const eurcVaultLink = screen.getByTitle(fakeEurcVault);
+      expect(eurcVaultLink.textContent).toBe(
+        `${fakeEurcVault.slice(0, 6)}...${fakeEurcVault.slice(-6)}`
+      );
+      expect(eurcVaultLink.getAttribute("href")).toContain(fakeEurcVault);
+      expect(screen.getByTitle(fakeEurcShare)).toBeDefined();
+    } finally {
+      delete APP_VAULTS.EURC;
+    }
   });
 
   it("shows the not-deployed placeholder for the adapter address when vault state hasn't loaded", () => {

@@ -3,6 +3,7 @@ import {
   createAdminChallenge,
   handleGetGovernanceState,
   handleGetProtectedAdminHistory,
+  handleGetTreasurySummary,
   handleGetVaultState,
   verifyAdminChallenge,
 } from "@meridian/api-core";
@@ -80,6 +81,17 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     if (requireGetMethod(req, res)) return;
     const result = await handleGetGovernanceState(req.headers.authorization);
     if (result.error) logError("admin.governance_failed", req, result.error);
+    res.setHeader("Cache-Control", "no-store");
+    return sendResponse(req, res, result.status, result.body);
+  }
+
+  if (resource === "treasury") {
+    if (requireGetMethod(req, res)) return;
+    const result = await handleGetTreasurySummary(
+      req.headers.authorization,
+      req.query
+    );
+    if (result.error) logError("admin.treasury_failed", req, result.error);
     res.setHeader("Cache-Control", "no-store");
     return sendResponse(req, res, result.status, result.body);
   }

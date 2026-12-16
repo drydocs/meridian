@@ -3,6 +3,7 @@ import type {
   GovernanceMigration,
   GovernanceState,
   PositionInfo,
+  TreasurySummary,
 } from "@meridian/stellar-sdk-helpers";
 import {
   reportError,
@@ -13,6 +14,10 @@ import { clearAdminToken, getAdminToken } from "./adminSession";
 
 export type { ApiVault };
 export type ApiPosition = PositionInfo;
+export type {
+  TreasuryFeeRow,
+  TreasurySummary,
+} from "@meridian/stellar-sdk-helpers";
 
 /** The governance read with the server's check of the target adapter added. */
 export type AdminGovernanceState = Omit<GovernanceState, "migration"> & {
@@ -280,6 +285,12 @@ export const api = {
       method: "POST",
       body: JSON.stringify(body),
     }),
+  getTreasurySummary: (cursor?: string) =>
+    apiFetch<TreasurySummary>(
+      cursor === undefined
+        ? "/api/v1/admin/treasury"
+        : `/api/v1/admin/treasury?cursor=${encodeURIComponent(cursor)}`
+    ),
   createAdminChallenge: (address: string) =>
     apiFetch<{ challenge: string; expiresAt: number }>(
       "/api/v1/admin/challenge",

@@ -218,6 +218,30 @@
       "close": "Close",
       "cancelFailed": "The cancel transaction failed. Try again."
     },
+    "treasury": {
+      "title": "Treasury Fees",
+      "treasury": "Treasury address",
+      "balance": "Treasury mUSDC balance",
+      "feeTotal": "Fees (USDC)",
+      "sharesTotal": "Treasury shares (mUSDC)",
+      "loadError": "Couldn't load treasury fees.",
+      "empty": "No performance fee events in this range.",
+      "loadMore": "Load more events",
+      "exporting": "Preparing CSV...",
+      "exportFailed": "Couldn't load every fee row, so no CSV was downloaded. Try again.",
+      "downloadCsv": "Download CSV",
+      "mismatchWarning_one": "{{count}} fee event was paid to an address that is not the current treasury.",
+      "mismatchWarning_other": "{{count}} fee events were paid to an address that is not the current treasury.",
+      "mismatchBadge": "Not current treasury",
+      "columns": {
+        "ledger": "Ledger",
+        "tx": "Transaction",
+        "caller": "Caller",
+        "treasury": "Treasury",
+        "fee": "Fee",
+        "shares": "Shares"
+      }
+    },
     "vaultState": {
       "title": "Vault State",
       "adapter": "Adapter",
@@ -309,8 +333,10 @@
     "addresses": {
       "title": "Contract Addresses",
       "vault": "Vault",
+      "vaultForAsset": "{{asset}} Vault",
       "adapter": "Adapter",
       "musdc": "mUSDC",
+      "shareTokenForAsset": "m{{asset}}",
       "usdc": "USDC",
       "eurc": "EURC",
       "notDeployed": "Not yet deployed",

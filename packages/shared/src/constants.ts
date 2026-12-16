@@ -18,6 +18,13 @@ export const USDC_ISSUER: Record<string, string> = {
   mainnet: "GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN",
 };
 
+// Per-network classic Stellar EURC asset issuers (Circle). Used for trustline
+// setup and SAC address derivation.
+export const EURC_ISSUER: Record<string, string> = {
+  testnet: "GB3Q6QDZYTHWT7E5PVS3W7FUT5GVAFC5KSZFFLPU25GO7VTC3NM2ZTVO",
+  mainnet: "GDHU6WRG4IEQXM5NZ4BMPKOXHW76MZM4Y2IEMFDVXBSDP6SJY4ITNPP2",
+};
+
 // mUSDC's classic-asset issuer, for networks where mUSDC still predates the
 // #578 cutover to a custom SEP-41 token contract (see
 // apps/docs/architecture/vault-contract.md#transferable-shares). An empty
@@ -31,12 +38,62 @@ export const USDC_ISSUER: Record<string, string> = {
 // deployed there); `testnet`'s current value is the OLD, still-live SAC's
 // issuer and should be blanked out as part of the operational cutover to
 // the new contract (deploying via the updated `scripts/deploy-testnet.sh`
-// and updating `CONTRACT_ADDRESSES.testnet.{vault,musdc}` alongside it),
+// and updating `VAULT_REGISTRY.testnet.USDC` alongside it),
 // not before — this file describes what's actually live, not what the code
 // supports.
 export const MUSDC_ISSUER: Record<string, string> = {
   testnet: "",
   mainnet: "",
+};
+
+export interface VaultRegistryEntry {
+  /** Deployed Meridian coordinator vault contract address (C...). */
+  vault: string;
+  /** Deployed SEP-41 share token contract address (e.g. mUSDC) for the vault. */
+  shareToken: string;
+}
+
+/**
+ * Per-network registry of deployed Meridian coordinator vaults and their
+ * share token contracts, keyed by underlying stablecoin.
+ *
+ * Leave an asset absent until its vault is deployed; adding a new stablecoin
+ * vault (such as EURC) requires only adding its entry here.
+ */
+export const VAULT_REGISTRY: Record<
+  "testnet" | "mainnet",
+  Partial<Record<SupportedStablecoin, VaultRegistryEntry>>
+> = {
+  testnet: {
+    USDC: {
+      // Redeployed for #701: the previous vault
+      // (CBOQTI3C7UHTBRHSF3AJEQYXDINJ354XRWIZKSEV6PFIEUSJF2YWZPME) predated
+      // #704/#705/#711/#710 (TTL management, event emission, migration-keeper
+      // fix, admin slippage cap and timelock), all landed after that vault was
+      // last deployed. Built from a Linux CI job rather than locally, so its
+      // bytecode is guaranteed to match what
+      // .github/workflows/verify-contract-addresses.yml independently
+      // rebuilds and checks (a Windows-built WASM cannot be guaranteed
+      // byte-identical). See apps/docs/operations/testnet-deployment.md's
+      // "Vault migration history" for the old address and its (empty)
+      // pre-cutover balance.
+      vault: "CAIQBVLBIUWQGE6DQUHDMZ2QWI7QP6KTCN7GP2BIZ6JZC4ES47JO4SSM",
+      shareToken: "CCU7RWT246CODH2455WTSGUYKXRL3J4F5C2QXIEVCN7QHCRC4BAWGKV7",
+    },
+  },
+  mainnet: {
+    USDC: {
+      // The blend-adapter wired to this vault is
+      // CBNKERYAG7VZNBH2V3TF5JBXLD3MXLVQW5GG4AO445EUDCPKP4D2DDP2, discoverable
+      // at runtime via vault.get_adapter() rather than tracked separately here.
+      // Redeployed from the original CCJZCEF...-address deploy: that one was
+      // built locally on Windows and did not reproduce on a genuine Linux
+      // rebuild, so it could never be verified against source (see the
+      // "Mainnet deployment record" in apps/docs/operations/mainnet-deployment.md).
+      vault: "CBRAD5MD7CCXNXRLRGTRKG4NNZKR3N643VUEBNJGWB2L6KLZDLFWMXHQ",
+      shareToken: "CAEJJPN73VOEWUVCXCXMIXOHMFLUXAYVFMCTCJHQFI5R2NIB2S5YTOFL",
+    },
+  },
 };
 
 export const CONTRACT_ADDRESSES = {
@@ -51,25 +108,14 @@ export const CONTRACT_ADDRESSES = {
       // Paltalabs single-asset USDC vault on DeFindex testnet.
       vault: "CBMVK2JK6NTOT2O4HNQAIQFJY232BHKGLIMXDVQVHIIZKDACXDFZDWHN",
     },
-    // Stellar Asset Contract for Blend's testnet USDC (issuer: GATALTGTWIOT6...).
-    // Distinct from Circle's testnet USDC; Blend's TestnetV2 pool was deployed
-    // with this issuer. Obtain test tokens via testnet.blend.capital faucet.
-    usdc: "CAQCFVLOBK5GIULPNZRGATJJMIZL5BSP7X5YJVMGCPTUEPFM4AVSRCJU",
-    // Stellar Asset Contract for Circle's testnet EURC (issuer: GB3Q6QDZYTHWT7...).
-    eurc: "CCUUDM434BMZMYWYDITHFXHDMIVTGGD6T2I5UKNX5BSLXLW7HVR4MCGZ",
-    musdc: "CCU7RWT246CODH2455WTSGUYKXRL3J4F5C2QXIEVCN7QHCRC4BAWGKV7",
-    // Redeployed for #701: the previous vault
-    // (CBOQTI3C7UHTBRHSF3AJEQYXDINJ354XRWIZKSEV6PFIEUSJF2YWZPME) predated
-    // #704/#705/#711/#710 (TTL management, event emission, migration-keeper
-    // fix, admin slippage cap and timelock), all landed after that vault was
-    // last deployed. Built from a Linux CI job rather than locally, so its
-    // bytecode is guaranteed to match what
-    // .github/workflows/verify-contract-addresses.yml independently
-    // rebuilds and checks (a Windows-built WASM cannot be guaranteed
-    // byte-identical). See apps/docs/operations/testnet-deployment.md's
-    // "Vault migration history" for the old address and its (empty)
-    // pre-cutover balance.
-    vault: "CAIQBVLBIUWQGE6DQUHDMZ2QWI7QP6KTCN7GP2BIZ6JZC4ES47JO4SSM",
+    assets: {
+      // Stellar Asset Contract for Blend's testnet USDC (issuer: GATALTGTWIOT6...).
+      // Distinct from Circle's testnet USDC; Blend's TestnetV2 pool was deployed
+      // with this issuer. Obtain test tokens via testnet.blend.capital faucet.
+      usdc: "CAQCFVLOBK5GIULPNZRGATJJMIZL5BSP7X5YJVMGCPTUEPFM4AVSRCJU",
+      // Stellar Asset Contract for Circle's testnet EURC (issuer: GB3Q6QDZYTHWT7...).
+      eurc: "CCUUDM434BMZMYWYDITHFXHDMIVTGGD6T2I5UKNX5BSLXLW7HVR4MCGZ",
+    },
   },
   mainnet: {
     blend: {
@@ -83,19 +129,12 @@ export const CONTRACT_ADDRESSES = {
       factory: "",
       vault: "",
     },
-    // Stellar Asset Contract for Circle's mainnet USDC (issuer: GA5ZSEJYB37J...).
-    usdc: "CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75",
-    // Stellar Asset Contract for Circle's mainnet EURC (issuer: GDHU6WRG4IEQ...).
-    eurc: "CDTKPWPLOURQA2SGTKTUQOWRCBZEORB4BWBOMJ3D3ZTQQSGE5F6JBQLV",
-    musdc: "CAEJJPN73VOEWUVCXCXMIXOHMFLUXAYVFMCTCJHQFI5R2NIB2S5YTOFL",
-    // The blend-adapter wired to this vault is
-    // CBNKERYAG7VZNBH2V3TF5JBXLD3MXLVQW5GG4AO445EUDCPKP4D2DDP2, discoverable
-    // at runtime via vault.get_adapter() rather than tracked separately here.
-    // Redeployed from the original CCJZCEF...-address deploy: that one was
-    // built locally on Windows and did not reproduce on a genuine Linux
-    // rebuild, so it could never be verified against source (see the
-    // "Mainnet deployment record" in apps/docs/operations/mainnet-deployment.md).
-    vault: "CBRAD5MD7CCXNXRLRGTRKG4NNZKR3N643VUEBNJGWB2L6KLZDLFWMXHQ",
+    assets: {
+      // Stellar Asset Contract for Circle's mainnet USDC (issuer: GA5ZSEJYB37J...).
+      usdc: "CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75",
+      // Stellar Asset Contract for Circle's mainnet EURC (issuer: GDHU6WRG4IEQ...).
+      eurc: "CDTKPWPLOURQA2SGTKTUQOWRCBZEORB4BWBOMJ3D3ZTQQSGE5F6JBQLV",
+    },
   },
 } as const;
 
@@ -216,6 +255,8 @@ const _networkKey = (
 
 export const APP_NETWORK = STELLAR_NETWORKS[_networkKey];
 export const APP_ADDRESSES = CONTRACT_ADDRESSES[_networkKey];
+/** Deployed Meridian vaults for the active build network. */
+export const APP_VAULTS = VAULT_REGISTRY[_networkKey];
 
 export function isDefindexConfigured(): boolean {
   return Boolean(process.env.DEFINDEX_VAULT_ID ?? APP_ADDRESSES.defindex.vault);
