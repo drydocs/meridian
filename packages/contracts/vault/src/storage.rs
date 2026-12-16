@@ -88,6 +88,17 @@ pub struct MigrationSnapshot {
     pub ledger_seq: u32,
 }
 
+/// Read-only view of a pending two-phase adapter migration, combining the
+/// recorded snapshot with the earliest ledger at which `migrate_adapter` can
+/// execute and the remaining ledgers until that threshold.
+#[contracttype]
+#[derive(Clone, Debug, PartialEq)]
+pub struct MigrationStatus {
+    pub snapshot: MigrationSnapshot,
+    pub earliest_executable_ledger: u32,
+    pub remaining_ledgers: u32,
+}
+
 /// An aggregate view of a user's position in the vault at a single ledger snapshot.
 #[contracttype]
 #[derive(Clone, Debug, PartialEq)]
