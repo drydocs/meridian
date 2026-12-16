@@ -1,9 +1,11 @@
 import { formatDecimal } from "../lib/format";
+import { estimateRunHistoryBytes } from "../lib/run-history";
 import type { RunRecord } from "../lib/run-history";
 
 interface HistoryViewProps {
   readonly records: readonly RunRecord[];
   readonly droppedRecords: boolean;
+  readonly evictedCount?: number;
   readonly selectedRunIds: ReadonlySet<string>;
   readonly onOpenRun: (record: RunRecord) => void;
   readonly onDeleteRun: (id: string) => void;
@@ -11,15 +13,23 @@ interface HistoryViewProps {
   readonly onToggleComparison: (id: string) => void;
 }
 
+function formatStorageSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+}
+
 export function HistoryView({
   records,
   droppedRecords,
+  evictedCount = 0,
   selectedRunIds,
   onOpenRun,
   onDeleteRun,
   onClearHistory,
   onToggleComparison,
 }: HistoryViewProps) {
+  const storedBytes = records.length > 0 ? estimateRunHistoryBytes(records) : 0;
   return (
     <div className="view" data-testid="view-history">
       <div className="view__header">
@@ -37,6 +47,16 @@ export function HistoryView({
         >
           Some saved runs could not be read and were skipped. They stay in
           browser storage, and the remaining history is available below.
+        </p>
+      )}
+      {evictedCount > 0 && (
+        <p
+          className="history-notice"
+          role="status"
+          data-testid="history-eviction-notice"
+        >
+          {evictedCount} oldest {evictedCount === 1 ? "run was" : "runs were"}{" "}
+          removed to fit browser storage.
         </p>
       )}
       {records.length === 0 ? (
@@ -67,7 +87,10 @@ export function HistoryView({
         <section className="panel history" aria-label="Saved runs">
           <div className="history__header">
             <p className="history__count">
-              {records.length} saved {records.length === 1 ? "run" : "runs"}
+              {records.length} saved {records.length === 1 ? "run" : "runs"} ·{" "}
+              <span data-testid="history-storage-size">
+                {formatStorageSize(storedBytes)}
+              </span>
             </p>
             <button
               type="button"
@@ -102,6 +125,14 @@ export function HistoryView({
                     <p className="history-run__time">
                       Run {new Date(record.createdAt).toLocaleString()}
                     </p>
+                    {record.snapshotsDownsampled && (
+                      <span
+                        className="history-run__downsampled"
+                        data-testid={`downsampled-flag-${record.id}`}
+                      >
+                        Downsampled ({record.result.snapshots.length} points)
+                      </span>
+                    )}
                   </div>
                   <dl className="history-run__metrics">
                     <div>
