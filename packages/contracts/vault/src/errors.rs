@@ -172,4 +172,8 @@ pub enum ContractError {
     /// `begin_migration` snapshot is live, or it was already cancelled or
     /// executed.
     NoPendingMigration = 42,
+    /// `migrate_adapter` was called after the pending migration snapshot's
+    /// maximum age (`MAX_SNAPSHOT_AGE_LEDGERS`) had elapsed. The snapshot must
+    /// be cancelled and a fresh `begin_migration` started.
+    MigrationSnapshotExpired = 43,
 }

@@ -241,6 +241,19 @@ export function isMigrationCooldownError(err: unknown): boolean {
   );
 }
 
+export const MIGRATION_SNAPSHOT_EXPIRED_ERROR_TEXT = "Error(Contract, #43)";
+
+const MIGRATION_SNAPSHOT_EXPIRED_FRIENDLY_TEXT =
+  "The migration snapshot has expired. Cancel it and start a new migration.";
+
+export function isMigrationSnapshotExpiredError(err: unknown): boolean {
+  const message = errorMessage(err);
+  return (
+    message.includes(MIGRATION_SNAPSHOT_EXPIRED_ERROR_TEXT) ||
+    message.includes(MIGRATION_SNAPSHOT_EXPIRED_FRIENDLY_TEXT)
+  );
+}
+
 /**
  * Re-reads the vault's live `get_adapter()` and throws StaleAdapterError if
  * it no longer matches what this run discovered. A cheap, best-effort guard

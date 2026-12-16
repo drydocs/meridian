@@ -399,7 +399,7 @@ export type RpcAdminActionPayload =
   | { newAdmin: string }
   | { newAdapter: string }
   | { oldAdapter: string; newAdapter: string }
-  | { newAdapter: string; earliestLedger: number };
+  | { newAdapter: string; earliestLedger: number; expiresAt?: number };
 
 export interface RpcAdminHistoryOptions {
   /** First ledger to scan. Defaults to 0 (genesis). Ignored when `cursor` is set. */
@@ -420,7 +420,7 @@ export interface RpcAdminHistoryOptions {
  */
 const ADMIN_TOPIC_XDR: string = xdr.ScVal.scvSymbol("admin").toXDR("base64");
 
-const ADMIN_EVENT_SCHEMA_VERSION = 1;
+const SUPPORTED_ADMIN_EVENT_SCHEMA_VERSIONS = new Set([1, 2]);
 
 /**
  * Reads vault admin actions from RPC `getEvents` instead of paging through
@@ -549,20 +549,32 @@ function parseAdminEvent(event: rpc.Api.EventResponse): RpcAdminAction | null {
       return { ...base, payload: { oldAdapter, newAdapter } };
     }
     case "mig_begin": {
-      // The value is a two-element vec: (new_adapter, earliest_ledger).
+      // v1: (new_adapter, earliest_ledger)
+      // v2: (new_adapter, earliest_ledger, expires_at)
       if (value.switch().name !== "scvVec") return null;
       const items = value.vec();
       if (!items || items.length < 2) return null;
       const newAdapter = parseScValAddress(items[0]!);
-      const earliestLedgerVal = items[1]!;
-      let earliestLedger: number | null = null;
-      if (earliestLedgerVal.switch().name === "scvU32") {
-        earliestLedger = earliestLedgerVal.u32();
-      } else if (earliestLedgerVal.switch().name === "scvU64") {
-        earliestLedger = Number(earliestLedgerVal.u64().toString());
-      }
+      const parseLedgerNumber = (val: xdr.ScVal): number | null => {
+        if (val.switch().name === "scvU32") return val.u32();
+        if (val.switch().name === "scvU64") return Number(val.u64().toString());
+        return null;
+      };
+      const earliestLedger = parseLedgerNumber(items[1]!);
       if (!newAdapter || earliestLedger === null) return null;
-      return { ...base, payload: { newAdapter, earliestLedger } };
+      let expiresAt: number | undefined;
+      if (items.length >= 3 && items[2]) {
+        const parsed = parseLedgerNumber(items[2]);
+        if (parsed !== null) expiresAt = parsed;
+      }
+      return {
+        ...base,
+        payload: {
+          newAdapter,
+          earliestLedger,
+          ...(expiresAt !== undefined && { expiresAt }),
+        },
+      };
     }
   }
 }
@@ -589,7 +601,7 @@ function readSchemaStatus(event: rpc.Api.EventResponse): EventSchemaStatus {
   }
 
   const version = versionTopic.u32();
-  return version === ADMIN_EVENT_SCHEMA_VERSION
+  return SUPPORTED_ADMIN_EVENT_SCHEMA_VERSIONS.has(version)
     ? { supported: true }
     : { supported: false, version };
 }

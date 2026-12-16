@@ -385,3 +385,24 @@ This keeper stops; the accrue keeper proceeds and warns. Stopping accrual
 for the length of a KV outage would leave every vault's TVL/APY stale to
 avoid a duplicate that costs one Soroban fee, which is the wrong trade in
 that direction and the right one here.
+
+## Snapshot Expiry And Stale Cancellation
+
+A `begin_migration` snapshot is valid for at most `MAX_SNAPSHOT_AGE_LEDGERS`
+(`7 * 17_280 = 120_960` ledgers, roughly 7 days). Once
+`current_ledger > snapshot.ledger_seq + MAX_SNAPSHOT_AGE_LEDGERS`,
+`migrate_adapter` rejects the call with `MigrationSnapshotExpired` (`Error(Contract, #43)`).
+
+On every run, the migration keeper reads the active snapshot via
+`get_migration_snapshot`:
+
+- If the snapshot is expired or its target adapter no longer clears
+  `minImprovementBps`, the keeper submits `cancel_migration` so the stale
+  snapshot is cleared and the next qualifying run can start a fresh
+  `begin_migration`.
+- If the snapshot is still valid and its target still clears
+  `minImprovementBps`, the keeper keeps the existing snapshot without resetting
+  its cooldown.
+- If `migrate_adapter` still returns `MigrationSnapshotExpired` (e.g. a race
+  across the expiry ledger boundary), the keeper records it as a distinct
+  non-failure skip rather than a failure.
