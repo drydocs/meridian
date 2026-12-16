@@ -256,8 +256,14 @@ export const api = {
     apiFetch<{ keepers: KeeperHealthEntry[]; checkedAt: string }>(
       "/api/v1/keepers/health"
     ),
-  getPublicVaultState: () => apiFetch<VaultState>("/api/v1/vaults?view=state"),
-  getVaultState: () => apiFetch<VaultState>("/api/v1/admin/vault-state"),
+  getPublicVaultState: (vaultId?: string) =>
+    apiFetch<VaultState>(
+      `/api/v1/vaults?view=state${vaultId ? `&vault=${encodeURIComponent(vaultId)}` : ""}`
+    ),
+  getVaultState: (vaultId?: string) =>
+    apiFetch<VaultState>(
+      `/api/v1/admin/vault-state${vaultId ? `?vault=${encodeURIComponent(vaultId)}` : ""}`
+    ),
   createAdminChallenge: (address: string) =>
     apiFetch<{ challenge: string; expiresAt: number }>(
       "/api/v1/admin/challenge",
