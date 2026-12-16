@@ -13,7 +13,8 @@ import {
   xdr,
 } from "@stellar/stellar-sdk";
 import type { StellarNetwork } from "./types";
-import { BASE_FEE, passphraseFor, getRpcServer } from "./internal";
+import { BASE_FEE, passphraseFor } from "./internal";
+import { readServer, withRpcWrite } from "./rpc-pool";
 import {
   withRetry,
   withRaceTimeout,
@@ -300,9 +301,13 @@ async function prepareSorobanTxInternal(
   includeSimulationResult: boolean
 ): Promise<{ xdr: string; fee: string; simulationResult?: string }> {
   const passphrase = passphraseFor(network);
-  const server = getRpcServer(network.rpcUrl, 8_000);
   const account = await withRetry(
-    () => withSorobanTimeout(() => server.getAccount(caller)),
+    () =>
+      readServer(
+        network,
+        (server) => withSorobanTimeout(() => server.getAccount(caller)),
+        { timeoutMs: 8_000 }
+      ),
     3,
     200,
     (err) => !(err instanceof SorobanTimeoutError)
@@ -314,7 +319,11 @@ async function prepareSorobanTxInternal(
     .addOperation(op)
     .setTimeout(300)
     .build();
-  const sim = await withSorobanTimeout(() => server.simulateTransaction(tx));
+  const sim = await readServer(
+    network,
+    (server) => withSorobanTimeout(() => server.simulateTransaction(tx)),
+    { timeoutMs: 8_000 }
+  );
   if (rpc.Api.isSimulationError(sim)) {
     const code = leadingContractErrorCode(sim.error);
     if (code !== undefined && VAULT_CONTRACT_ERROR_MESSAGES[code]) {
@@ -621,7 +630,6 @@ export async function submitTx(
   opts: ConfirmOptions = {}
 ): Promise<SubmitResult> {
   const passphrase = passphraseFor(network);
-  const server = getRpcServer(network.rpcUrl, 8_000);
   let tx: Transaction | FeeBumpTransaction;
   try {
     tx = TransactionBuilder.fromXDR(signedXdr, passphrase);
@@ -631,9 +639,13 @@ export async function submitTx(
   assertSubmittable(tx, network);
   const transactionHash = tx.hash().toString("hex");
 
-  let sent: Awaited<ReturnType<typeof server.sendTransaction>>;
+  let sent: rpc.Api.SendTransactionResponse;
   try {
-    sent = await withSorobanTimeout(() => server.sendTransaction(tx));
+    sent = await withRpcWrite(
+      network,
+      (server) => withSorobanTimeout(() => server.sendTransaction(tx)),
+      { timeoutMs: 8_000, allowFailover: false }
+    );
   } catch (err) {
     if (err instanceof SorobanTimeoutError) {
       throw new TransactionOutcomeUnknownError(transactionHash);
@@ -654,7 +666,13 @@ export async function submitTx(
   if (opts.waitForConfirmation === false) {
     return { hash: sent.hash || transactionHash, status: "PENDING" };
   }
-  const confirmed = await waitForTransaction(server, sent.hash, opts);
+  const reader: TransactionReader = {
+    getTransaction: (hash) =>
+      readServer(network, (server) => server.getTransaction(hash), {
+        timeoutMs: 8_000,
+      }),
+  };
+  const confirmed = await waitForTransaction(reader, sent.hash, opts);
   return { hash: sent.hash, status: "SUCCESS", ledger: confirmed.ledger };
 }
 

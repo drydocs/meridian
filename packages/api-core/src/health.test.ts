@@ -100,6 +100,9 @@ describe("handleGetReadiness", () => {
       Object.assign(appNetwork, STELLAR_NETWORKS[name]);
       vi.mocked(checkSorobanRpcHealth).mockResolvedValueOnce({
         latestLedger: 84,
+        endpoints: [
+          { host: new URL(APP_NETWORK.rpcUrl).host, healthy: true, latencyMs: 12 },
+        ],
       });
       vi.mocked(checkUpstashRedisHealth).mockResolvedValueOnce(undefined);
       vi.mocked(checkPositionSnapshotStoreHealth).mockResolvedValueOnce({
@@ -115,7 +118,9 @@ describe("handleGetReadiness", () => {
       });
 
       expect(result.body).toMatchObject({ network: APP_NETWORK.network });
-      expect(checkSorobanRpcHealth).toHaveBeenCalledWith(APP_NETWORK.rpcUrl);
+      expect(checkSorobanRpcHealth).toHaveBeenCalledWith(
+        APP_NETWORK.rpcUrls ?? APP_NETWORK.rpcUrl
+      );
     }
   );
 
@@ -153,7 +158,12 @@ describe("handleGetReadiness", () => {
   });
 
   it("requires persistent snapshot storage when running in a deployment", async () => {
-    vi.mocked(checkSorobanRpcHealth).mockResolvedValue({ latestLedger: 7 });
+    vi.mocked(checkSorobanRpcHealth).mockResolvedValue({
+      latestLedger: 7,
+      endpoints: [
+        { host: new URL(APP_NETWORK.rpcUrl).host, healthy: true, latencyMs: 5 },
+      ],
+    });
     vi.mocked(checkUpstashRedisHealth).mockResolvedValue(undefined);
     const result = await handleGetReadiness({
       env: { VERCEL_ENV: "production", VERCEL_GIT_COMMIT_SHA: "abc123" },

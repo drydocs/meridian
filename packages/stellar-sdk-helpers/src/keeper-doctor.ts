@@ -16,7 +16,7 @@ import {
   withRaceTimeout,
 } from "@meridian/shared";
 import { buildHorizonServer } from "./horizon";
-import { getRpcServer } from "./internal";
+import { createPooledRpcServer } from "./rpc-pool";
 import {
   consoleLogger,
   parseNonNegativeInt,
@@ -722,7 +722,7 @@ export async function runKeeperDoctor(
     options.strategyConfig?.rpcTimeoutMs ??
     DEFAULT_DOCTOR_RPC_TIMEOUT_MS;
   const server: KeeperDoctorRpcServer =
-    options.server ?? getRpcServer(network.rpcUrl, rpcTimeoutMs);
+    options.server ?? createPooledRpcServer(network, rpcTimeoutMs);
   const simulate = options.simulate ?? simulateView;
   const networkKey = network.network === "mainnet" ? "mainnet" : "testnet";
   const pools = options.pools ?? KNOWN_POOLS[networkKey];

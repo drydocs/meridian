@@ -4,7 +4,8 @@ import {
   prepareSorobanTxWithResult,
   simulateView,
 } from "./tx";
-import { getRpcServer, toBigInt } from "./internal";
+import { toBigInt } from "./internal";
+import { readServer } from "./rpc-pool";
 import type { StellarNetwork } from "./types";
 import { computePosition, type PositionInfo } from "./positions";
 
@@ -143,38 +144,63 @@ export async function fetchCoordinatorPosition(
   publicKey: string
 ): Promise<PositionInfo[]> {
   const { contractId, network } = config;
-  const server = getRpcServer(network.rpcUrl, 12_000);
   const passphrase = network.passphrase;
   const callerScVal = Address.fromString(publicKey).toScVal();
+  const readOpts = { timeoutMs: 12_000 };
 
   const sharesRaw = toBigInt(
-    await simulateView(
-      server,
-      contractId,
-      passphrase,
-      "get_position",
-      callerScVal
+    await readServer(
+      network,
+      (server) =>
+        simulateView(
+          server,
+          contractId,
+          passphrase,
+          "get_position",
+          callerScVal
+        ),
+      readOpts
     )
   );
   if (sharesRaw <= 0n) return [];
 
   const [totalAssetsRaw, totalSharesRaw, principalRaw, entryTimeRaw] =
     await Promise.all([
-      simulateView(server, contractId, passphrase, "get_total_assets"),
-      simulateView(server, contractId, passphrase, "get_total_shares"),
-      simulateView(
-        server,
-        contractId,
-        passphrase,
-        "get_principal",
-        callerScVal
+      readServer(
+        network,
+        (server) =>
+          simulateView(server, contractId, passphrase, "get_total_assets"),
+        readOpts
       ),
-      simulateView(
-        server,
-        contractId,
-        passphrase,
-        "get_entry_time",
-        callerScVal
+      readServer(
+        network,
+        (server) =>
+          simulateView(server, contractId, passphrase, "get_total_shares"),
+        readOpts
+      ),
+      readServer(
+        network,
+        (server) =>
+          simulateView(
+            server,
+            contractId,
+            passphrase,
+            "get_principal",
+            callerScVal
+          ),
+        readOpts
+      ),
+      readServer(
+        network,
+        (server) =>
+          simulateView(
+            server,
+            contractId,
+            passphrase,
+            "get_entry_time",
+            callerScVal
+          ),
+        readOpts
       ),
     ]);
 
@@ -196,12 +222,11 @@ export async function fetchVaultAdmin(
   config: CoordinatorConfig
 ): Promise<string> {
   const { contractId, network } = config;
-  const server = getRpcServer(network.rpcUrl, 12_000);
-  const admin = await simulateView(
-    server,
-    contractId,
-    network.passphrase,
-    "get_admin"
+  const admin = await readServer(
+    network,
+    (server) =>
+      simulateView(server, contractId, network.passphrase, "get_admin"),
+    { timeoutMs: 12_000 }
   );
   if (typeof admin !== "string") {
     throw new Error("get_admin: unexpected response shape");
@@ -233,21 +258,38 @@ export async function fetchCoordinatorState(
   config: CoordinatorConfig
 ): Promise<CoordinatorState> {
   const { contractId, network } = config;
-  const server = getRpcServer(network.rpcUrl, 12_000);
   const passphrase = network.passphrase;
+  const readOpts = { timeoutMs: 12_000 };
 
-  const adapterId = (await simulateView(
-    server,
-    contractId,
-    passphrase,
-    "get_adapter"
+  const adapterId = (await readServer(
+    network,
+    (server) => simulateView(server, contractId, passphrase, "get_adapter"),
+    readOpts
   )) as string;
 
   const [protocol, totalSharesRaw, totalAssetsRaw, paused] = await Promise.all([
-    simulateView(server, adapterId, passphrase, "get_protocol"),
-    simulateView(server, contractId, passphrase, "get_total_shares"),
-    simulateView(server, contractId, passphrase, "get_total_assets"),
-    simulateView(server, contractId, passphrase, "is_paused"),
+    readServer(
+      network,
+      (server) => simulateView(server, adapterId, passphrase, "get_protocol"),
+      readOpts
+    ),
+    readServer(
+      network,
+      (server) =>
+        simulateView(server, contractId, passphrase, "get_total_shares"),
+      readOpts
+    ),
+    readServer(
+      network,
+      (server) =>
+        simulateView(server, contractId, passphrase, "get_total_assets"),
+      readOpts
+    ),
+    readServer(
+      network,
+      (server) => simulateView(server, contractId, passphrase, "is_paused"),
+      readOpts
+    ),
   ]);
 
   return {
