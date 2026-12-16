@@ -103,6 +103,21 @@ describe("useSignAndSubmit (#965)", () => {
       expect(api.submitTx).not.toHaveBeenCalled();
     });
 
+    it("disconnects the wallet so the connect prompt is shown when sign fails after a dead ping", async () => {
+      vi.mocked(wallet.sign).mockRejectedValueOnce(
+        new Error("Wallet is not connected")
+      );
+      const { result } = renderHook(() => useSignAndSubmit());
+
+      await expect(result.current.signAndSubmit("XDR")).rejects.toThrow(
+        "Wallet is not connected"
+      );
+
+      expect(useWalletStore.getState().connected).toBe(false);
+      expect(useWalletStore.getState().publicKey).toBeNull();
+      expect(api.submitTx).not.toHaveBeenCalled();
+    });
+
     it("blocks signing when there is a network mismatch (#1300)", async () => {
       vi.mocked(wallet.getNetwork!).mockResolvedValue(OTHER_NETWORK);
       const { result } = renderHook(() => useSignAndSubmit());
