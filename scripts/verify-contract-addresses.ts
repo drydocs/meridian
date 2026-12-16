@@ -17,6 +17,7 @@ import {
 import {
   CONTRACT_ADDRESSES,
   STELLAR_NETWORKS,
+  VAULT_REGISTRY,
 } from "../packages/shared/src/constants";
 import { KNOWN_POOLS } from "../packages/stellar-sdk-helpers/src/known-pools";
 
@@ -126,13 +127,13 @@ function readVaultAddressesAt(
 
 function checkInternalConsistency(): string | null {
   for (const network of DEPLOYMENT_NETWORKS) {
-    const constantsVault = CONTRACT_ADDRESSES[network].vault;
+    const constantsVault = VAULT_REGISTRY[network].USDC?.vault;
     const knownPoolVault = KNOWN_POOLS[network]["meridian-usdc"]?.contractId;
     if (knownPoolVault && knownPoolVault !== constantsVault) {
       return (
-        "CONTRACT_ADDRESSES." +
+        "VAULT_REGISTRY." +
         network +
-        ".vault and KNOWN_POOLS." +
+        ".USDC.vault and KNOWN_POOLS." +
         network +
         "[meridian-usdc].contractId disagree: " +
         constantsVault +
@@ -149,10 +150,11 @@ function manifestVsConstantsMismatches(manifest: DeploymentManifest): string[] {
   for (const network of DEPLOYMENT_NETWORKS) {
     const deployment = manifest.contracts[network];
     const constants = CONTRACT_ADDRESSES[network];
+    const usdcVault = VAULT_REGISTRY[network].USDC;
     const comparisons = [
-      ["vault", deployment.vault.address, constants.vault],
-      ["USDC", deployment.expectedState.usdc, constants.usdc],
-      ["mUSDC", deployment.expectedState.musdc, constants.musdc],
+      ["vault", deployment.vault.address, usdcVault?.vault ?? ""],
+      ["USDC", deployment.expectedState.usdc, constants.assets.usdc],
+      ["mUSDC", deployment.expectedState.musdc, usdcVault?.shareToken ?? ""],
       [
         "Blend pool",
         deployment.blendAdapter.constructorArgs.pool,

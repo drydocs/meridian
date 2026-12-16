@@ -278,8 +278,10 @@
     "addresses": {
       "title": "Adresses des contrats",
       "vault": "Coffre",
+      "vaultForAsset": "Coffre {{asset}}",
       "adapter": "Adaptateur",
       "musdc": "mUSDC",
+      "shareTokenForAsset": "m{{asset}}",
       "usdc": "USDC",
       "eurc": "EURC",
       "notDeployed": "Pas encore déployé",
