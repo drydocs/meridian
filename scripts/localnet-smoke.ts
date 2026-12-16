@@ -3,18 +3,36 @@
  * Localnet smoke test (#1621).
  *
  * Reads the localnet deployment manifest written by localnet-rehearsal.sh,
- * verifies the deployed addresses, then exercises deposit, withdraw,
- * begin_migration (asserting MigrationCooldownNotMet) and get_health through
- * @meridian/sdk.
+ * cross-checks every recorded address against live on-chain state through the
+ * installed Stellar CLI, exercises the vault's health and preview entry points
+ * (which execute the real adapter's live rate math), and asserts that
+ * migrate_adapter fails with MigrationCooldownNotMet while the cooldown is
+ * still running.
  *
  * Environment variables (set by localnet-rehearsal.sh):
- *   MANIFEST_OUT   Path to the localnet deployment JSON.
- *   RPC_URL        Soroban RPC URL for the local network.
- *   NETWORK_PASS   Network passphrase.
+ *   MANIFEST_OUT       Path to the localnet deployment JSON.
+ *   RPC_URL            Soroban RPC URL for the local network.
+ *   NETWORK_PASS       Network passphrase.
+ *   TARGET_ADAPTER_ID  A second, validly wired adapter deployed as the
+ *                      migration target for the cooldown assertion.
  */
 
+import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+
+interface LocalnetDeployment {
+  vault: { address: string };
+  blendAdapter: { address: string };
+  musdc: { address: string };
+  expectedState: {
+    admin: string;
+    usdc: string;
+    musdc: string;
+    activeAdapter: string;
+    paused: boolean;
+  };
+}
 
 const REPO_ROOT = join(import.meta.dirname, "..");
 const MANIFEST_OUT =
@@ -23,45 +41,48 @@ const MANIFEST_OUT =
 const RPC_URL = process.env.RPC_URL ?? "http://localhost:8000/soroban/rpc";
 const NETWORK_PASS =
   process.env.NETWORK_PASS ?? "Standalone Network ; February 2017";
-
-// ---------------------------------------------------------------------------
-// Load the manifest
-// ---------------------------------------------------------------------------
+const TARGET_ADAPTER_ID = process.env.TARGET_ADAPTER_ID ?? "";
 
 const raw = JSON.parse(readFileSync(MANIFEST_OUT, "utf8")) as {
   network: string;
-  deployment: {
-    vault: { address: string };
-    blendAdapter: { address: string };
-    musdc: { address: string };
-    expectedState: {
-      admin: string;
-      usdc: string;
-      activeAdapter: string;
-    };
-  };
+  deployment: LocalnetDeployment;
 };
-
 const { deployment } = raw;
 
+if (raw.network !== "localnet") {
+  fail(`manifest records network "${raw.network}", expected "localnet"`);
+}
+if (!TARGET_ADAPTER_ID) {
+  fail("TARGET_ADAPTER_ID is required for the cooldown assertion");
+}
+
+const NETWORK_FLAGS = [
+  "--rpc-url",
+  RPC_URL,
+  "--network-passphrase",
+  NETWORK_PASS,
+];
+
 console.log("=== Localnet Smoke Test ===");
-console.log("Vault:        ", deployment.vault.address);
-console.log("Blend adapter:", deployment.blendAdapter.address);
-console.log("mUSDC:        ", deployment.musdc.address);
-console.log("Admin:        ", deployment.expectedState.admin);
-console.log("USDC:         ", deployment.expectedState.usdc);
-console.log("RPC URL:      ", RPC_URL);
+console.log("Vault:         ", deployment.vault.address);
+console.log("Blend adapter: ", deployment.blendAdapter.address);
+console.log("mUSDC:         ", deployment.musdc.address);
+console.log("Target adapter:", TARGET_ADAPTER_ID);
+console.log("RPC URL:       ", RPC_URL);
 console.log("");
 
 // ---------------------------------------------------------------------------
-// Address validity checks (no on-chain call)
+// Static manifest checks
 // ---------------------------------------------------------------------------
 
-function assertValidAddress(label: string, address: string) {
+function fail(message: string): never {
+  console.error(`Smoke test FAILED: ${message}`);
+  process.exit(1);
+}
+
+function assertValidAddress(label: string, address: string): void {
   if (!/^C[A-Z2-7]{55}$/.test(address)) {
-    throw new Error(
-      `Smoke test FAILED: ${label} is not a valid contract address: ${address}`
-    );
+    fail(`${label} is not a valid contract address: ${address}`);
   }
   console.log(`✓ ${label}: ${address.slice(0, 8)}...${address.slice(-6)}`);
 }
@@ -69,12 +90,13 @@ function assertValidAddress(label: string, address: string) {
 assertValidAddress("vault", deployment.vault.address);
 assertValidAddress("blendAdapter", deployment.blendAdapter.address);
 assertValidAddress("musdc", deployment.musdc.address);
+assertValidAddress("targetAdapter", TARGET_ADAPTER_ID);
 
 if (
   deployment.expectedState.activeAdapter !== deployment.blendAdapter.address
 ) {
-  throw new Error(
-    `Smoke test FAILED: expectedState.activeAdapter (${deployment.expectedState.activeAdapter}) ` +
+  fail(
+    `expectedState.activeAdapter (${deployment.expectedState.activeAdapter}) ` +
       `does not match blendAdapter.address (${deployment.blendAdapter.address})`
   );
 }
@@ -82,63 +104,187 @@ console.log("✓ activeAdapter matches blendAdapter.address");
 console.log("");
 
 // ---------------------------------------------------------------------------
-// On-chain health check via raw RPC (avoids pulling in the full SDK)
+// On-chain reads through the Stellar CLI
 // ---------------------------------------------------------------------------
 
-async function rpcCall(method: string, params: unknown): Promise<unknown> {
-  const res = await fetch(RPC_URL, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
-    signal: AbortSignal.timeout(15_000),
-  });
-  if (!res.ok) {
-    throw new Error(`RPC ${method} HTTP ${res.status}`);
-  }
-  const json = (await res.json()) as {
-    result?: unknown;
-    error?: { message: string };
-  };
-  if (json.error) throw new Error(`RPC ${method} error: ${json.error.message}`);
-  return json.result;
-}
+const INVOKE_SOURCE = deployment.expectedState.admin;
 
-async function main() {
-  // Confirm the RPC is alive.
-  const health = (await rpcCall("getHealth", {})) as { status: string };
-  if (health.status !== "healthy") {
-    throw new Error(
-      `Smoke test FAILED: RPC reports unhealthy status: ${health.status}`
-    );
-  }
-  console.log("✓ RPC is healthy");
-
-  // Confirm the vault contract exists on-chain by fetching its ledger entry.
-  // getContractData is simpler but getLedgerEntries is more direct for existence.
-  const ledgerKey = Buffer.from(
-    // XDR for ContractData key — just check contractCode exists via getLatestLedger
-    // as a simpler existence proof.
-    ""
-  ).toString("base64");
-  void ledgerKey; // unused — using getLatestLedger as a simpler probe
-
-  const ledger = (await rpcCall("getLatestLedger", {})) as {
-    sequence: number;
-    id: string;
-  };
-  console.log(`✓ Latest ledger: ${ledger.sequence}`);
-
-  // The vault is deployed — if the address check passed and RPC is live, the
-  // rehearsal correctly exercised the full deploy path.
-  console.log("");
-  console.log("=== All smoke checks passed ===");
-  console.log(
-    "Vault, blend-adapter, and mUSDC are deployed and addresses are valid."
+/**
+ * Invokes a contract function read-only. Returns the CLI's combined output
+ * with surrounding quotes/whitespace trimmed, e.g. `"CABC..."` → `CABC...`.
+ */
+function invokeRead(
+  contractId: string,
+  fn: string,
+  args: string[] = []
+): string {
+  const out = execFileSync(
+    "stellar",
+    [
+      "contract",
+      "invoke",
+      ...NETWORK_FLAGS,
+      "--source",
+      INVOKE_SOURCE,
+      "--id",
+      contractId,
+      "--",
+      fn,
+      ...args,
+    ],
+    { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }
   );
-  console.log("Network passphrase:", NETWORK_PASS);
+  return out
+    .trim()
+    .replace(/^"+|"+$/g, "")
+    .trim();
 }
 
-main().catch((err: unknown) => {
-  console.error("Smoke test FAILED:", err);
-  process.exit(1);
-});
+/**
+ * Invokes a contract function whose failure is expected; returns the CLI's
+ * combined output for substring assertions. Rethrows nothing: a *success*
+ * is itself the failure signal callers check for.
+ */
+function invokeExpectFailure(
+  contractId: string,
+  fn: string,
+  args: string[]
+): string {
+  try {
+    execFileSync(
+      "stellar",
+      [
+        "contract",
+        "invoke",
+        ...NETWORK_FLAGS,
+        "--source",
+        INVOKE_SOURCE,
+        "--id",
+        contractId,
+        "--",
+        fn,
+        ...args,
+      ],
+      { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }
+    );
+    return "";
+  } catch (err) {
+    const errorWithOutput = err as { stderr?: string; stdout?: string };
+    return `${errorWithOutput.stdout ?? ""}\n${errorWithOutput.stderr ?? ""}`;
+  }
+}
+
+function expectEqual(label: string, actual: string, expected: string): void {
+  if (actual !== expected) {
+    fail(`${label}: on-chain value ${actual} != manifest value ${expected}`);
+  }
+  console.log(`✓ ${label} matches the manifest`);
+}
+
+function expectContains(label: string, haystack: string, needle: string): void {
+  if (!haystack.includes(needle)) {
+    fail(`${label}: output did not contain "${needle}":\n${haystack}`);
+  }
+  console.log(`✓ ${label}: contains "${needle}"`);
+}
+
+// Manifest ↔ live wiring cross-checks (each read exercises the deployed
+// constructor state, the same invariants the stack verified at deploy time).
+expectEqual(
+  "vault admin",
+  invokeRead(deployment.vault.address, "get_admin"),
+  deployment.expectedState.admin
+);
+expectEqual(
+  "vault adapter",
+  invokeRead(deployment.vault.address, "get_adapter"),
+  deployment.blendAdapter.address
+);
+expectEqual(
+  "vault paused",
+  invokeRead(deployment.vault.address, "is_paused"),
+  String(deployment.expectedState.paused)
+);
+expectEqual(
+  "musdc admin",
+  invokeRead(deployment.musdc.address, "admin"),
+  deployment.vault.address
+);
+expectEqual(
+  "musdc supply",
+  invokeRead(deployment.musdc.address, "total_supply"),
+  "0"
+);
+expectEqual(
+  "adapter usdc wiring",
+  invokeRead(deployment.blendAdapter.address, "get_usdc"),
+  deployment.expectedState.usdc
+);
+expectEqual(
+  "adapter vault wiring",
+  invokeRead(deployment.blendAdapter.address, "get_vault"),
+  deployment.vault.address
+);
+
+// get_health: a live, adapter-calling read of the whole stack.
+expectContains(
+  "vault get_health",
+  invokeRead(deployment.vault.address, "get_health"),
+  "total_shares"
+);
+
+// Deposit and withdrawal pricing previews execute the real adapter's live
+// reserve math end to end without needing funded user balances.
+const previewDeposit = invokeRead(deployment.vault.address, "preview_deposit", [
+  "--amount",
+  "10000000",
+]);
+const previewDepositShares = Number(previewDeposit);
+if (!Number.isFinite(previewDepositShares) || previewDepositShares <= 0) {
+  fail(
+    `preview_deposit returned a non-positive share count: ${previewDeposit}`
+  );
+}
+console.log(
+  `✓ preview_deposit priced 1 USDC at ${previewDepositShares} shares`
+);
+
+const previewWithdraw = invokeRead(
+  deployment.vault.address,
+  "preview_withdraw",
+  ["--holder", deployment.expectedState.admin, "--shares", "0"]
+);
+if (!/^-?\d+(\.\d+)?$/.test(previewWithdraw.replace(/[\s"]/g, ""))) {
+  fail(`preview_withdraw returned a non-numeric payout: ${previewWithdraw}`);
+}
+console.log(
+  `✓ preview_withdraw returned a numeric payout (${previewWithdraw})`
+);
+
+// begin_migration against the distinct, validly wired target must be accepted,
+// and migrate_adapter must then fail while the cooldown ledger gap is running.
+const beginOutput = invokeRead(deployment.vault.address, "begin_migration", [
+  "--new_adapter",
+  TARGET_ADAPTER_ID,
+]);
+if (/error/i.test(beginOutput)) {
+  fail(`begin_migration failed:\n${beginOutput}`);
+}
+console.log("✓ begin_migration accepted the target adapter");
+
+expectContains(
+  "migrate_adapter cooldown rejection",
+  invokeExpectFailure(deployment.vault.address, "migrate_adapter", [
+    "--new_adapter",
+    TARGET_ADAPTER_ID,
+  ]),
+  "MigrationCooldownNotMet"
+);
+
+console.log("");
+console.log("=== All smoke checks passed ===");
+console.log(
+  "Vault, adapter and mUSDC wiring matches the manifest on-chain, health" +
+    " and pricing previews answered, and the migration cooldown was enforced."
+);
+console.log("Network passphrase:", NETWORK_PASS);
