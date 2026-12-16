@@ -4,29 +4,19 @@ import {
   handleGetPublicVaultState,
   handleGetVaults,
 } from "@meridian/api-core";
+import { defineReadHandler } from "../../_lib/handler.js";
+import { createStrongETag, ifNoneMatchMatches } from "../../_lib/etag.js";
 import {
-  applyCors,
-  checkRateLimit,
-  requireGetMethod,
-  sendResponse,
   vaultReadCacheControl,
   HISTORY_CACHE_CONTROL,
+  sendResponse,
 } from "../../_lib/middleware.js";
 import { logError } from "../../_lib/logger.js";
-import { createStrongETag, ifNoneMatchMatches } from "../../_lib/etag.js";
 
-export default async function handler(req: VercelRequest, res: VercelResponse) {
-  if (applyCors(req, res)) return;
-  if (requireGetMethod(req, res)) return;
-  try {
-    if (!(await checkRateLimit(req, res, { route: "read" }))) return;
-  } catch (err) {
-    logError("vaults.rate_limit_failed", req, err);
-    return sendResponse(req, res, 503, {
-      error: "Rate limiter unavailable; refusing to run",
-    });
-  }
-
+async function handleVaults(
+  req: VercelRequest,
+  res: VercelResponse
+): Promise<void> {
   const view = typeof req.query?.view === "string" ? req.query.view : undefined;
 
   // The admin action history is public on-chain data. This view serves it
@@ -35,17 +25,22 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (view === "history") {
     const rawVaultId = req.query["vaultId"];
     const vaultId = typeof rawVaultId === "string" ? rawVaultId : undefined;
-    if (!vaultId)
-      return sendResponse(req, res, 400, { error: "vaultId is required" });
+    if (!vaultId) {
+      sendResponse(req, res, 400, { error: "vaultId is required" });
+      return;
+    }
     const rawCursor = req.query["cursor"];
-    if (Array.isArray(rawCursor))
-      return sendResponse(req, res, 400, { error: "Invalid cursor", vaultId });
+    if (Array.isArray(rawCursor)) {
+      sendResponse(req, res, 400, { error: "Invalid cursor", vaultId });
+      return;
+    }
     const history = await handleGetAdminHistory(vaultId, rawCursor);
     if (history.error) logError("vaults.history_failed", req, history.error);
     if (history.status === 200) {
       res.setHeader("Cache-Control", HISTORY_CACHE_CONTROL);
     }
-    return sendResponse(req, res, history.status, history.body);
+    sendResponse(req, res, history.status, history.body);
+    return;
   }
 
   const result =
@@ -61,7 +56,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         "Cache-Control",
         "public, s-maxage=10, stale-while-revalidate=30"
       );
-      return sendResponse(req, res, result.status, result.body);
+      sendResponse(req, res, result.status, result.body);
+      return;
     }
     const body = JSON.stringify(result.body);
     if (body === undefined) {
@@ -78,10 +74,14 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     res.setHeader("Cache-Control", vaultReadCacheControl());
     res.setHeader("ETag", etag);
     if (ifNoneMatchMatches(req.headers["if-none-match"], etag)) {
-      return res.status(304).end();
+      res.status(304).end();
+      return;
     }
     res.setHeader("Content-Type", "application/json; charset=utf-8");
-    return res.status(200).send(body);
+    res.status(200).send(body);
+    return;
   }
-  return sendResponse(req, res, result.status, result.body);
+  sendResponse(req, res, result.status, result.body);
 }
+
+export default defineReadHandler("/api/v1/vaults", handleVaults);

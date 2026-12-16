@@ -5,8 +5,8 @@ import { useWalletStore } from "../store/wallet";
 import { api, type ApiPosition, type VaultState } from "../lib/api";
 import { useToastStore } from "../store/toast";
 import { useSignAndSubmit } from "./useSignAndSubmit";
-import { useTrustlines } from "./useTrustlines";
-import { useBlendFaucet } from "./useBlendFaucet";
+import { useTrustlines, hasRequiredTrustlines, type SupportedAsset } from "./useTrustlines";
+import { useBlendFaucet, faucetAvailableFor } from "./useBlendFaucet";
 import { usePositionPolling } from "./usePositionPolling";
 import { useTranslation } from "react-i18next";
 import { parseMoneyInput } from "../lib/format";
@@ -61,7 +61,7 @@ export function useVaultActions() {
   const [isSigning, setIsSigning] = useState(false);
 
   const { signAndSubmit, cancelSign, passphrase } = useSignAndSubmit();
-  const { hasRequiredTrustlines, addTrustline } = useTrustlines();
+  const { addTrustline } = useTrustlines();
   const { hasBlendUsdcBalance, fundFromBlendFaucet } = useBlendFaucet();
   const { startPolling } = usePositionPolling();
   const { addPending, updateActivity } = useActivityStore.getState();
@@ -69,7 +69,7 @@ export function useVaultActions() {
   async function deposit(
     amount: string,
     vaultId: string,
-    asset: string,
+    asset: SupportedAsset,
     minSharesOut?: string,
     riskAcknowledged?: boolean
   ): Promise<boolean> {
@@ -119,15 +119,15 @@ export function useVaultActions() {
       // Establish any missing trustline(s) first, silently, before the user
       // has any reason to expect more than one signature — same one-click,
       // two-signature shape as the faucet funding step below.
-      const hasTrustlines = await hasRequiredTrustlines(publicKey, network);
+      const hasTrustlines = await hasRequiredTrustlines(publicKey, network, asset);
       if (!hasTrustlines) {
-        const ok = await addTrustline();
+        const ok = await addTrustline(asset);
         if (!ok) return false;
       }
 
       // On testnet, automatically fund the wallet from Blend's faucet when the
-      // user has no USDC balance.
-      if (APP_NETWORK.network === "testnet") {
+      // user has no USDC balance. Only for USDC vaults on testnet.
+      if (APP_NETWORK.network === "testnet" && faucetAvailableFor(asset, network)) {
         const hasFunds = await hasBlendUsdcBalance(publicKey, network);
         if (!hasFunds) {
           const ok = await fundFromBlendFaucet(publicKey, network);
@@ -228,13 +228,13 @@ export function useVaultActions() {
 
   /**
    * Withdraws from a vault. In the default "shares" mode `shares` is an mUSDC
-   * share count to burn. In "usdc" mode it is the exact USDC amount to receive
+   * share count to burn. In "usdc" mode it is the exact asset amount to receive
    * and the vault works out the shares to burn.
    */
   async function withdraw(
     shares: string,
     vaultId: string,
-    asset: string,
+    asset: SupportedAsset,
     minUsdcOut?: string,
     mode: "shares" | "usdc" = "shares"
   ): Promise<boolean> {
@@ -246,7 +246,7 @@ export function useVaultActions() {
     const activityId = addPending({
       action: "withdraw",
       amount: shares,
-      // A share count is labelled with the share token; an exact USDC amount
+      // A share count is labelled with the share token; an exact asset amount
       // keeps the vault's own asset.
       asset: exactUsdc ? asset : "mUSDC",
       vaultId,
