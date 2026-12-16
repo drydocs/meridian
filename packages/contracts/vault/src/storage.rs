@@ -35,6 +35,12 @@ pub const LOCKED: Symbol = symbol_short!("LOCKED");
 /// close, 17_280 ledgers ≈ 1 day.
 pub const MIN_LEDGER_GAP: u32 = 17_280;
 
+/// Maximum age of a `begin_migration` snapshot, in ledgers (~7 days at ~5 s
+/// per ledger close). Once `current_ledger > snapshot.ledger_seq + MAX_SNAPSHOT_AGE_LEDGERS`,
+/// `migrate_adapter` rejects the stale snapshot with `MigrationSnapshotExpired`
+/// so a single `begin_migration` cannot remain executable indefinitely.
+pub const MAX_SNAPSHOT_AGE_LEDGERS: u32 = 7 * 17_280;
+
 /// Hard ceiling on `migrate_adapter`'s caller-supplied `max_slippage_bps`,
 /// independent of and enforced in addition to `MIN_LEDGER_GAP`'s timelock
 /// (issue #557). `max_slippage_bps` was previously bounded only by its

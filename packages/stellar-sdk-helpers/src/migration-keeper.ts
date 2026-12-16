@@ -43,6 +43,7 @@ import {
   assertVaultHealthy,
   expectString,
   isMigrationCooldownError,
+  isMigrationSnapshotExpiredError,
   isStaleAdapterError,
   isTransientKeeperError,
   submitKeeperOperation,
@@ -102,6 +103,9 @@ const DEFAULT_MAX_SLIPPAGE_BPS = MIGRATION_DEFAULT_SLIPPAGE_BPS;
 // transaction fee and, while slippage-bounded, is never perfectly
 // value-neutral, so chasing a marginal, possibly-noisy improvement can cost
 // more than it earns.
+// Matches packages/contracts/vault/src/storage.rs MAX_SNAPSHOT_AGE_LEDGERS (~7 days).
+export const MAX_SNAPSHOT_AGE_LEDGERS = 7 * 17_280;
+
 const DEFAULT_MIN_IMPROVEMENT_BPS = 50;
 
 // Deliberately a plain string, not a fixed union: migrate_adapter itself
@@ -1108,6 +1112,174 @@ export async function runMigrationKeeper(
       continue;
     }
 
+    // Read any active migration snapshot on every run (when on the real
+    // on-chain path, i.e. deps.submitMigration is not injected) so expired
+    // snapshots or snapshots whose target no longer clears minImprovementBps
+    // are actively cancelled via cancel_migration rather than lingering or
+    // silently resetting cooldowns (#1643).
+    let hasMatchingSnapshot = deps.submitMigration != null;
+    let snapshotReadFailed = false;
+    let activeSnapshot: { adapter: string; ledger_seq?: number } | null = null;
+    if (!hasMatchingSnapshot) {
+      try {
+        const snapshot = (await simulateView(
+          server as never,
+          vault.vaultContractId,
+          config.network.passphrase,
+          "get_migration_snapshot"
+        )) as { adapter: string; ledger_seq?: number } | null;
+        if (snapshot && typeof snapshot.adapter === "string") {
+          activeSnapshot = snapshot;
+        }
+      } catch (err) {
+        snapshotReadFailed = !isMigrationNotInitializedError(err);
+      }
+    }
+
+    if (activeSnapshot) {
+      let snapshotExpired = false;
+      if (typeof activeSnapshot.ledger_seq === "number") {
+        const latestLedgerFn = (
+          server as {
+            getLatestLedger?: () => Promise<{ sequence?: number }>;
+          }
+        ).getLatestLedger;
+        if (typeof latestLedgerFn === "function") {
+          try {
+            const latest = await latestLedgerFn.call(server);
+            if (
+              typeof latest?.sequence === "number" &&
+              latest.sequence >
+                activeSnapshot.ledger_seq + MAX_SNAPSHOT_AGE_LEDGERS
+            ) {
+              snapshotExpired = true;
+            }
+          } catch {
+            // If getLatestLedger fails, migrate_adapter still enforces expiry on-chain.
+          }
+        }
+      }
+
+      const snapshotCandidate = evaluation.candidateRates.get(
+        activeSnapshot.adapter
+      );
+      const snapshotClears =
+        activeSnapshot.adapter !== vault.currentAdapterId &&
+        snapshotCandidate !== undefined &&
+        clearsImprovementThreshold(
+          snapshotCandidate.rate,
+          evaluation.currentRate ?? 0,
+          config.minImprovementBps
+        );
+
+      if (snapshotExpired || !snapshotClears) {
+        const cancelReason = snapshotExpired
+          ? "expired migration snapshot cancelled"
+          : "stale migration snapshot cancelled; target no longer clears minimum improvement";
+        const cancelKey = submissionStateKey(
+          "migration",
+          config.network.network,
+          vault.vaultId,
+          "cancel"
+        );
+        const cancelAcquired = await SubmissionLease.acquire({
+          store: stateStore,
+          key: cancelKey,
+          submissionTtlMs: config.submissionTtlMs,
+          logger,
+          context: {
+            vaultId: vault.vaultId,
+            adapterId: activeSnapshot.adapter,
+            stage: "cancel_migration",
+          },
+        });
+        if ("error" in cancelAcquired) {
+          skipped.push({
+            vaultId: vault.vaultId,
+            reason: `could not take lease to cancel stale migration (${cancelAcquired.error})`,
+          });
+          continue;
+        }
+        const cancelLease = cancelAcquired.lease;
+        let cancelPriorHash: string | undefined;
+        try {
+          await withKeeperRetry(
+            (attempt) =>
+              submitKeeperOperation(
+                vault.vaultContractId,
+                "cancel_migration",
+                [],
+                {
+                  network: config.network,
+                  secretKey: config.secretKey,
+                  rpcTimeoutMs: config.rpcTimeoutMs,
+                  confirmationTimeoutMs: CONFIRMATION_TIMEOUT_MS,
+                },
+                server,
+                cancelPriorHash,
+                cancelLease.hooks,
+                attempt
+              ).catch((err: unknown) => {
+                if (err instanceof SubmissionInFlightError) {
+                  cancelPriorHash = err.sentHash;
+                }
+                throw err;
+              }),
+            {
+              maxAttempts: config.maxAttempts,
+              baseDelayMs: config.baseDelayMs,
+              deadlineAt,
+              logger,
+              context: {
+                vaultId: vault.vaultId,
+                adapterId: activeSnapshot.adapter,
+                stage: "cancel_migration",
+              },
+              sleepFn,
+              isTransient: isTransientKeeperError,
+              logPrefix: "migration-keeper",
+            }
+          );
+          logger.info(`[migration-keeper] ${cancelReason}`, {
+            vaultId: vault.vaultId,
+            adapterId: activeSnapshot.adapter,
+          });
+          skipped.push({
+            vaultId: vault.vaultId,
+            reason: cancelReason,
+          });
+        } catch (err) {
+          const { attempts, transient } = retryOutcome(
+            err,
+            isTransientKeeperError
+          );
+          failures.push({
+            vaultId: vault.vaultId,
+            vaultContractId: vault.vaultContractId,
+            adapterId: activeSnapshot.adapter,
+            protocol: snapshotCandidate?.protocol ?? vault.currentProtocol,
+            stage: "submit",
+            attempts,
+            transient,
+            error: redactedErrorMessage(err),
+          });
+        } finally {
+          await cancelLease.releaseIfUnsent();
+        }
+        continue;
+      }
+
+      // Snapshot is still valid and its target still clears minImprovementBps:
+      // preserve its existing cooldown rather than resetting it.
+      evaluation.best = {
+        protocol: snapshotCandidate.protocol,
+        adapterId: snapshotCandidate.adapterId,
+        improvementBps:
+          snapshotCandidate.rate - (evaluation.currentRate ?? 0),
+      };
+      hasMatchingSnapshot = true;
+    }
+
     if (!evaluation.best) {
       skipped.push({
         vaultId: vault.vaultId,
@@ -1116,7 +1288,7 @@ export async function runMigrationKeeper(
       continue;
     }
 
-    let { best } = evaluation;
+    const { best } = evaluation;
 
     // Re-checked here, not just at the top of the loop: evaluation itself
     // can retry and consume most of the budget, and this is an
@@ -1139,59 +1311,6 @@ export async function runMigrationKeeper(
           "Skipped: run deadline reached after evaluation, before submission could start",
       });
       continue;
-    }
-
-    // Read the snapshot only after a qualifying fresh candidate exists.
-    // In steady state no candidate clears the threshold, so this avoids
-    // one on-chain read per vault per run (#705) while preserving #699:
-    // the snapshotted adapter was already evaluated in the same concurrent
-    // candidate batch, and a still-qualifying snapshot is preferred here.
-    let hasMatchingSnapshot = deps.submitMigration != null;
-    let snapshotReadFailed = false;
-    if (!hasMatchingSnapshot) {
-      try {
-        const snapshot = (await simulateView(
-          server as never,
-          vault.vaultContractId,
-          config.network.passphrase,
-          "get_migration_snapshot"
-        )) as { adapter: string } | null;
-        const snapshotAdapter = snapshot?.adapter ?? null;
-        const snapshotCandidate =
-          snapshotAdapter === null
-            ? undefined
-            : evaluation.candidateRates.get(snapshotAdapter);
-        if (
-          snapshotAdapter !== null &&
-          snapshotAdapter !== vault.currentAdapterId &&
-          snapshotCandidate !== undefined &&
-          clearsImprovementThreshold(
-            snapshotCandidate.rate,
-            evaluation.currentRate ?? 0,
-            config.minImprovementBps
-          )
-        ) {
-          best = {
-            protocol: snapshotCandidate.protocol,
-            adapterId: snapshotCandidate.adapterId,
-            improvementBps:
-              snapshotCandidate.rate - (evaluation.currentRate ?? 0),
-          };
-          hasMatchingSnapshot = true;
-        }
-      } catch (err) {
-        // Only a confirmed MigrationNotInitialized means "this vault has no
-        // snapshot yet" — the one case that may fall through to
-        // begin_migration. Every other read failure (a decode/parse error,
-        // contract-not-found, a definitive simulation error, an HTTP 400/404)
-        // is a read *failure*, not the absence of a snapshot: treating it as
-        // "no snapshot" would fire begin_migration and reset a possibly
-        // already cooldown-elapsed snapshot's ledger_seq back to now, pushing
-        // a ready-to-migrate vault back a full MIN_LEDGER_GAP for no reason.
-        // So this does not defer to isTransientKeeperError: a non-transient
-        // but unrecognised read error is still not proof of absence.
-        snapshotReadFailed = !isMigrationNotInitializedError(err);
-      }
     }
 
     if (snapshotReadFailed) {
@@ -1410,6 +1529,22 @@ export async function runMigrationKeeper(
         );
         continue;
       }
+      if (isMigrationSnapshotExpiredError(err)) {
+        skipped.push({
+          vaultId: vault.vaultId,
+          reason:
+            "migration snapshot expired (MigrationSnapshotExpired); will cancel and restart on next run",
+        });
+        logger.info(
+          "[migration-keeper] migrate_adapter deferred; snapshot expired",
+          {
+            vaultId: vault.vaultId,
+            toAdapterId: best.adapterId,
+            toProtocol: best.protocol,
+          }
+        );
+        continue;
+      }
       if (isStaleAdapterError(err)) {
         // A static, address-free reason, not redactedErrorMessage(err):
         // the underlying message embeds two full C-addresses, which with
@@ -1429,6 +1564,22 @@ export async function runMigrationKeeper(
           {
             vaultId: vault.vaultId,
             detail: errorMessage(err),
+          }
+        );
+        continue;
+      }
+      if (isMigrationSnapshotExpiredError(err)) {
+        skipped.push({
+          vaultId: vault.vaultId,
+          reason:
+            "migration snapshot expired (MigrationSnapshotExpired); will cancel and restart on next run",
+        });
+        logger.info(
+          "[migration-keeper] migrate_adapter deferred; snapshot expired",
+          {
+            vaultId: vault.vaultId,
+            toAdapterId: best.adapterId,
+            toProtocol: best.protocol,
           }
         );
         continue;

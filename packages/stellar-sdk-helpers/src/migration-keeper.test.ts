@@ -1541,7 +1541,7 @@ describe("runMigrationKeeper", () => {
     expect(result.skipped).toMatchObject([
       {
         vaultId: "meridian-usdc",
-        reason: expect.stringContaining("begin_migration submitted"),
+        reason: expect.stringContaining("stale migration snapshot cancelled"),
       },
     ]);
   });
@@ -1660,14 +1660,14 @@ describe("runMigrationKeeper", () => {
       sleep: vi.fn(),
     });
 
-    // begin_migration should have been submitted for the fresh best
-    // (defindex), not migrate_adapter for the stale snapshot (blendv2).
+    // cancel_migration should have been submitted for the stale snapshot
+    // (blendv2) rather than silently resetting cooldown (#1643).
     expect(server.sendTransaction).toHaveBeenCalledOnce();
     expect(result.migrations).toEqual([]);
     expect(result.skipped).toMatchObject([
       {
         vaultId: "meridian-usdc",
-        reason: expect.stringContaining("begin_migration submitted"),
+        reason: expect.stringContaining("stale migration snapshot cancelled"),
       },
     ]);
   });
@@ -1855,7 +1855,9 @@ describe("runMigrationKeeper", () => {
       },
     ]);
     expect(server.sendTransaction).not.toHaveBeenCalled();
-    expect(stellarMocks.simulateView).not.toHaveBeenCalledWith(
+    // #1643 reads get_migration_snapshot on every run so stale snapshots can be
+    // cancelled even when no candidate currently clears the threshold.
+    expect(stellarMocks.simulateView).toHaveBeenCalledWith(
       expect.anything(),
       expect.anything(),
       expect.anything(),
@@ -1907,14 +1909,93 @@ describe("runMigrationKeeper", () => {
       sleep: vi.fn(),
     });
 
-    // begin_migration should be submitted for the healthy candidate.
+    // cancel_migration should be submitted for the stale pinned snapshot so the
+    // next run can start a fresh begin_migration for the healthy candidate.
     expect(server.sendTransaction).toHaveBeenCalledOnce();
     expect(result.migrations).toEqual([]);
     expect(result.failures).toEqual([]);
     expect(result.skipped).toMatchObject([
       {
         vaultId: "meridian-usdc",
-        reason: expect.stringContaining("begin_migration submitted"),
+        reason: expect.stringContaining("stale migration snapshot cancelled"),
+      },
+    ]);
+  });
+
+  it("cancels an expired migration snapshot via cancel_migration (#1643)", async () => {
+    const server = Object.assign(makeServer(), {
+      getLatestLedger: vi.fn(async () => ({ sequence: 200_000 })),
+    });
+    stellarMocks.getRpcServer.mockReturnValue(server);
+    stellarMocks.waitForTransaction.mockResolvedValue({ ledger: 200_001 });
+
+    stellarMocks.simulateView.mockImplementation(
+      async (_s: unknown, _c: unknown, _p: unknown, method: string) => {
+        if (method === "get_adapter") return DISCOVERED_VAULT.currentAdapterId;
+        if (method === "get_migration_snapshot") {
+          return {
+            adapter: "CDEFINDEXADAPTER",
+            total_assets: 1000n,
+            ledger_seq: 100, // 200_000 > 100 + 120_960 -> expired
+          };
+        }
+        return null;
+      }
+    );
+
+    const rateSource = vi.fn(async ({ protocol }: { protocol: string }) =>
+      protocol === "blend" ? 500 : 700
+    );
+
+    const result = await runMigrationKeeper(CONFIG, {
+      logger: logger(),
+      discoverVaults: async () => ({
+        vaults: [DISCOVERED_VAULT],
+        failures: [],
+      }),
+      rateSource,
+      resolveCandidatePool: async () => "CDEFINDEXPOOL",
+      sleep: vi.fn(),
+    });
+
+    expect(server.sendTransaction).toHaveBeenCalledOnce();
+    expect(result.migrations).toEqual([]);
+    expect(result.failures).toEqual([]);
+    expect(result.skipped).toMatchObject([
+      {
+        vaultId: "meridian-usdc",
+        reason: "expired migration snapshot cancelled",
+      },
+    ]);
+  });
+
+  it("treats MigrationSnapshotExpired from migrate_adapter as a distinct non-failure result (#1643)", async () => {
+    const server = makeServer();
+    stellarMocks.getRpcServer.mockReturnValue(server);
+    const rateSource = vi.fn(async ({ protocol }: { protocol: string }) =>
+      protocol === "blend" ? 500 : 700
+    );
+
+    const result = await runMigrationKeeper(CONFIG, {
+      logger: logger(),
+      discoverVaults: async () => ({
+        vaults: [DISCOVERED_VAULT],
+        failures: [],
+      }),
+      rateSource,
+      resolveCandidatePool: async () => "CDEFINDEXPOOL",
+      submitMigration: vi.fn(async () => {
+        throw new Error("Simulation failed: Error(Contract, #43)");
+      }),
+      sleep: vi.fn(),
+    });
+
+    expect(result.migrations).toEqual([]);
+    expect(result.failures).toEqual([]);
+    expect(result.skipped).toMatchObject([
+      {
+        vaultId: "meridian-usdc",
+        reason: expect.stringContaining("MigrationSnapshotExpired"),
       },
     ]);
   });
