@@ -5,6 +5,7 @@ export * from "./alert-state";
 export * from "./coordinator";
 export * from "./defilamma";
 export * from "./defindex";
+export * from "./event-indexer";
 export * from "./horizon";
 export * from "./health-checks";
 export * from "./keeper-doctor";

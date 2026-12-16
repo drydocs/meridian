@@ -9,18 +9,23 @@ import {
   loadKeeperHeartbeatStore,
   loadMigrationKeeperConfig,
   loadPositionSnapshotStore,
+  loadEventIndexStore,
+  parseEventIndexStartLedger,
   recordKeeperHeartbeat,
   redactedErrorMessage,
   runAlertKeeper,
   runBlendAccrualKeeper,
+  runEventIndexer,
   runKeeperDoctor,
   resolvePositions,
   runMigrationKeeper,
   runPositionSnapshotKeeper,
   planMigrationKeeper,
+  getLatestLedgerSequence,
+  getVaultEvents,
 } from "@meridian/stellar-sdk-helpers";
 import { handleGetKeeperHealth } from "@meridian/api-core";
-import { APP_NETWORK } from "@meridian/shared";
+import { APP_ADDRESSES, APP_NETWORK } from "@meridian/shared";
 import {
   applyCors,
   checkRateLimit,
@@ -34,14 +39,15 @@ import { logError } from "../../_lib/logger.js";
 // per-deployment Serverless Functions cap. URL paths are unchanged:
 // /api/v1/keepers/accrue, /api/v1/keepers/health,
 // /api/v1/keepers/rebalance, /api/v1/keepers/alert,
-// /api/v1/keepers/snapshot, /api/v1/keepers/plan, and /api/v1/keepers/doctor
+// /api/v1/keepers/snapshot, /api/v1/keepers/index-events,
+// /api/v1/keepers/plan, and /api/v1/keepers/doctor
 // all route here via the [action].ts dynamic segment, with req.query.action
 // set accordingly.
 //
 // health is read-only and public, same as before; accrue/rebalance/alert/
-// snapshot/plan/doctor still require the cron bearer token and are never
-// CORS-gated. plan is read-only (never signs or submits) but still requires
-// cron auth because it exposes internal discovery and rate data.
+// snapshot/index-events/plan/doctor still require the cron bearer token and
+// are never CORS-gated. plan is read-only (never signs or submits) but still
+// requires cron auth because it exposes internal discovery and rate data.
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   const { action } = req.query;
 
@@ -66,6 +72,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     action !== "rebalance" &&
     action !== "alert" &&
     action !== "snapshot" &&
+    action !== "index-events" &&
     action !== "plan" &&
     action !== "doctor"
   ) {
@@ -194,6 +201,35 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       return sendResponse(req, res, status, result);
     } catch (err) {
       logError("snapshot_keeper.failed", req, err);
+      return sendResponse(req, res, 500, { error: redactedErrorMessage(err) });
+    }
+  }
+
+  if (action === "index-events") {
+    // Stores decoded vault events so history no longer depends on the RPC's
+    // retention window (#1571). Writes only to the index store, signs
+    // nothing; resumes from the stored cursor, and a replayed event id is a
+    // no-op, so an overlapping or repeated run stores the same data.
+    try {
+      const store = loadEventIndexStore(process.env, {
+        logger: consoleLogger,
+      });
+      const result = await runEventIndexer({
+        store,
+        network: APP_NETWORK.network,
+        vault: APP_ADDRESSES.vault,
+        startLedger: parseEventIndexStartLedger(
+          process.env.MERIDIAN_EVENT_INDEX_START_LEDGER
+        ),
+        fetchPage: (request) =>
+          getVaultEvents(APP_NETWORK.rpcUrl, APP_ADDRESSES.vault, request),
+        getLatestLedger: () => getLatestLedgerSequence(APP_NETWORK),
+        logger: consoleLogger,
+      });
+      const status = result.failures.length > 0 ? 500 : 200;
+      return sendResponse(req, res, status, result);
+    } catch (err) {
+      logError("index_events_keeper.failed", req, err);
       return sendResponse(req, res, 500, { error: redactedErrorMessage(err) });
     }
   }

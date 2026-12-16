@@ -628,6 +628,59 @@ paths:
                 $ref: "#/components/schemas/KeeperRunResponse"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
+  /api/v1/keepers/index-events:
+    get:
+      operationId: runEventIndexer
+      summary: Index decoded vault events into the stored history
+      tags:
+        - Keepers
+      security:
+        - cronBearer: []
+      responses:
+        "200":
+          description: Keeper run completed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/KeeperRunResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "405":
+          $ref: "#/components/responses/MethodNotAllowed"
+        "500":
+          description: Keeper run reported failures
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/KeeperRunResponse"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+    post:
+      operationId: runEventIndexerPost
+      summary: Index decoded vault events into the stored history
+      tags:
+        - Keepers
+      security:
+        - cronBearer: []
+      responses:
+        "200":
+          description: Keeper run completed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/KeeperRunResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "405":
+          $ref: "#/components/responses/MethodNotAllowed"
+        "500":
+          description: Keeper run reported failures
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/KeeperRunResponse"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
   /api/v1/keepers/plan:
     get:
       operationId: planKeeperRun

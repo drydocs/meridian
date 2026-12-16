@@ -228,6 +228,22 @@ vi.mock("@meridian/stellar-sdk-helpers", async (importOriginal) => {
       skipped: 0,
       failures: [],
     })),
+    loadEventIndexStore: vi.fn(() => ({})),
+    parseEventIndexStartLedger: vi.fn(() => null),
+    runEventIndexer: vi.fn(async () => ({
+      network: "testnet",
+      vault: "CVAULT",
+      startCursor: null,
+      cursor: "cursor-1",
+      pages: 1,
+      fetched: 2,
+      stored: 2,
+      skipped: 0,
+      lastLedger: 10,
+      hasMore: false,
+      deadlineReached: false,
+      failures: [],
+    })),
     runKeeperDoctor: vi.fn(async () => ({
       keeper: "migration",
       network: "testnet",
@@ -275,6 +291,7 @@ import {
   MissingTrustlineError,
   getPositionHistory,
   runPositionSnapshotKeeper,
+  runEventIndexer,
   runKeeperDoctor,
   fetchAllVaults,
   fetchVaultsWithCache,
@@ -1202,6 +1219,64 @@ describe("GET /api/v1/keepers/snapshot", () => {
     await keepersHandler(
       fakeReq({
         query: { action: "snapshot" },
+        method: "POST",
+        headers: { authorization: "Bearer cron-secret" },
+      }),
+      res
+    );
+    expect(res.statusCode).toBe(500);
+  });
+});
+
+describe("GET /api/v1/keepers/index-events", () => {
+  it("rejects requests without the cron bearer token", async () => {
+    const res = makeRes();
+    await keepersHandler(
+      fakeReq({
+        query: { action: "index-events" },
+        method: "POST",
+        headers: {},
+      }),
+      res
+    );
+    expect(res.statusCode).toBe(401);
+    expect(runEventIndexer).not.toHaveBeenCalled();
+  });
+
+  it("runs the event indexer for authorized cron calls", async () => {
+    const res = makeRes();
+    await keepersHandler(
+      fakeReq({
+        query: { action: "index-events" },
+        method: "POST",
+        headers: { authorization: "Bearer cron-secret" },
+      }),
+      res
+    );
+    expect(res.statusCode).toBe(200);
+    expect(res.body).toMatchObject({ stored: 2, cursor: "cursor-1" });
+    expect(runEventIndexer).toHaveBeenCalledOnce();
+  });
+
+  it("returns 500 when the run reports a failure", async () => {
+    vi.mocked(runEventIndexer).mockResolvedValueOnce({
+      network: "testnet",
+      vault: "CVAULT",
+      startCursor: null,
+      cursor: null,
+      pages: 0,
+      fetched: 0,
+      stored: 0,
+      skipped: 0,
+      lastLedger: null,
+      hasMore: false,
+      deadlineReached: false,
+      failures: ["rpc down"],
+    });
+    const res = makeRes();
+    await keepersHandler(
+      fakeReq({
+        query: { action: "index-events" },
         method: "POST",
         headers: { authorization: "Bearer cron-secret" },
       }),
