@@ -68,6 +68,16 @@
       "cpu_instructions": 388399,
       "fee_stroops": 2080098,
       "memory_bytes": 60818
+    },
+    "vault.defindex.deposit": {
+      "cpu_instructions": 919237,
+      "fee_stroops": 8691811,
+      "memory_bytes": 171446
+    },
+    "vault.defindex.withdraw": {
+      "cpu_instructions": 1110544,
+      "fee_stroops": 2994967,
+      "memory_bytes": 199156
     }
   }
 }
