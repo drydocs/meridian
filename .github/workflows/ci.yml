@@ -366,6 +366,11 @@ jobs:
       - name: Run cross-contract integration tests
         working-directory: packages/contracts
         run: cargo test --locked -p meridian-integration-tests
+      # Real vault + real mUSDC + real Blend adapter against vendored Blend v2
+      # WASMs (also verifies pinned SHA-256 hashes of every vendored WASM).
+      - name: Run Blend v2 real-WASM integration tests
+        working-directory: packages/contracts
+        run: cargo test --locked -p meridian-integration-tests --features blend-real
       # The cargo-fuzz workspace is excluded from the contracts workspace, so
       # it is built and tested on its own. The libFuzzer driver needs nightly
       # (see contracts-fuzz.yml); the harness and its sweep run on stable.
