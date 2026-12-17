@@ -62,7 +62,14 @@ vi.mock("@meridian/stellar-sdk-helpers", async (importOriginal) => {
     // Prices the slippage floor when a build request omits its minimum.
     quoteVaultAction: vi.fn(async ({ action }: { action: string }) => ({
       action,
-      fee: "0",
+      grossAssets: "10",
+      performanceFee: "0",
+      treasuryShares: "0",
+      availableLiquidity: null,
+      depositCapHeadroom: null,
+      maxWithdrawable: null,
+      isLiquidityExceeded: false,
+      networkFee: null,
       ledger: 1,
       recommendedMinimum: action === "deposit" ? "9.9" : "4.9",
       slippageBps: 50,

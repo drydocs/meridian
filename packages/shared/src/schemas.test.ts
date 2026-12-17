@@ -194,6 +194,27 @@ describe("QuoteRequestSchema", () => {
     ).toBe(true);
   });
 
+  it("accepts slippage presets up to 500 bps and rejects values outside the range", () => {
+    expect(
+      QuoteRequestSchema.safeParse({
+        ...base,
+        action: "deposit",
+        amount: "10",
+        slippageBps: 500,
+      }).success
+    ).toBe(true);
+    for (const slippageBps of [-1, 501, 50.5]) {
+      expect(
+        QuoteRequestSchema.safeParse({
+          ...base,
+          action: "deposit",
+          amount: "10",
+          slippageBps,
+        }).success
+      ).toBe(false);
+    }
+  });
+
   it("requires an amount for a deposit quote", () => {
     const result = QuoteRequestSchema.safeParse({ ...base, action: "deposit" });
     expect(result.success).toBe(false);

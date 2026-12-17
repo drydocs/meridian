@@ -314,8 +314,15 @@ export async function handleQuoteRequest(body: unknown): Promise<RouteResult> {
   }
 
   try {
-    const { action, walletAddress, vaultId, amount, shares, assets } =
-      parsed.data;
+    const {
+      action,
+      walletAddress,
+      vaultId,
+      amount,
+      shares,
+      assets,
+      slippageBps,
+    } = parsed.data;
     const quote = await withUpstreamDeadline(
       () =>
         quoteVaultAction({
@@ -326,7 +333,7 @@ export async function handleQuoteRequest(body: unknown): Promise<RouteResult> {
           shares,
           assets,
           network: APP_NETWORK,
-          slippageBps: DEFAULT_SLIPPAGE_BPS,
+          slippageBps: slippageBps ?? DEFAULT_SLIPPAGE_BPS,
         }),
       "transaction quote"
     );
