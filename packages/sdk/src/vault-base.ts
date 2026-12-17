@@ -11,6 +11,7 @@ import {
 import {
   Client as VaultContractClient,
   type WithdrawPreview as GeneratedWithdrawPreview,
+  type MigrationSnapshot,
 } from "./generated/vault.js";
 import type { Client as BlendAdapterClient } from "./generated/blend-adapter.js";
 import type { Client as DefindexAdapterClient } from "./generated/defindex-adapter.js";
@@ -27,6 +28,8 @@ import type {
   Transaction,
   AdapterInfo,
   WithdrawPreview,
+  PositionSummary,
+  vaultConfigOnChain,
 } from "./types.js";
 
 /** Default RPC timeout, unchanged from before timeouts were configurable. */
@@ -860,8 +863,9 @@ export abstract class VaultBase {
 
   /**
    * Maximum USDC that `receiver` may deposit in a single transaction.
-   * Returns a large sentinel while deposits are open, 0n once the vault is
-   * paused. ERC-4626 `maxDeposit(address)`.
+   * Returns 0n when the vault is paused, the uncapped sentinel when the
+   * vault has no deposit cap, or `max(0, cap - totalAssets)` when a cap
+   * is configured. ERC-4626 `maxDeposit(address)`.
    */
   async maxDeposit(_receiver: string): Promise<bigint> {
     return this.run("maxDeposit", { receiver: _receiver }, "read", () =>
@@ -870,9 +874,172 @@ export abstract class VaultBase {
   }
 
   private async readMaxDeposit(): Promise<bigint> {
-    return (await this.readIsPaused())
-      ? 0n
-      : BigInt("999999999999999999999999999");
+    const paused = await this.readIsPaused();
+    if (paused) return 0n;
+
+    const cap = await this.readDepositCap();
+    if (cap === 0n) {
+      // No deposit cap configured → return the uncapped sentinel.
+      return BigInt("999999999999999999999999999");
+    }
+
+    const totalAssets = await this.readTotalAssets();
+    return cap > totalAssets ? cap - totalAssets : 0n;
+  }
+
+  private async readDepositCap(): Promise<bigint> {
+    const raw = await this.view("get_deposit_cap");
+    return bigIntFrom(raw);
+  }
+
+  // -------------------------------------------------------------------------
+  // Wrapped vault view methods (read-only)
+  // -------------------------------------------------------------------------
+
+  async getHealth(): Promise<bigint> {
+    return this.run("getHealth", {}, "read", async () => {
+      const raw = await this.view("get_health");
+      return bigIntFrom(raw);
+    });
+  }
+
+  async getConfig(): Promise<vaultConfigOnChain> {
+    return this.run("getConfig", {}, "read", async () => {
+      const raw = await this.view("get_config");
+      if (raw === undefined) return {} as vaultConfigOnChain;
+      return {
+        adapter: raw.adapter ?? "",
+        admin: raw.admin ?? "",
+        paused: raw.paused ?? false,
+        pending_admin: raw.pending_admin ?? undefined,
+        performance_fee_bps: raw.performance_fee_bps ?? 0n,
+        total_assets: raw.total_assets ?? 0n,
+        total_shares: raw.total_shares ?? 0n,
+        treasury: raw.treasury ?? "",
+      };
+    });
+  }
+
+  async getDepositCap(): Promise<bigint> {
+    return this.run("getDepositCap", {}, "read", async () => {
+      const raw = await this.view("get_deposit_cap");
+      return bigIntFrom(raw);
+    });
+  }
+
+  async getEntryTime(account: string): Promise<number> {
+    return this.run("getEntryTime", { account }, "read", async () => {
+      const raw = await this.view("get_entry_time", { address: account });
+      return bigIntFrom(raw);
+    });
+  }
+
+  async getPositionSummary(account: string): Promise<PositionSummary> {
+    return this.run("getPositionSummary", { account }, "read", async () => {
+      const raw = await this.view("get_position_summary", { address: account });
+      if (raw === undefined) return {} as PositionSummary;
+      return {
+        current_value: raw.current_value ?? 0n,
+        entry_time: Number(raw.entry_time ?? 0n),
+        principal: raw.principal ?? 0n,
+        shares: raw.shares ?? 0n,
+      };
+    });
+  }
+
+  async getTreasury(): Promise<string> {
+    return this.run("getTreasury", {}, "read", async () => {
+      const raw = await this.view("get_treasury");
+      return raw ?? "";
+    });
+  }
+
+  async getPerformanceFeeBps(): Promise<bigint> {
+    return this.run("getPerformanceFeeBps", {}, "read", async () => {
+      const raw = await this.view("get_performance_fee_bps");
+      return bigIntFrom(raw);
+    });
+  }
+
+  async getAvailableLiquidity(): Promise<bigint> {
+    return this.run("getAvailableLiquidity", {}, "read", async () => {
+      const raw = await this.view("available_liquidity");
+      return bigIntFrom(raw);
+    });
+  }
+
+  async getAdmin(): Promise<string> {
+    return this.run("getAdmin", {}, "read", async () => {
+      const raw = await this.view("get_admin");
+      return raw ?? "";
+    });
+  }
+
+  async getPendingAdmin(): Promise<string | undefined> {
+    return this.run("getPendingAdmin", {}, "read", async () => {
+      const raw = await this.view("get_pending_admin");
+      return raw ?? undefined;
+    });
+  }
+
+  async getMigrationSnapshot(): Promise<MigrationSnapshot | undefined> {
+    return this.run("getMigrationSnapshot", {}, "read", async () => {
+      const raw = await this.view("get_migration_snapshot");
+      if (raw === undefined) return undefined;
+      return {
+        adapter: raw.adapter ?? "",
+        ledger_seq: Number(raw.ledger_seq ?? 0n),
+        total_assets: raw.total_assets ?? 0n,
+      };
+    });
+  }
+
+  // -------------------------------------------------------------------------
+  // Transaction builders (state-changing, return unsigned XDR)
+  // -------------------------------------------------------------------------
+
+  async transferAdmin(newAdmin: string): Promise<Transaction> {
+    return this.run("transferAdmin", { newAdmin }, "build", () =>
+      this.prepare(this.callVault("transfer_admin", { new_admin: newAdmin }))
+    );
+  }
+
+  async acceptAdmin(): Promise<Transaction> {
+    return this.run("acceptAdmin", {}, "build", () =>
+      this.prepare(this.callVault("accept_admin"))
+    );
+  }
+
+  async cancelMigration(): Promise<Transaction> {
+    return this.run("cancelMigration", {}, "build", () =>
+      this.prepare(this.callVault("cancel_migration"))
+    );
+  }
+
+  async setDepositCap(cap: bigint): Promise<Transaction> {
+    return this.run("setDepositCap", { cap }, "build", () =>
+      this.prepare(this.callVault("set_deposit_cap", { cap }))
+    );
+  }
+
+  async rescueToken(token: string, to: string, amount: bigint): Promise<Transaction> {
+    return this.run("rescueToken", { token, to, amount }, "build", () =>
+      this.prepare(
+        this.callVault("rescue_token", { token, to, amount })
+      )
+    );
+  }
+
+  async syncTotalShares(): Promise<Transaction> {
+    return this.run("syncTotalShares", {}, "build", () =>
+      this.prepare(this.callVault("sync_total_shares"))
+    );
+  }
+
+  async extendPositionTtl(address: string): Promise<Transaction> {
+    return this.run("extendPositionTtl", { address }, "build", () =>
+      this.prepare(this.callVault("extend_position_ttl", { address }))
+    );
   }
 
   /**

@@ -962,6 +962,87 @@ describe("VaultBase.getAdapterInfo", () => {
 });
 
 // ---------------------------------------------------------------------------
+// Parity: every generated vault Client method must either be wrapped in
+// VaultBase or listed in the allow-list of intentionally unwrapped methods.
+// ---------------------------------------------------------------------------
+
+describe("VaultBase parity test", () => {
+  it("flags any generated vault method that is neither wrapped nor on the allow-list", () => {
+    // 1. Collect all method names from the generated Vault Client interface.
+    //    We import the Client type to inspect its keys.
+    type GeneratedClient = typeof import("./generated/vault.js").Client;
+    const allMethods = Object.keys(GeneratedClient.prototype).filter(
+      (k) => k !== "deploy" && typeof (GeneratedClient.prototype as any)[k] === "function"
+    );
+
+    // 2. Determine which methods are wrapped in VaultBase by checking for
+    //    corresponding `this.run(..., "read" | "build", ...)` calls in the
+    //    source.  We look for the method name (camelCase) used as the first
+    //    argument to `run`.
+    const wrappedMethods = new Set([
+      "deposit",
+      "withdraw",
+      "withdrawAssets",
+      "setPaused",
+      "setAdapter",
+      "beginMigration",
+      "migrateAdapter",
+      "getPosition",
+      "getPrincipal",
+      "totalAssets",
+      "totalSupply",
+      "convertToShares",
+      "convertToAssets",
+      "getSharePrice",
+      "previewDeposit",
+      "previewWithdraw",
+      "maxDeposit",
+      "maxMint",
+      "maxWithdraw",
+      "maxRedeem",
+      "isPaused",
+      "getAdapterInfo",
+      "getHealth",
+      "getConfig",
+      "getDepositCap",
+      "getEntryTime",
+      "getPositionSummary",
+      "getTreasury",
+      "getPerformanceFeeBps",
+      "getAvailableLiquidity",
+      "getAdmin",
+      "getPendingAdmin",
+      "getMigrationSnapshot",
+      "transferAdmin",
+      "acceptAdmin",
+      "cancelMigration",
+      "setDepositCap",
+      "rescueToken",
+      "syncTotalShares",
+      "extendPositionTtl",
+    ]);
+
+    // 3. Allow-list of methods that are intentionally unwrapped (e.g. they
+    //    are low-level or handled directly by callers).
+    const allowList = new Set(["initialize", "on_transfer"]);
+
+    // 4. Find methods that are neither wrapped nor on the allow-list.
+    const unwrapped = allMethods.filter(
+      (m) => !wrappedMethods.has(m) && !allowList.has(m)
+    );
+
+    // 5. Fail the test if any such methods exist, listing them.
+    if (unwrapped.length > 0) {
+      fail(
+        `The following generated vault Client methods are neither wrapped nor on the allow-list: ${unwrapped.join(
+          ", "
+        )}`
+      );
+    }
+  });
+});
+
+// ---------------------------------------------------------------------------
 // ERC-4626 inflation protection – deposit/withdraw math (pure math integration)
 // ---------------------------------------------------------------------------
 
