@@ -113,6 +113,49 @@ To regenerate it after an intentional change, run
 before committing. The suite refuses to regenerate under `CI`, so a stale
 fixture can never be blessed by a pipeline run.
 
+## Native scenario history
+
+When `historicalData` is omitted, `resolveScenarioSources` prepares price and
+rate snapshots before the runner starts. Reuse client instances to keep repeated
+resolutions deterministic, or inject `fetch` for offline fixtures:
+
+```ts
+const historyClients = {
+  horizon: new HorizonHistoryClient(fetch, { network: "testnet" }),
+  defillama: new DeFiLlamaHistoryClient(fetch),
+};
+const sources = await resolveScenarioSources(scenario, { historyClients });
+```
+
+Import the clients and resolver from `@meridian/strategies`. Horizon defaults to
+mainnet and maps XLM, USDC and EURC; `assets` can override classic asset issuers.
+It pages through completed trade aggregations against USDC, timestamps each
+close at the bucket end, and requires an epoch-aligned Horizon resolution.
+USDC is the quote unit (one USDC per USDC), so its points require no self-pair
+request; their URL identifies the quote configuration.
+
+DeFiLlama maps those symbols to coin IDs and returns USD price quotes. Its
+`coins` and `pools` options override coin IDs and `protocol:asset` pool UUIDs.
+Known mainnet Blend pools are selected by default; unindexed protocols require
+an explicit pool mapping. DeFiLlama data is mainnet market history, including
+when used to simulate on testnet. APY percentages become annual fractions.
+The resolver retains its existing first-rate accrual behavior; per-tick rates
+are separate work.
+
+Snapshots sample the most recent observation at or before each scenario tick.
+Prices must be less than one step old; daily APYs must be less than two days
+old to allow provider timestamp jitter. Observations must bracket the entire
+window. Missing, short or stale history throws `MissingSourceDataError`.
+Each immutable point carries its fixed-point value, original observation time,
+source and request URL, exposed in `sources.history`. Successful requests are
+cached for the client lifetime by source, kind, asset, window, step and scale;
+failed requests can be retried. New clients fetch fresh snapshots.
+
+Explicit `historicalData`, including empty input, bypasses the adapters.
+Existing synthetic regime scenarios still run offline unless clients or data
+are explicitly supplied. Tests replay provider response excerpts recorded on
+2026-12-17 in `test-fixtures/history`; edge cases modify those fixtures locally.
+
 ## Running the example
 
 A minimal simulation-only strategy and matching scenario live in [`examples/`](./examples):

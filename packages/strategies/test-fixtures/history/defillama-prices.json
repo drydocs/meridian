@@ -1,0 +1,33 @@
+{
+  "requestUrl": "https://coins.llama.fi/chart/coingecko:stellar?start=1796083200&span=5&period=1d",
+  "response": {
+    "coins": {
+      "coingecko:stellar": {
+        "symbol": "XLM",
+        "confidence": 0.99,
+        "prices": [
+          {
+            "timestamp": 1796083207,
+            "price": 0.12415
+          },
+          {
+            "timestamp": 1796169631,
+            "price": 0.12345095242500001
+          },
+          {
+            "timestamp": 1796256000,
+            "price": 0.12088530979132826
+          },
+          {
+            "timestamp": 1796342400,
+            "price": 0.11698572763399503
+          },
+          {
+            "timestamp": 1796428800,
+            "price": 0.10351146901242918
+          }
+        ]
+      }
+    }
+  }
+}
