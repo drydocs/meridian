@@ -1,9 +1,12 @@
 import { z } from "zod";
 import { isValidStellarAddress } from "./utils";
+import { SUPPORTED_STABLECOINS } from "./constants";
 
 const stellarAddress = z
   .string()
   .refine(isValidStellarAddress, { message: "Invalid Stellar public key" });
+
+const supportedStablecoin = z.enum(SUPPORTED_STABLECOINS);
 
 export const DepositRequestSchema = z.object({
   walletAddress: stellarAddress,
@@ -77,6 +80,9 @@ export const WithdrawAssetsRequestSchema = z.object({
 
 export const TrustlineRequestSchema = z.object({
   walletAddress: stellarAddress,
+  // The stablecoin asset for which to add a trustline. Defaults to USDC for
+  // backward compatibility with existing clients.
+  asset: supportedStablecoin.default("USDC").optional(),
 });
 
 export const SetPausedRequestSchema = z.object({
