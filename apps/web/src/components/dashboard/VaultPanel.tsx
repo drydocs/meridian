@@ -14,6 +14,7 @@ import { PositionPnlCard } from "./PositionPnlCard";
 import { DepositTab } from "./DepositTab";
 import { WithdrawTab, type WithdrawMode } from "./WithdrawTab";
 import { RiskDisclosureModal } from "../onboarding/RiskDisclosureModal";
+import { PairingDialog } from "../onboarding/PairingDialog";
 import { useTranslation } from "react-i18next";
 import { PROTOCOL_LABEL } from "../../lib/protocolLabels";
 import { formatApy, parseMoneyInput } from "../../lib/format";
@@ -73,6 +74,7 @@ export function VaultPanel() {
     cancelConnect,
     retryConnect,
     status: connectStatus,
+    pairingUri,
     attemptedWalletId,
     showRiskDisclosure,
     acceptRiskDisclosure,
@@ -411,6 +413,9 @@ export function VaultPanel() {
                 onAccept={acceptRiskDisclosure}
                 onCancel={cancelRiskDisclosure}
               />
+            )}
+            {connectStatus === "pairing" && pairingUri && (
+              <PairingDialog uri={pairingUri} onCancel={cancelConnect} />
             )}
             <p className="text-sm text-gray-400 leading-relaxed">
               {t("vaultPanel.connectUSDC")}
