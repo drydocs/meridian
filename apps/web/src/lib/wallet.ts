@@ -180,11 +180,15 @@ export const WALLET_TIMEOUTS: Record<WalletOperation, number> = {
   sign: 120_000,
 };
 
+export const PING_TIMEOUT_MS = 5_000;
+
 export interface WalletCallOptions {
   /** Aborts the call, rejecting with {@link WalletCancelledError}. */
   signal?: AbortSignal;
   /** Overrides {@link WALLET_TIMEOUTS} for this call. */
   timeoutMs?: number;
+  /** Invoked with the WalletConnect pairing URI when pairing starts. */
+  onPairingUri?: (uri: string) => void;
 }
 
 /** Typed timeout so callers can distinguish "slow wallet" from a real error. */
@@ -213,7 +217,7 @@ export class WalletCancelledError extends Error {
  * settles first wins; the underlying wallet promise may keep running (the
  * SDKs expose no cancellation API), but its eventual result is ignored.
  */
-function withWalletDeadline<T>(
+export function withWalletDeadline<T>(
   operation: WalletOperation,
   task: () => T | Promise<T>,
   options: WalletCallOptions = {}
