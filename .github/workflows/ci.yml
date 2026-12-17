@@ -29,6 +29,7 @@ jobs:
       e2e: ${{ steps.filter.outputs.e2e }}
       contracts: ${{ steps.filter.outputs.contracts }}
       strategies: ${{ steps.filter.outputs.strategies }}
+      strategies-visual: ${{ steps.filter.outputs.strategies-visual }}
       docs: ${{ steps.filter.outputs.docs }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -95,6 +96,9 @@ jobs:
               - "packages/shared/**"
               - "packages/stellar-sdk-helpers/**"
               - "!**/*.md"
+            strategies-visual:
+              - "apps/strategies/**"
+              - "packages/strategies/**"
 
   lint-typecheck:
     permissions:
@@ -300,6 +304,38 @@ jobs:
       - run: pnpm exec turbo run build --filter=@meridian/api-local...
       - run: pnpm --filter @meridian/web exec playwright install --with-deps chromium
       - run: pnpm --filter @meridian/web test:e2e
+
+  strategies-visual:
+    permissions:
+      contents: read
+    name: Strategies Visual
+    needs: changes
+    if: needs.changes.outputs.strategies-visual == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # Visual regression tests for the strategies app shell and empty states.
+    # Runs on PRs that change apps/strategies/** or packages/strategies/**.
+    # Not a required check.
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec turbo run build --filter=@meridian/strategies...
+      - run: pnpm --filter @meridian/strategies-app exec playwright install --with-deps chromium
+      - run: pnpm --filter @meridian/strategies-app test:e2e
+      - name: Upload visual diff artifacts
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: strategies-visual-diffs
+          path: apps/strategies/e2e/__snapshots__/**/*.diff.png
+          if-no-files-found: ignore
 
   dependency-audit:
     name: Dependency Audit & License Check
