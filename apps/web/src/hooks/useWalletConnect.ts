@@ -109,7 +109,23 @@ export function useWalletConnect(options: UseWalletConnectOptions = {}) {
         push("error", mapError(err, t).message);
         return;
       }
-      const message = err instanceof Error ? err.message : "";
+      const code =
+        typeof err === "object" && err !== null && "code" in err
+          ? (err as { code?: unknown }).code
+          : undefined;
+      if (code === 5000) {
+        setStatus("idle");
+        return;
+      }
+      const message =
+        err instanceof Error
+          ? err.message
+          : typeof err === "object" &&
+              err !== null &&
+              "message" in err &&
+              typeof (err as { message?: unknown }).message === "string"
+            ? (err as { message: string }).message
+            : "";
       // User closed the popup — not an error worth surfacing
       if (!message || /cancel|decline|reject/i.test(message)) {
         setStatus("idle");
