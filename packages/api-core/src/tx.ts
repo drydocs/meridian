@@ -10,6 +10,7 @@ import {
   DEFAULT_SLIPPAGE_BPS,
   formatZodError,
   sanitizeTxError,
+  type SupportedStablecoin,
 } from "@meridian/shared";
 import {
   buildDepositTx,
@@ -25,6 +26,7 @@ import {
   quoteVaultAction,
   TransactionOutcomeUnknownError,
 } from "@meridian/stellar-sdk-helpers";
+import { KNOWN_POOLS } from "@meridian/stellar-sdk-helpers";
 import { UpstreamDeadlineError } from "@meridian/shared";
 import { trackPositionHistoryUser } from "./position-tracking";
 import { runIdempotently, type IdempotencyOptions } from "./idempotency";
@@ -61,6 +63,21 @@ const CALLER_FACING_TX_ERRORS = new Set([
 ]);
 
 const CONTRACT_ERROR_CODE = /Error\(\s*Contract\s*,\s*#(\d+)\s*\)/i;
+
+/**
+ * Resolve the stablecoin asset for a vault from KNOWN_POOLS.
+ * Throws if the vaultId is not found in KNOWN_POOLS.
+ */
+function resolveAssetForVault(
+  vaultId: string,
+  network: "testnet" | "mainnet"
+): SupportedStablecoin {
+  const pool = KNOWN_POOLS[network][vaultId];
+  if (!pool || !pool.asset) {
+    throw new Error(`Vault not configured: ${vaultId}. Add it to KNOWN_POOLS with an asset field.`);
+  }
+  return pool.asset as SupportedStablecoin;
+}
 
 function contractErrorCode(err: unknown): number | undefined {
   if (err instanceof ContractSimulationError) return err.code;
@@ -104,8 +121,9 @@ async function depositRequest(body: unknown): Promise<RouteResult> {
 
   try {
     const { walletAddress, vaultId, amount, min_shares_out } = parsed.data;
+    const asset = resolveAssetForVault(vaultId, APP_NETWORK.network);
     const result = await withUpstreamDeadline(async () => {
-      await assertRequiredTrustlines(walletAddress, APP_NETWORK);
+      await assertRequiredTrustlines(walletAddress, APP_NETWORK, asset);
       let protectedMinimum = min_shares_out;
       if (!protectedMinimum) {
         const quote = await quoteVaultAction({
@@ -144,8 +162,9 @@ async function withdrawRequest(body: unknown): Promise<RouteResult> {
 
   try {
     const { walletAddress, vaultId, shares, min_usdc_out } = parsed.data;
+    const asset = resolveAssetForVault(vaultId, APP_NETWORK.network);
     const result = await withUpstreamDeadline(async () => {
-      await assertRequiredTrustlines(walletAddress, APP_NETWORK);
+      await assertRequiredTrustlines(walletAddress, APP_NETWORK, asset);
       let protectedMinimum = min_usdc_out;
       if (!protectedMinimum) {
         const quote = await quoteVaultAction({
@@ -189,8 +208,9 @@ async function withdrawAssetsRequest(body: unknown): Promise<RouteResult> {
 
   try {
     const { walletAddress, vaultId, assets, max_shares_in } = parsed.data;
+    const asset = resolveAssetForVault(vaultId, APP_NETWORK.network);
     const result = await withUpstreamDeadline(async () => {
-      await assertRequiredTrustlines(walletAddress, APP_NETWORK);
+      await assertRequiredTrustlines(walletAddress, APP_NETWORK, asset);
       let protectedMaximum = max_shares_in;
       if (!protectedMaximum) {
         const quote = await quoteVaultAction({
@@ -231,8 +251,9 @@ async function addTrustlineRequest(body: unknown): Promise<RouteResult> {
   }
 
   try {
+    const { walletAddress, asset } = parsed.data;
     const result = await withUpstreamDeadline(
-      () => buildAddTrustlineTx(parsed.data.walletAddress, APP_NETWORK),
+      () => buildAddTrustlineTx(walletAddress, APP_NETWORK, asset),
       "trustline transaction"
     );
     return { status: 200, body: result };

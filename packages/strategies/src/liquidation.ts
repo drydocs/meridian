@@ -14,6 +14,8 @@ export interface LeveragedPosition {
   readonly collateralAmount: FixedPointDecimal;
   readonly debtAsset: AssetSymbol;
   readonly debtAmount: FixedPointDecimal;
+  /** Optional portfolio member ID for strategies using composed books. */
+  readonly memberId?: string;
 }
 
 /**
@@ -31,6 +33,8 @@ export interface LiquidationEvent {
   readonly collateralSeized: FixedPointDecimal;
   /** Debt the seized collateral could not cover, written off with the position. */
   readonly realizedLoss: FixedPointDecimal;
+  /** Portfolio member ID, copied from the originating LeveragedPosition. */
+  readonly memberId?: string;
 }
 
 /** Receives each liquidation so a run can count them. */
@@ -178,7 +182,8 @@ export class LiquidationEngine {
       debtCleared: position.debtAmount,
       collateralSeized: LiquidationEngine.#toFixedPoint(collateralSeized),
       realizedLoss: LiquidationEngine.#toFixedPoint(realizedLoss),
-    };
+      ...(position.memberId === undefined ? {} : { memberId: position.memberId }),
+    } satisfies LiquidationEvent;
   }
 
   #collateralValue(

@@ -32,3 +32,44 @@ Raise them when coverage improves; do not lower them to make a change pass.
 Both commands pass when no tests are found (`--passWithNoTests`). From the
 repository root, `pnpm test` and `pnpm coverage` run every workspace package
 through Turbo.
+
+## Visual Regression Testing
+
+Visual regression tests use [Playwright](https://playwright.dev) with
+`toHaveScreenshot` to capture the app shell and empty states at two viewport
+sizes (1280×720 desktop, 390×844 mobile). Animations and transitions are
+disabled for deterministic snapshots. Baselines live in `e2e/__snapshots__/`.
+
+```sh
+# Run visual tests (builds the app first)
+pnpm --filter @meridian/strategies-app test:e2e
+
+# Update baselines after intentional UI changes
+pnpm --filter @meridian/strategies-app test:e2e:update
+```
+
+### Reviewing and Updating Baselines
+
+1. **Run the tests locally** to generate new snapshots:
+   ```sh
+   pnpm --filter @meridian/strategies-app build
+   pnpm --filter @meridian/strategies-app test:e2e:update
+   ```
+
+2. **Review the changes** in `e2e/__snapshots__/` — new/updated PNG baselines
+   and any `.diff.png` files showing pixel differences.
+
+3. **Commit the updated baselines** if the visual changes are intentional.
+
+4. **In CI**, the "Strategies Visual" job runs on PRs touching
+   `apps/strategies/**` or `packages/strategies/**`. It uploads any
+   `.diff.png` files as a `strategies-visual-diffs` artifact for review.
+   This job is **not a required check** — it surfaces visual regressions
+   without blocking merges.
+
+### Configuration
+
+- Viewports: `chromium-desktop` (1280×720) and `chromium-mobile` (390×844)
+- Diff tolerance: `maxDiffPixelRatio: 0.01` (1% of pixels may differ)
+- Animations disabled via `--disable-animations` and injected CSS
+- Snapshots served via `vite preview` on port 3003
