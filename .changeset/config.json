@@ -1,0 +1,26 @@
+{
+  "$schema": "https://unpkg.com/@changesets/config@3.1.1/schema.json",
+  "changelog": false,
+  "commit": false,
+  "fixed": [
+    [
+      "@meridian/sdk",
+      "@meridian/shared",
+      "@meridian/api-core",
+      "@meridian/stellar-sdk-helpers",
+      "@meridian/strategies"
+    ]
+  ],
+  "linked": [],
+  "access": "public",
+  "baseBranch": "main",
+  "updateInternalDependencies": "patch",
+  "ignore": [
+    "@meridian/contracts",
+    "@meridian/api",
+    "@meridian/api-local",
+    "@meridian/docs",
+    "@meridian/strategies-app",
+    "@meridian/web"
+  ]
+}

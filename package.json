@@ -28,23 +28,25 @@
     "generate:bindings": "tsx scripts/generate-bindings.ts",
     "audit:js": "tsx scripts/check-audit.ts",
     "license:check": "tsx scripts/check-licenses.ts",
-    "audit": "pnpm run audit:js && pnpm run license:check"
+    "audit": "pnpm run audit:js && pnpm run license:check",
+    "release:check": "tsx scripts/release-check.ts"
   },
   "dependencies": {
     "@stellar/stellar-sdk": "^14.6.1"
   },
   "devDependencies": {
-    "@types/node": "^26.6.12",
-    "esbuild": "^0.28.2",
-    "turbo": "^2.11.10",
-    "tsx": "^4.23.15",
-    "typescript": "^6.0.3",
-    "prettier": "^3.10.2",
+    "@changesets/cli": "^3.2.0",
     "@eslint/js": "^10.0.1",
+    "@types/node": "^26.6.12",
+    "@typescript-eslint/eslint-plugin": "^8.74.0",
+    "@typescript-eslint/parser": "^8.74.0",
+    "esbuild": "^0.28.2",
     "eslint": "^10.13.0",
     "markdownlint-cli2": "^0.24.2",
-    "@typescript-eslint/eslint-plugin": "^8.74.0",
-    "@typescript-eslint/parser": "^8.74.0"
+    "prettier": "^3.10.2",
+    "tsx": "^4.23.15",
+    "turbo": "^2.11.10",
+    "typescript": "^6.0.3"
   },
   "engines": {
     "node": "^22.0.0",
