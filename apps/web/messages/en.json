@@ -44,6 +44,9 @@
       "withdraw": "Withdraw",
       "actions": "Vault actions"
     },
+    "assetSwitch": {
+      "label": "Select asset"
+    },
     "network": "Network",
     "apy": "APY",
     "tvl": "TVL",
