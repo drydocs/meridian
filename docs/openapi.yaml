@@ -1280,6 +1280,13 @@ components:
         walletAddress:
           type: string
           description: Stellar public key
+        asset:
+          type: string
+          enum:
+            - USDC
+            - EURC
+          default: USDC
+          description: The stablecoin asset for which to add a trustline. Defaults to USDC for backward compatibility.
     DepositRequest:
       type: object
       required:

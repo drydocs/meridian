@@ -1,69 +1,106 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 
-vi.mock("@meridian/stellar-sdk-helpers", async (importOriginal) => ({
-  ContractSimulationError: (
-    await importOriginal<typeof import("@meridian/stellar-sdk-helpers")>()
-  ).ContractSimulationError,
-  InvalidTransactionError: (
-    await importOriginal<typeof import("@meridian/stellar-sdk-helpers")>()
-  ).InvalidTransactionError,
-  MissingTrustlineError: (
-    await importOriginal<typeof import("@meridian/stellar-sdk-helpers")>()
-  ).MissingTrustlineError,
-  TransactionOutcomeUnknownError: (
-    await importOriginal<typeof import("@meridian/stellar-sdk-helpers")>()
-  ).TransactionOutcomeUnknownError,
-  buildDepositTx: vi.fn(async () => ({
-    xdr: "DEPOSIT_XDR",
-    fee: "100",
-    simulationResult: "95000000",
-  })),
-  buildWithdrawTx: vi.fn(async () => ({
-    xdr: "WITHDRAW_XDR",
-    fee: "100",
-    simulationResult: "49500000",
-  })),
-  buildWithdrawAssetsTx: vi.fn(async () => ({
-    xdr: "WITHDRAW_ASSETS_XDR",
-    fee: "100",
-    simulationResult: "50000000",
-  })),
-  buildSetPausedTx: vi.fn(async () => ({ xdr: "PAUSE_XDR", fee: "100" })),
-  buildAddTrustlineTx: vi.fn(async () => ({ xdr: "TRUST_XDR" })),
-  submitTx: vi.fn(async () => ({ hash: "HASH" })),
-  assertRequiredTrustlines: vi.fn(async () => undefined),
-  quoteVaultAction: vi.fn(
-    async ({
-      action,
-    }: {
-      action: "deposit" | "withdraw" | "withdraw_assets";
-    }) => ({
-      action,
-      expectedShares:
-        action === "deposit"
-          ? "9.5"
-          : action === "withdraw_assets"
-            ? "4.8"
-            : undefined,
-      expectedAssets:
-        action === "withdraw"
-          ? "4.75"
-          : action === "withdraw_assets"
-            ? "5"
-            : undefined,
+vi.mock("@meridian/stellar-sdk-helpers", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@meridian/stellar-sdk-helpers")>();
+  return {
+    ContractSimulationError: actual.ContractSimulationError,
+    InvalidTransactionError: actual.InvalidTransactionError,
+    MissingTrustlineError: actual.MissingTrustlineError,
+    TransactionOutcomeUnknownError: actual.TransactionOutcomeUnknownError,
+    buildDepositTx: vi.fn(async () => ({
+      xdr: "DEPOSIT_XDR",
       fee: "100",
-      ledger: 123,
-      recommendedMinimum:
-        action === "deposit"
-          ? "9.4525"
-          : action === "withdraw_assets"
-            ? "4.9999999"
-            : "4.72625",
-      ...(action === "withdraw_assets" ? { recommendedMaximum: "4.824" } : {}),
-      slippageBps: 50,
-    })
-  ),
-}));
+      simulationResult: "95000000",
+    })),
+    buildWithdrawTx: vi.fn(async () => ({
+      xdr: "WITHDRAW_XDR",
+      fee: "100",
+      simulationResult: "49500000",
+    })),
+    buildWithdrawAssetsTx: vi.fn(async () => ({
+      xdr: "WITHDRAW_ASSETS_XDR",
+      fee: "100",
+      simulationResult: "50000000",
+    })),
+    buildSetPausedTx: vi.fn(async () => ({ xdr: "PAUSE_XDR", fee: "100" })),
+    buildAddTrustlineTx: vi.fn(async () => ({ xdr: "TRUST_XDR" })),
+    submitTx: vi.fn(async () => ({ hash: "HASH" })),
+    assertRequiredTrustlines: vi.fn(async () => undefined),
+    quoteVaultAction: vi.fn(
+      async ({
+        action,
+      }: {
+        action: "deposit" | "withdraw" | "withdraw_assets";
+      }) => ({
+        action,
+        expectedShares:
+          action === "deposit"
+            ? "9.5"
+            : action === "withdraw_assets"
+              ? "4.8"
+              : undefined,
+        expectedAssets:
+          action === "withdraw"
+            ? "4.75"
+            : action === "withdraw_assets"
+              ? "5"
+              : undefined,
+        fee: "100",
+        ledger: 123,
+        recommendedMinimum:
+          action === "deposit"
+            ? "9.4525"
+            : action === "withdraw_assets"
+              ? "4.9999999"
+              : "4.72625",
+        ...(action === "withdraw_assets" ? { recommendedMaximum: "4.824" } : {}),
+        slippageBps: 50,
+      })
+    ),
+    KNOWN_POOLS: {
+      testnet: {
+        "meridian-usdc": {
+          id: "meridian-usdc",
+          name: "Meridian",
+          protocol: "meridian",
+          label: "USDC Vault",
+          contractId: "CAIQBVLBIUWQGE6DQUHDMZ2QWI7QP6KTCN7GP2BIZ6JZC4ES47JO4SSM",
+          assetId: "CAQCFVLOBK5GIULPNZRGATJJMIZL5BSP7X5YJVMGCPTUEPFM4AVSRCJU",
+          asset: "USDC",
+        },
+        "blend-usdc-fixed": {
+          id: "blend-usdc-fixed",
+          name: "Blend Capital",
+          protocol: "blend",
+          label: "Fixed Pool",
+          contractId: "CCEBVDYM32YNYCVNRXQKDFFPISJJCV557CDZEIRBEE4NCV4KHPQ44HGF",
+          assetId: "CAQCFVLOBK5GIULPNZRGATJJMIZL5BSP7X5YJVMGCPTUEPFM4AVSRCJU",
+          asset: "USDC",
+        },
+      },
+      mainnet: {
+        "meridian-usdc": {
+          id: "meridian-usdc",
+          name: "Meridian",
+          protocol: "meridian",
+          label: "USDC Vault",
+          contractId: "CBRAD5MD7CCXNXRLRGTRKG4NNZKR3N643VUEBNJGWB2L6KLZDLFWMXHQ",
+          assetId: "CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75",
+          asset: "USDC",
+        },
+        "blend-usdc-fixed": {
+          id: "blend-usdc-fixed",
+          name: "Blend Capital",
+          protocol: "blend",
+          label: "Fixed Pool",
+          contractId: "CAJJZSGMMM3PD7N33TAPHGBUGTB43OC73HVIK2L2G6BNGGGYOSSYBXBD",
+          assetId: "CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75",
+          asset: "USDC",
+        },
+      },
+    },
+  };
+});
 
 vi.mock("./position-tracking", () => ({
   trackPositionHistoryUser: vi.fn(async () => undefined),
@@ -575,7 +612,8 @@ describe("trustline pre-validation", () => {
     });
     expect(assertRequiredTrustlines).toHaveBeenCalledWith(
       PUBKEY,
-      expect.anything()
+      expect.anything(),
+      "USDC"
     );
   });
 });

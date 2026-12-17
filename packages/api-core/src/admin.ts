@@ -1,4 +1,4 @@
-import { APP_ADDRESSES, APP_NETWORK } from "@meridian/shared";
+import { APP_ADDRESSES, APP_NETWORK, VAULT_REGISTRY } from "@meridian/shared";
 import {
   consoleLogger,
   fetchCoordinatorState,
@@ -191,7 +191,7 @@ export async function handleGetTreasurySummary(
         fetchTreasurySummary({
           contractId: vault.contractId,
           network: APP_NETWORK,
-          shareTokenId: APP_ADDRESSES.musdc,
+          shareTokenId: VAULT_REGISTRY[APP_NETWORK.network].USDC?.shareToken,
           ...(startLedger !== undefined && { startLedger }),
           ...(cursor !== undefined && { cursor }),
         }),
