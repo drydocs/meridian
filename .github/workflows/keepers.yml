@@ -10,7 +10,8 @@ name: Keepers Schedule
 # (github.event.schedule), so a tick where several crons coincide (every
 # hour, on the hour) still calls each matching endpoint exactly once, not
 # one call doing double duty.
-permissions: {}
+permissions:
+  actions: read
 
 on:
   schedule:
@@ -25,7 +26,8 @@ concurrency:
 
 jobs:
   trigger-keepers:
-    permissions: {}
+    permissions:
+      actions: read
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
@@ -34,23 +36,55 @@ jobs:
       - name: Trigger alert keeper
         if: github.event.schedule == '*/5 * * * *' || github.event_name == 'workflow_dispatch'
         run: |
-          curl -sf -X POST "${API_BASE_URL}/api/v1/keepers/alert" \
+          curl -sf --retry 1 --retry-delay 10 -X POST "${API_BASE_URL}/api/v1/keepers/alert" \
             -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}"
 
       - name: Trigger accrual keeper
         if: github.event.schedule == '*/15 * * * *' || github.event_name == 'workflow_dispatch'
         run: |
-          curl -sf -X POST "${API_BASE_URL}/api/v1/keepers/accrue" \
+          curl -sf --retry 1 --retry-delay 10 -X POST "${API_BASE_URL}/api/v1/keepers/accrue" \
             -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}"
 
       - name: Trigger migration keeper
         if: github.event.schedule == '0 * * * *' || github.event_name == 'workflow_dispatch'
         run: |
-          curl -sf -X POST "${API_BASE_URL}/api/v1/keepers/rebalance" \
+          curl -sf --retry 1 --retry-delay 10 -X POST "${API_BASE_URL}/api/v1/keepers/rebalance" \
             -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}"
 
       - name: Trigger position snapshot keeper
         if: github.event.schedule == '0 * * * *' || github.event_name == 'workflow_dispatch'
         run: |
-          curl -sf -X POST "${API_BASE_URL}/api/v1/keepers/snapshot" \
+          curl -sf --retry 1 --retry-delay 10 -X POST "${API_BASE_URL}/api/v1/keepers/snapshot" \
             -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}"
+
+      - name: Alert on 3 consecutive failures
+        if: failure()
+        env:
+          ALERT_WEBHOOK_URL: ${{ secrets.ALERT_WEBHOOK_URL }}
+        run: |
+          set -euo pipefail
+          if [[ -z "${ALERT_WEBHOOK_URL}" ]]; then
+            echo "ALERT_WEBHOOK_URL not configured; skipping consecutive-failure alert"
+            exit 0
+          fi
+          # Count consecutive failures for this workflow on this branch
+          consecutive=0
+          for run in $(gh run list --workflow="${{ github.workflow }}" --branch="${{ github.ref_name }}" --limit=5 --json=conclusion --jq='.[].conclusion'); do
+            if [[ "$run" == "failure" ]]; then
+              ((consecutive++))
+            else
+              break
+            fi
+          done
+          if (( consecutive >= 3 )); then
+            payload=$(jq -n \
+              --arg workflow "${{ github.workflow }}" \
+              --arg run_id "${{ github.run_id }}" \
+              --arg run_number "${{ github.run_number }}" \
+              --arg branch "${{ github.ref_name }}" \
+              --arg url "https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}" \
+              '{text: "[meridian] Keeper workflow failed \(consecutive) times in a row", content: "[meridian] Keeper workflow failed \(consecutive) times in a row", workflow: $workflow, run_id: $run_id, run_number: $run_number, branch: $branch, url: $url}')
+            curl -sf -X POST "${ALERT_WEBHOOK_URL}" \
+              -H "Content-Type: application/json" \
+              -d "$payload" || echo "Alert webhook POST failed; continuing"
+          fi
