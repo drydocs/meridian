@@ -40,10 +40,13 @@ echo "▶ Assembling combined output…"
 # Landing page → dist/index.html
 cp "$ROOT/apps/landing/index.html" "$OUT/index.html"
 
-# Landing favicons, logo mark, and OG image → dist/
-cp "$ROOT/apps/landing/favicon-32x32.png" "$OUT/favicon-32x32.png"
-cp "$ROOT/apps/landing/favicon-180x180.png" "$OUT/favicon-180x180.png"
-cp "$ROOT/apps/landing/logo-mark.svg" "$OUT/logo-mark.svg"
+# Landing favicons, logo mark, brand CSS, and OG image → dist/
+mkdir -p "$OUT/brand"
+cp "$ROOT/packages/brand/src/tokens.css" "$OUT/brand/tokens.css"
+cp "$ROOT/packages/brand/src/typography.css" "$OUT/brand/typography.css"
+cp "$ROOT/packages/brand/assets/favicon-32x32.png" "$OUT/favicon-32x32.png"
+cp "$ROOT/packages/brand/assets/favicon-180x180.png" "$OUT/favicon-180x180.png"
+cp "$ROOT/packages/brand/assets/logo-mark.svg" "$OUT/logo-mark.svg"
 cp "$ROOT/apps/landing/og_image.png" "$OUT/og_image.png"
 
 # React SPA build → dist/app/

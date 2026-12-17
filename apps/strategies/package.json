@@ -13,6 +13,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@meridian/brand": "workspace:*",
     "@meridian/strategies": "workspace:*",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
