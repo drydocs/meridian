@@ -1,20 +1,19 @@
 import { useTranslation } from "react-i18next";
-import { useVaultState } from "../../hooks/useVaultState";
+import { useAdminVaultState, useVaultState } from "../../hooks/useVaultState";
+import { VaultPauseControls } from "./VaultPauseControls";
 import { PROTOCOL_LABEL } from "../../lib/protocolLabels";
+import { formatNumber } from "../../lib/format";
 
-function formatAmount(value: number): string {
-  return value.toLocaleString(undefined, {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  });
-}
-
-export function VaultStatePanel() {
-  const { t } = useTranslation();
-  const { data, isLoading, isError, refetch } = useVaultState();
+export function VaultStatePanel({ admin = false }: { admin?: boolean }) {
+  const { t, i18n } = useTranslation();
+  const publicQuery = useVaultState();
+  const adminQuery = useAdminVaultState(admin);
+  const { data, isLoading, isError, refetch } = admin
+    ? adminQuery
+    : publicQuery;
 
   return (
-    <div className="rounded-2xl border border-gray-800 bg-deep overflow-hidden shadow-xl shadow-black/40">
+    <div className="rounded-2xl border border-gray-800 bg-deep overflow-hidden">
       <div className="px-6 pt-5 pb-4 border-b border-gray-800">
         <p className="text-sm font-semibold text-paper">
           {t("admin.vaultState.title")}
@@ -38,7 +37,7 @@ export function VaultStatePanel() {
             </p>
             <button
               onClick={() => void refetch()}
-              className="shrink-0 rounded-lg border border-amber-800/70 px-3 py-1.5 text-xs font-medium text-amber-300 hover:border-amber-700 hover:text-amber-200 transition-colors duration-150"
+              className="shrink-0 rounded-lg border border-amber-800/70 px-3 py-1.5 text-xs font-medium text-amber-300 hover:border-amber-700 hover:text-amber-200 transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-amber-500 focus-visible:outline-none"
             >
               {t("common.retry")}
             </button>
@@ -46,7 +45,7 @@ export function VaultStatePanel() {
         ) : (
           <div className="grid grid-cols-2 gap-y-5 gap-x-4">
             <div>
-              <p className="text-xs text-gray-500 mb-1">
+              <p className="text-xs text-gray-400 mb-1">
                 {t("admin.vaultState.adapter")}
               </p>
               <p className="text-sm font-semibold text-paper">
@@ -54,7 +53,7 @@ export function VaultStatePanel() {
               </p>
             </div>
             <div>
-              <p className="text-xs text-gray-500 mb-1">
+              <p className="text-xs text-gray-400 mb-1">
                 {t("admin.vaultState.status")}
               </p>
               <span
@@ -73,22 +72,35 @@ export function VaultStatePanel() {
               </span>
             </div>
             <div>
-              <p className="text-xs text-gray-500 mb-1">
+              <p className="text-xs text-gray-400 mb-1">
                 {t("admin.vaultState.totalShares")}
               </p>
               <p className="text-sm font-semibold text-paper tabular-nums">
-                {formatAmount(data.totalShares)}
+                {formatNumber(data.totalShares, i18n.language, {
+                  minimumFractionDigits: 2,
+                  maximumFractionDigits: 2,
+                })}
               </p>
             </div>
             <div>
-              <p className="text-xs text-gray-500 mb-1">
+              <p className="text-xs text-gray-400 mb-1">
                 {t("admin.vaultState.totalAssets")}
               </p>
               <p className="text-sm font-semibold text-paper tabular-nums">
-                {formatAmount(data.totalAssets)}
+                {formatNumber(data.totalAssets, i18n.language, {
+                  minimumFractionDigits: 2,
+                  maximumFractionDigits: 2,
+                })}
               </p>
             </div>
           </div>
+        )}
+        {data && !isLoading && !isError && (
+          <VaultPauseControls
+            vaultId="meridian-usdc"
+            paused={data.paused}
+            onChanged={() => void refetch()}
+          />
         )}
       </div>
     </div>

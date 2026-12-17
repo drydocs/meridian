@@ -16,18 +16,27 @@ import {
   waitForTransaction,
   simErrorMessage,
   prepareSorobanTx,
+  prepareSorobanTxWithResult,
   ContractSimulationError,
+  TransactionOutcomeUnknownError,
   VAULT_CONTRACT_ERROR_MESSAGES,
   buildAddTrustlineTx,
   assertRequiredTrustlines,
   MissingTrustlineError,
   simulateView,
+  simulateContractCall,
   assertFaucetPayment,
   assertSubmittable,
 } from "./tx";
 import type { StellarNetwork } from "./types";
 import { isMigrationCooldownError } from "./keeper-tx";
-import { CONTRACT_ADDRESSES, USDC_ISSUER } from "@meridian/shared";
+import {
+  CONTRACT_ADDRESSES,
+  EURC_ISSUER,
+  STELLAR_NETWORKS,
+  USDC_ISSUER,
+  VAULT_REGISTRY,
+} from "@meridian/shared";
 
 const { SUCCESS, FAILED, NOT_FOUND } = rpc.Api.GetTransactionStatus;
 
@@ -151,6 +160,8 @@ const VAULT_CONTRACT_ERRORS: ReadonlyArray<readonly [string, number]> = [
   ["MigrationSnapshotAssetsInvalid", 22],
   ["AdapterCreditedNothing", 23],
   ["DivisionByZero", 24],
+  ["DepositValueMismatch", 30],
+  ["AdapterLiquidityInsufficient", 41],
 ];
 
 // The shape of `sim.error` for a contract error: the HostError line, then the
@@ -175,10 +186,12 @@ describe("simErrorMessage snapshots", () => {
     expect(surfaced).toMatchInlineSnapshot(`
       {
         "AdapterCreditedNothing": "The adapter did not credit any shares for this deposit.",
+        "AdapterLiquidityInsufficient": "Insufficient liquidity in the underlying yield protocol for this withdrawal. Try a smaller amount or retry later.",
         "AdapterReportedNoAssets": "The adapter reported no assets while shares are still outstanding.",
         "AdapterSwapUnsafe": "HostError: Error(Contract, #10)",
         "AlreadyInitialized": "This contract is already initialized.",
         "DepositTooSmall": "HostError: Error(Contract, #5)",
+        "DepositValueMismatch": "The adapter's credit for this deposit did not match the value it received.",
         "DepositsPaused": "HostError: Error(Contract, #3)",
         "DivisionByZero": "The vault hit a divide-by-zero in adapter accounting.",
         "InsufficientShares": "HostError: Error(Contract, #7)",
@@ -246,9 +259,39 @@ describe("simErrorMessage snapshots", () => {
 describe("prepareSorobanTx contract errors", () => {
   afterEach(() => vi.restoreAllMocks());
 
+  it("returns the simulated contract result as stroops with the prepared fee", async () => {
+    const caller = "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5";
+    vi.spyOn(rpc.Server.prototype, "getAccount").mockResolvedValue(
+      new Account(caller, "0")
+    );
+    vi.spyOn(rpc.Server.prototype, "simulateTransaction").mockResolvedValue({
+      id: "1",
+      latestLedger: 1,
+      minResourceFee: "500",
+      events: [],
+      transactionData: new SorobanDataBuilder().setResourceFee("500"),
+      result: {
+        auth: [],
+        retval: nativeToScVal(12_345_678n, { type: "i128" }),
+      },
+      _parsed: true,
+    });
+
+    await expect(
+      prepareSorobanTxWithResult(
+        TESTNET,
+        caller,
+        new Contract(VAULT_REGISTRY.testnet.USDC!.vault).call("deposit")
+      )
+    ).resolves.toMatchObject({
+      fee: "600",
+      simulationResult: "12345678",
+    });
+  });
+
   it("returns the assembled transaction fee, including its inclusion fee", async () => {
     const caller = "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5";
-    const op = new Contract(CONTRACT_ADDRESSES.testnet.vault).call("deposit");
+    const op = new Contract(VAULT_REGISTRY.testnet.USDC!.vault).call("deposit");
     const account = new Account(caller, "0");
 
     vi.spyOn(rpc.Server.prototype, "getAccount").mockResolvedValue(account);
@@ -298,7 +341,7 @@ describe("prepareSorobanTx contract errors", () => {
       const error = await prepareSorobanTx(
         network,
         caller,
-        new Contract(CONTRACT_ADDRESSES.testnet.vault).call("deposit")
+        new Contract(VAULT_REGISTRY.testnet.USDC!.vault).call("deposit")
       ).catch((err: unknown) => err);
 
       expect(error).toBeInstanceOf(Error);
@@ -582,7 +625,7 @@ describe("waitForTransaction", () => {
         now: steppingClock(5_000),
         timeoutMs: 10_000,
       })
-    ).rejects.toThrow(/Timed out/);
+    ).rejects.toMatchObject(new TransactionOutcomeUnknownError("TXHASH"));
   });
 });
 
@@ -691,7 +734,7 @@ describe("assertSubmittable", () => {
     passphrase: "Test SDF Network ; September 2015",
   };
 
-  const KNOWN_VAULT = CONTRACT_ADDRESSES.testnet.vault;
+  const KNOWN_VAULT = VAULT_REGISTRY.testnet.USDC!.vault;
   // Circle's mainnet USDC SAC: a validly-formed contract ID that is not on the
   // testnet allowlist.
   const UNKNOWN_CONTRACT =
@@ -776,5 +819,105 @@ describe("assertSubmittable", () => {
     expect(() => assertSubmittable(tx, network)).toThrow(
       /disallowed operation type/
     );
+  });
+
+  it("allows a fake EURC vault added to VAULT_REGISTRY", () => {
+    const fakeEurcVault = UNKNOWN_CONTRACT;
+    const contract = new Contract(fakeEurcVault);
+    const tx = buildTx(contract.call("deposit"));
+
+    expect(() => assertSubmittable(tx, network)).toThrow(
+      /unrecognised contract/
+    );
+
+    VAULT_REGISTRY.testnet.EURC = {
+      vault: fakeEurcVault,
+      shareToken: "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABSC4",
+    };
+    try {
+      expect(() => assertSubmittable(tx, network)).not.toThrow();
+    } finally {
+      delete VAULT_REGISTRY.testnet.EURC;
+    }
+  });
+});
+
+describe("CONTRACT_ADDRESSES.assets SAC derivation", () => {
+  it.each(["testnet", "mainnet"] as const)(
+    "derives USDC and EURC Stellar Asset Contracts from issuers on %s",
+    (net) => {
+      const passphrase = STELLAR_NETWORKS[net].passphrase;
+      const derivedUsdc = new Asset("USDC", USDC_ISSUER[net]!).contractId(
+        passphrase
+      );
+      const derivedEurc = new Asset("EURC", EURC_ISSUER[net]!).contractId(
+        passphrase
+      );
+
+      expect(derivedUsdc).toBe(CONTRACT_ADDRESSES[net].assets.usdc);
+      expect(derivedEurc).toBe(CONTRACT_ADDRESSES[net].assets.eurc);
+    }
+  );
+});
+
+describe("simulateContractCall", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  const server = new rpc.Server("https://soroban-testnet.stellar.org");
+  const VAULT = VAULT_REGISTRY.testnet.USDC!.vault;
+  const PASSPHRASE = "Test SDF Network ; September 2015";
+
+  function success(events: xdr.DiagnosticEvent[]) {
+    return {
+      id: "1",
+      latestLedger: 1,
+      minResourceFee: "500",
+      events,
+      transactionData: new SorobanDataBuilder().setResourceFee("500"),
+      result: {
+        auth: [],
+        retval: nativeToScVal(50_000_000n, { type: "i128" }),
+      },
+      _parsed: true,
+    };
+  }
+
+  it("returns the decoded value together with the simulation events", async () => {
+    const events = [{} as xdr.DiagnosticEvent];
+    vi.spyOn(rpc.Server.prototype, "simulateTransaction").mockResolvedValue(
+      success(events)
+    );
+
+    await expect(
+      simulateContractCall(server, VAULT, PASSPHRASE, "withdraw_assets")
+    ).resolves.toEqual({ value: 50_000_000n, events });
+  });
+
+  it("throws ContractSimulationError for a recognized vault rejection", async () => {
+    vi.spyOn(rpc.Server.prototype, "simulateTransaction").mockResolvedValue({
+      id: "1",
+      latestLedger: 1,
+      events: [],
+      error: "HostError: Error(Contract, #41)\nEvent log",
+      _parsed: true,
+    });
+
+    await expect(
+      simulateContractCall(server, VAULT, PASSPHRASE, "withdraw_assets")
+    ).rejects.toMatchObject({ name: "ContractSimulationError", code: 41 });
+  });
+
+  it("keeps an unrecognized contract code in the error message", async () => {
+    vi.spyOn(rpc.Server.prototype, "simulateTransaction").mockResolvedValue({
+      id: "1",
+      latestLedger: 1,
+      events: [],
+      error: "HostError: Error(Contract, #31)\nEvent log",
+      _parsed: true,
+    });
+
+    await expect(
+      simulateContractCall(server, VAULT, PASSPHRASE, "withdraw_assets")
+    ).rejects.toThrow(/Error\(Contract, #31\)/);
   });
 });

@@ -17,18 +17,47 @@
     "walletConnected": "Portefeuille connecté",
     "chooseWallet": "Choisir un portefeuille",
     "installed": "Installé",
-    "install": "Installer"
+    "install": "Installer",
+    "timedOut": "Le portefeuille n'a pas répondu",
+    "timedOutHint": "La fenêtre du portefeuille est peut-être derrière votre navigateur. Vérifiez-la et réessayez.",
+    "accountChanged": "Compte de portefeuille changé pour {{address}}",
+    "networkChanged": "Réseau de portefeuille changé pour {{network}}",
+    "networkMismatchTitle": "Mauvais réseau",
+    "networkMismatch": "Votre portefeuille est sur {{walletNetwork}}. Passez-le sur {{appNetwork}} pour déposer.",
+    "networkUnknownTitle": "Réseau inconnu",
+    "recheck": "Revérifier",
+    "networkUnknown": "Votre portefeuille n'a pas indiqué son réseau. Vérifiez qu'il est réglé sur {{appNetwork}}.",
+    "unknownNetwork": "inconnu",
+    "networkCheckFailed": "Impossible de vérifier le réseau du portefeuille. Veuillez réessayer.",
+    "checkingNetwork": "Vérification du réseau...",
+    "networks": {
+      "mainnet": "Mainnet",
+      "testnet": "Testnet"
+    }
   },
 
   "vaultPanel": {
     "deposit": "Déposer",
     "withdraw": "Retirer",
+    "tabs": {
+      "deposit": "Déposer",
+      "withdraw": "Retirer",
+      "actions": "Actions du coffre"
+    },
     "network": "Réseau",
     "apy": "Rendement annuel",
     "tvl": "TVL",
     "route": "Route",
     "noLiveRateData": "Aucune donnée de rendement disponible.",
+    "emptyState": {
+      "noVaultsTitle": "Aucun coffre disponible",
+      "noVaultsDescription": "Il n'y a actuellement aucun coffre actif sur ce réseau. Veuillez réessayer plus tard.",
+      "failureTitle": "Échec du chargement des coffres",
+      "failureDescription": "Impossible de récupérer les données des coffres. Vérifiez votre connexion et réessayez."
+    },
     "yourPosition": "Votre position",
+    "recommended": "Recommandé",
+    "depositTarget": "Dépôt vers",
     "earned": "Gains",
     "connectUSDC": "Connectez votre portefeuille pour déposer des USDC et commencer à générer du rendement automatiquement.",
     "amount": "Montant",
@@ -37,13 +66,49 @@
     "max": "Max",
     "position": "Aucune position dans ce coffre.",
     "waiting": "En attente de signature...",
-    "positionsError": "Impossible de charger votre position. Les dépôts et retraits fonctionnent toujours.",
+    "simulation": {
+      "title": "Vérifier la transaction",
+      "loading": "Simulation de cette transaction...",
+      "failed": "Impossible de simuler cette transaction. Aucune signature du portefeuille n'a été demandée.",
+      "operation": "Opération",
+      "deposit": "Dépôt",
+      "withdraw": "Retrait",
+      "amount": "Montant",
+      "expectedShares": "Parts attendues",
+      "expectedPayout": "Paiement attendu",
+      "sharesToBurn": "Parts à brûler",
+      "maximumShares": "Maximum de parts à brûler",
+      "fee": "Frais réseau",
+      "minimumReceived": "Minimum reçu",
+      "cancel": "Annuler",
+      "confirm": "Continuer vers le portefeuille"
+    },
+    "positionsErrorTitle": "Position indisponible",
+    "positionsError": "Les dépôts et retraits fonctionnent toujours.",
+    "withdrawMode": {
+      "label": "Retirer par",
+      "usdc": "Recevoir un montant en USDC",
+      "shares": "Brûler des parts mUSDC"
+    },
+    "balanceError": "Impossible de charger votre solde.",
+    "retryBalance": "Réessayer de charger le solde",
     "validation": {
       "required": "Saisissez un montant à déposer.",
       "invalid": "Saisissez un nombre valide.",
       "nonPositive": "Le montant doit être supérieur à zéro.",
-      "exceedsBalance": "Le montant dépasse votre solde disponible."
+      "exceedsBalance": "Le montant dépasse votre solde disponible.",
+      "exceedsPosition": "Le montant dépasse votre position disponible."
     }
+  },
+
+  "positionPnl": {
+    "title": "Détail du rendement",
+    "principal": "Capital déposé",
+    "grossYield": "Rendement brut",
+    "performanceFee": "Frais de performance ({{percent}} %)",
+    "netYield": "Rendement net",
+    "currentValue": "Valeur actuelle",
+    "unavailable": "Le détail de la position est actuellement indisponible."
   },
 
   "yieldHistory": {
@@ -55,7 +120,12 @@
     "earned": "Gains cumulés",
     "loadError": "Impossible de charger l'historique de votre rendement.",
     "empty": "Pas encore d'historique. La valeur de votre position est enregistrée au fil du temps ; le graphique se remplira après quelques relevés.",
-    "chartLabel": "Valeur de la position dans le temps, par protocole"
+    "chartLabel": "Valeur de la position dans le temps, par protocole",
+    "viewTable": "Afficher les données sous forme de tableau",
+    "hideTable": "Masquer les données du tableau",
+    "tableCaption": "Points de données de l'historique de rendement",
+    "date": "Date",
+    "total": "Total"
   },
 
   "riskDisclosure": {
@@ -76,6 +146,7 @@
     "withdrew": "Retiré",
     "deposited": "Déposé",
     "syncDelayed": "Mise à jour de votre solde en cours...",
+    "reviewCancelled": "Revue de la transaction annulée.",
     "vaultStateUnavailable": "Impossible de lire le prix actuel du coffre. Veuillez réessayer.",
     "fundingWallet": "Financement du portefeuille testnet avec des USDC de test Blend...",
     "walletFunded": "Portefeuille testnet financé",
@@ -84,10 +155,12 @@
   },
 
   "common": {
+    "skipToContent": "Aller au contenu principal",
     "connectWallet": "Connecter le portefeuille",
     "connecting": "Connexion...",
     "installWallet": "Installer {{name}}",
-    "retry": "Réessayer"
+    "retry": "Réessayer",
+    "cancel": "Annuler"
   },
 
   "admin": {
@@ -98,6 +171,9 @@
     "switchWallet": "Changer de portefeuille",
     "connected": "Connecté",
     "readError": "Échec de la vérification du statut administrateur.",
+    "signIn": "Se connecter comme administrateur",
+    "signing": "En attente de la signature du portefeuille...",
+    "walletCannotSign": "Ce portefeuille ne peut pas signer la connexion admin. Utilisez Freighter.",
     "loading": "Chargement...",
     "keeperHealth": {
       "title": "État des keepers",
@@ -111,6 +187,30 @@
       "overdueBy": "En retard de {{duration}}",
       "loadError": "Impossible de charger l'état des keepers."
     },
+    "treasury": {
+      "title": "Frais de trésorerie",
+      "treasury": "Adresse de la trésorerie",
+      "balance": "Solde mUSDC de la trésorerie",
+      "feeTotal": "Frais (USDC)",
+      "sharesTotal": "Parts de la trésorerie (mUSDC)",
+      "loadError": "Impossible de charger les frais de trésorerie.",
+      "empty": "Aucun événement de frais de performance sur cette période.",
+      "loadMore": "Charger plus d'événements",
+      "exporting": "Préparation du CSV...",
+      "exportFailed": "Impossible de charger toutes les lignes de frais, aucun CSV n'a été téléchargé. Réessayez.",
+      "downloadCsv": "Télécharger le CSV",
+      "mismatchWarning_one": "{{count}} événement de frais a été versé à une adresse qui n'est pas la trésorerie actuelle.",
+      "mismatchWarning_other": "{{count}} événements de frais ont été versés à une adresse qui n'est pas la trésorerie actuelle.",
+      "mismatchBadge": "Pas la trésorerie actuelle",
+      "columns": {
+        "ledger": "Ledger",
+        "tx": "Transaction",
+        "caller": "Appelant",
+        "treasury": "Trésorerie",
+        "fee": "Frais",
+        "shares": "Parts"
+      }
+    },
     "vaultState": {
       "title": "État du coffre",
       "adapter": "Adaptateur",
@@ -119,7 +219,18 @@
       "status": "Statut",
       "active": "Actif",
       "paused": "En pause",
-      "loadError": "Impossible de charger l'état du coffre."
+      "loadError": "Impossible de charger l'état du coffre.",
+      "pause": "Mettre le coffre en pause",
+      "unpause": "Reprendre le coffre",
+      "confirmPausePrompt": "La pause arrête les nouveaux dépôts jusqu'à la reprise du coffre.",
+      "confirmUnpausePrompt": "La reprise permet aux dépôts de recommencer.",
+      "typeToConfirm": "Saisissez {{text}} pour confirmer.",
+      "buildingTx": "Préparation de la transaction...",
+      "signingTx": "En attente de la signature de votre portefeuille...",
+      "success": "L'état du coffre a été mis à jour.",
+      "viewTx": "Voir la transaction",
+      "close": "Fermer",
+      "pauseFailed": "La transaction de pause a échoué. Réessayez."
     }
   },
 
@@ -148,20 +259,53 @@
     }
   },
 
+  "errors": {
+    "depositsPaused": "Les dépôts sont suspendus. Veuillez réessayer plus tard.",
+    "insufficientShares": "Vous n'avez pas assez de parts pour ce retrait.",
+    "withdrawalSlippage": "Le retrait a renvoyé moins que votre minimum. Ajustez la tolérance de glissement et réessayez.",
+    "maxSharesExceeded": "Ce montant en USDC nécessite plus de parts que le maximum autorisé. Essayez un montant plus petit ou réessayez.",
+    "depositCapExceeded": "Ce dépôt dépasserait le plafond de dépôt du coffre. Essayez un montant plus petit.",
+    "adapterLiquidityInsufficient": "Le protocole de rendement sous-jacent ne dispose pas d'assez de liquidités disponibles pour ce retrait actuellement. Essayez un montant plus petit ou réessayez plus tard.",
+    "slippageExceeded": "Tolérance de glissement dépassée. Ajustez la tolérance et réessayez.",
+    "missingUsdcTrustline": "Votre portefeuille ne dispose pas de la ligne de confiance USDC. Ajoutez-la et réessayez.",
+    "missingTrustline": "Votre portefeuille n'a pas une ou plusieurs lignes de confiance requises. Ajoutez-les et réessayez.",
+    "trustlinesAlreadyExist": "Toutes les lignes de confiance requises sont déjà dans votre portefeuille.",
+    "depositBuildFailed": "Impossible de préparer le dépôt. Veuillez réessayer.",
+    "withdrawBuildFailed": "Impossible de préparer le retrait. Veuillez réessayer.",
+    "trustlineBuildFailed": "Impossible de préparer la transaction de ligne de confiance. Veuillez réessayer.",
+    "submitFailed": "La soumission de la transaction a échoué. Veuillez réessayer.",
+    "transactionPending": "La transaction {{hash}} a été acceptée et attend sa confirmation. Vérifiez son état avant de réessayer.",
+    "transactionOutcomeUnknown": "La confirmation de la transaction {{hash}} a expiré. Vérifiez son état avant de réessayer.",
+    "walletDisconnected": "Votre portefeuille s'est déconnecté. Reconnectez-le et réessayez.",
+    "walletDeclined": "Vous avez refusé la demande. Réessayez quand vous êtes prêt.",
+    "unknown": "Une erreur est survenue. Veuillez réessayer.",
+    "unknownWithRef": "Une erreur est survenue (réf. : {{ref}}). Veuillez réessayer.",
+    "fallbackWithRef": "{{action}} (réf. : {{ref}}). Veuillez réessayer.",
+    "walletTimeout": "Le portefeuille n'a pas répondu à temps. Sa fenêtre est peut-être derrière votre navigateur — vérifiez-la, puis réessayez.",
+    "walletCancelled": "Requête annulée."
+  },
+
   "errorBoundary": {
     "title": "Une erreur s'est produite. Veuillez recharger la page.",
-    "reload": "Recharger"
+    "reload": "Recharger",
+    "retry": "Réessayer",
+    "home": "Accueil"
   },
 
   "status": {
+    "stale": "Données obsolètes",
+    "lastUpdated": "Mis à jour",
+    "offlineBanner": "Vous êtes hors ligne. Certaines données peuvent être obsolètes.",
     "title": "État du contrat",
     "subtitle": "Vérifiez ce qui est réellement déployé et en contrôle de ce coffre, sans lire le code source ni interroger le RPC directement.",
     "network": "Réseau",
     "addresses": {
       "title": "Adresses des contrats",
       "vault": "Coffre",
+      "vaultForAsset": "Coffre {{asset}}",
       "adapter": "Adaptateur",
       "musdc": "mUSDC",
+      "shareTokenForAsset": "m{{asset}}",
       "usdc": "USDC",
       "eurc": "EURC",
       "notDeployed": "Pas encore déployé",
@@ -176,6 +320,31 @@
     "audit": {
       "title": "Audit de sécurité",
       "notYetAvailable": "Aucun audit de sécurité indépendant n'a encore été réalisé. Un rapport sera lié ici dès qu'il existera."
+    }
+  },
+
+  "activity": {
+    "title": "Activité locale",
+    "receipt": "Reçu de transaction",
+    "dismiss": "Fermer le reçu",
+    "viewTx": "Voir tx",
+    "actions": {
+      "deposit": "Déposé",
+      "withdraw": "Retiré"
+    },
+    "status": {
+      "pending": "En attente",
+      "confirmed": "Confirmé",
+      "failed": "Échec"
+    }
+  },
+
+  "a11y": {
+    "titles": {
+      "dashboard": "Tableau de bord — Meridian",
+      "status": "Statut du protocole — Meridian",
+      "admin": "Tableau de bord admin — Meridian",
+      "notFound": "Page introuvable — Meridian"
     }
   }
 }

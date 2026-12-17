@@ -34,16 +34,14 @@ test.describe("position load error", () => {
     await acknowledgeRiskDisclosure(page);
 
     await expect(
-      page.getByText(
-        "Couldn't load your position. Deposits and withdrawals still work."
-      )
+      page.getByText("Deposits and withdrawals still work.")
     ).toBeVisible();
 
     // Deposit stays usable while the position read is failing.
     await expect(page.getByTestId("vault-tab-deposit")).toBeVisible();
     await expect(page.getByTestId("vault-deposit-submit")).toBeVisible();
 
-    await page.getByRole("button", { name: "Retry" }).click();
+    await page.getByRole("button", { name: "Retry", exact: true }).click();
 
     await expect(
       page.getByText(

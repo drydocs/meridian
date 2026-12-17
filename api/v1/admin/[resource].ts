@@ -1,53 +1,111 @@
 import type { VercelRequest, VercelResponse } from "@vercel/node";
-import { handleGetAdminHistory, handleGetVaultState } from "@meridian/api-core";
+import {
+  createAdminChallenge,
+  handleGetProtectedAdminHistory,
+  handleGetTreasurySummary,
+  handleGetVaultState,
+  verifyAdminChallenge,
+} from "@meridian/api-core";
 import {
   applyCors,
   checkRateLimit,
   requireGetMethod,
+  sendResponse,
 } from "../../_lib/middleware.js";
+import { logError } from "../../_lib/logger.js";
 
-const HISTORY_CACHE_CONTROL = "public, s-maxage=30, stale-while-revalidate=120";
-
-// Consolidated from two separate files (history/vault-state) to stay under
-// Vercel's per-deployment Serverless Functions cap. URL paths are
-// unchanged: /api/v1/admin/history and /api/v1/admin/vault-state both
-// route here via the [resource].ts dynamic segment, with
-// req.query.resource set accordingly. Both are public read-only endpoints
-// (same data as the public /api/v1/vaults and /api/v1/positions routes,
-// just reshaped for the admin dashboard), so they share one auth model.
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (applyCors(req, res)) return;
   try {
-    if (!(await checkRateLimit(req, res))) return;
+    if (!(await checkRateLimit(req, res, { route: "admin" }))) return;
   } catch (err) {
-    console.error("[admin] rate limit check failed:", err);
-    return res
-      .status(503)
-      .json({ error: "Rate limiter unavailable; refusing to run" });
+    logError("admin.rate_limit_failed", req, err);
+    return sendResponse(req, res, 503, {
+      error: "Rate limiter unavailable; refusing to run",
+    });
   }
 
-  const { resource } = req.query;
+  const rawResource = req.query?.resource;
+  const resource = typeof rawResource === "string" ? rawResource : undefined;
+  if (resource === "challenge") {
+    if (req.method !== "POST") {
+      res.setHeader("Allow", "POST");
+      return sendResponse(req, res, 405, { error: "Method not allowed" });
+    }
+    const body = req.body as Record<string, unknown> | null | undefined;
+    const address =
+      typeof body?.address === "string" ? body.address : undefined;
+    if (!address)
+      return sendResponse(req, res, 400, { error: "address is required" });
+    const result = await createAdminChallenge(address);
+    if (result.error) logError("admin.challenge_failed", req, result.error);
+    return sendResponse(req, res, result.status, result.body);
+  }
+
+  if (resource === "verify") {
+    if (req.method !== "POST") {
+      res.setHeader("Allow", "POST");
+      return sendResponse(req, res, 405, { error: "Method not allowed" });
+    }
+    const body = req.body as Record<string, unknown> | null | undefined;
+    const address =
+      typeof body?.address === "string" ? body.address : undefined;
+    const challenge =
+      typeof body?.challenge === "string" ? body.challenge : undefined;
+    const signature =
+      typeof body?.signature === "string" ? body.signature : undefined;
+    if (!address || !challenge || !signature) {
+      return sendResponse(req, res, 400, {
+        error: "address, challenge and signature are required",
+      });
+    }
+    const result = await verifyAdminChallenge({
+      address,
+      challenge,
+      signature,
+    });
+    if (result.error) logError("admin.verify_failed", req, result.error);
+    return sendResponse(req, res, result.status, result.body);
+  }
 
   if (resource === "vault-state") {
     if (requireGetMethod(req, res)) return;
-    const result = await handleGetVaultState();
-    if (result.error) console.error("[admin/vault-state] error:", result.error);
+    const result = await handleGetVaultState(req.headers.authorization);
+    if (result.error) logError("admin.vault_state_failed", req, result.error);
     res.setHeader("Cache-Control", "no-store");
-    return res.status(result.status).json(result.body);
+    return sendResponse(req, res, result.status, result.body);
+  }
+
+  if (resource === "treasury") {
+    if (requireGetMethod(req, res)) return;
+    const result = await handleGetTreasurySummary(
+      req.headers.authorization,
+      req.query
+    );
+    if (result.error) logError("admin.treasury_failed", req, result.error);
+    res.setHeader("Cache-Control", "no-store");
+    return sendResponse(req, res, result.status, result.body);
   }
 
   if (resource === "history") {
     if (requireGetMethod(req, res)) return;
     const raw = req.query["vaultId"];
     const vaultId = typeof raw === "string" ? raw : undefined;
-    if (!vaultId) return res.status(400).json({ error: "vaultId is required" });
+    if (!vaultId)
+      return sendResponse(req, res, 400, { error: "vaultId is required" });
 
-    const result = await handleGetAdminHistory(vaultId);
-    if (result.status === 200) {
-      res.setHeader("Cache-Control", HISTORY_CACHE_CONTROL);
-    }
-    return res.status(result.status).json(result.body);
+    const rawCursor = req.query["cursor"];
+    if (Array.isArray(rawCursor))
+      return sendResponse(req, res, 400, { error: "Invalid cursor", vaultId });
+    const result = await handleGetProtectedAdminHistory(
+      vaultId,
+      req.headers.authorization,
+      rawCursor
+    );
+    if (result.error) logError("admin.history_failed", req, result.error);
+    res.setHeader("Cache-Control", "no-store");
+    return sendResponse(req, res, result.status, result.body);
   }
 
-  return res.status(404).json({ error: "Unknown resource" });
+  return sendResponse(req, res, 404, { error: "Unknown resource" });
 }

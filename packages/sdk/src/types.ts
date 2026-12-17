@@ -1,4 +1,17 @@
 import type { StellarNetwork } from "@meridian/stellar-sdk-helpers";
+import type { InstrumentationHooks } from "./instrumentation.js";
+import type { RetryPolicy } from "./retry.js";
+
+/** Time budgets, in milliseconds. Omitted fields keep their defaults. */
+export interface TimeoutOptions {
+  /** HTTP timeout of the Soroban RPC client. Default 12000. */
+  rpcMs?: number;
+  /**
+   * Overall budget for one SDK call attempt (all its RPC round trips).
+   * Default: none, so behaviour matches earlier releases.
+   */
+  operationMs?: number;
+}
 
 /**
  * Configuration required to connect a VaultBase instance to an on-chain
@@ -9,6 +22,12 @@ export interface VaultConfig {
   contractId: string;
   /** Stellar network context (network id, RPC URL, passphrase). */
   network: StellarNetwork;
+  /** Timeout overrides. Defaults to a 12000ms RPC timeout. */
+  timeouts?: TimeoutOptions;
+  /** Opt-in retry policy. No retries when omitted. */
+  retry?: RetryPolicy;
+  /** Optional telemetry hooks; payloads are redacted before delivery. */
+  hooks?: InstrumentationHooks;
 }
 
 /**
@@ -58,6 +77,8 @@ export interface WithdrawPreview {
   treasuryShares: bigint;
   /** USDC the caller receives. */
   assetsOut: bigint;
+  /** Maximum USDC currently liquid and withdrawable from the adapter (stroops). */
+  availableLiquidity: bigint;
 }
 
 /**
@@ -70,4 +91,38 @@ export interface AdapterInfo {
   protocol: string;
   /** Total USDC assets under management by this adapter (stroops). */
   totalAssets: bigint;
+}
+
+/**
+ * Signs a transaction XDR and returns the signed XDR. The SDK only invokes
+ * this callback: it never sees or stores a secret key.
+ */
+export type TransactionSigner = (xdr: string) => Promise<string>;
+
+/** Outcome of simulating a transaction. */
+export interface SimulationResult {
+  /** Minimum resource fee the simulation resolved, in stroops. */
+  minResourceFee: string;
+  /** Latest ledger the RPC had when it simulated. */
+  latestLedger: number;
+  /** Base64 XDR of the return value of the invocation, when it has one. */
+  returnValue?: string;
+}
+
+/** A confirmed transaction. */
+export interface TransactionResult {
+  /** Transaction hash as reported by the network. */
+  hash: string;
+  /** Always `success`: failures are thrown as typed errors. */
+  status: "success";
+  /** Ledger the transaction was included in. */
+  ledger: number;
+}
+
+/** Polling budget for `VaultClient.waitForConfirmation`. */
+export interface WaitForConfirmationOptions {
+  /** Maximum time to wait, in milliseconds. Default 60000. */
+  timeoutMs?: number;
+  /** Polling interval, in milliseconds. Default 1000. */
+  pollIntervalMs?: number;
 }

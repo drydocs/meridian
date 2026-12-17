@@ -1,6 +1,15 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import Fastify from "fastify";
-import rateLimit from "@fastify/rate-limit";
+import {
+  Account,
+  Asset,
+  Keypair,
+  Operation,
+  TransactionBuilder,
+} from "@stellar/stellar-sdk";
+import { APP_NETWORK } from "@meridian/shared";
+import { InMemoryRateLimitStore } from "@meridian/api-core";
+import { registerRateLimit } from "../rate-limit.js";
 import { positionsRoute } from "../routes/positions.js";
 import { txRoute } from "../routes/tx.js";
 import { vaultsRoute } from "../routes/vaults.js";
@@ -15,9 +24,20 @@ vi.mock("@meridian/stellar-sdk-helpers", async (importOriginal) => {
     ContractSimulationError: actual.ContractSimulationError,
     MissingTrustlineError: actual.MissingTrustlineError,
     resolvePositions: vi.fn(),
+    getLatestLedgerSequence: vi.fn(async () => 100),
     buildDepositTx: vi.fn(),
     buildWithdrawTx: vi.fn(),
+    buildWithdrawAssetsTx: vi.fn(),
     buildAddTrustlineTx: vi.fn(),
+    buildSetPausedTx: vi.fn(),
+    // Prices the slippage floor when a build request omits its minimum.
+    quoteVaultAction: vi.fn(async ({ action }: { action: string }) => ({
+      action,
+      fee: "0",
+      ledger: 100,
+      recommendedMinimum: action === "deposit" ? "9.9" : "4.9",
+      slippageBps: 50,
+    })),
     submitTx: vi.fn(),
     fetchAllVaults: fetchAllVaultsMock,
     fetchVaultsWithCache: vi.fn(async (...args: unknown[]) => ({
@@ -71,15 +91,20 @@ vi.mock("@meridian/stellar-sdk-helpers", async (importOriginal) => {
 });
 
 import {
+  getLatestLedgerSequence,
   resolvePositions,
   buildDepositTx,
   buildWithdrawTx,
+  buildWithdrawAssetsTx,
   buildAddTrustlineTx,
+  buildSetPausedTx,
+  quoteVaultAction,
   submitTx,
   fetchAllVaults,
   selectBestVault,
   getPositionHistory,
 } from "@meridian/stellar-sdk-helpers";
+import { resetPositionReadCacheForTesting } from "@meridian/api-core";
 
 const WALLET = "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5";
 
@@ -92,7 +117,16 @@ function buildApp() {
   return app;
 }
 
-beforeEach(() => vi.clearAllMocks());
+beforeEach(() => {
+  vi.clearAllMocks();
+  resetPositionReadCacheForTesting();
+  vi.stubEnv("UPSTASH_REDIS_REST_URL", "");
+  vi.stubEnv("UPSTASH_REDIS_REST_TOKEN", "");
+  vi.stubEnv("UPSTASH_REDIS_REST_KV_REST_API_URL", "");
+  vi.stubEnv("UPSTASH_REDIS_REST_KV_REST_API_TOKEN", "");
+  vi.mocked(getLatestLedgerSequence).mockResolvedValue(100);
+});
+afterEach(() => vi.unstubAllEnvs());
 
 describe("GET /health", () => {
   it("returns 200 with status ok", async () => {
@@ -123,6 +157,62 @@ describe("GET /api/v1/positions/:publicKey", () => {
     });
     expect(res.statusCode).toBe(200);
     expect(res.json()).toMatchObject({ positions: pos });
+    expect(res.headers.etag).toMatch(/^"[a-f0-9]{64}"$/);
+  });
+
+  it("returns 304 for a matching If-None-Match header", async () => {
+    const app = buildApp();
+    vi.mocked(resolvePositions).mockResolvedValue([]);
+    const first = await app.inject({
+      method: "GET",
+      url: `/api/v1/positions/${WALLET}`,
+    });
+    const second = await app.inject({
+      method: "GET",
+      url: `/api/v1/positions/${WALLET}`,
+      headers: { "if-none-match": first.headers.etag as string },
+    });
+    expect(second.statusCode).toBe(304);
+    expect(second.headers.etag).toBe(first.headers.etag);
+    expect(resolvePositions).toHaveBeenCalledOnce();
+  });
+
+  it("omits ETag and does not cache partial position reads", async () => {
+    const app = buildApp();
+    vi.mocked(resolvePositions)
+      .mockImplementationOnce(async (_publicKey, _network, options) => {
+        options?.onVaultError?.(new Error("vault RPC down"));
+        return [];
+      })
+      .mockResolvedValueOnce([]);
+
+    const partial = await app.inject({
+      method: "GET",
+      url: `/api/v1/positions/${WALLET}`,
+    });
+    expect(partial.statusCode).toBe(200);
+    expect(partial.headers.etag).toBeUndefined();
+
+    const complete = await app.inject({
+      method: "GET",
+      url: `/api/v1/positions/${WALLET}`,
+    });
+    expect(resolvePositions).toHaveBeenCalledTimes(2);
+    expect(complete.headers.etag).toMatch(/^"[a-f0-9]{64}"$/);
+  });
+
+  it("accepts refresh=true to bypass the cached positions", async () => {
+    const app = buildApp();
+    vi.mocked(resolvePositions).mockResolvedValue([]);
+    await app.inject({
+      method: "GET",
+      url: `/api/v1/positions/${WALLET}`,
+    });
+    await app.inject({
+      method: "GET",
+      url: `/api/v1/positions/${WALLET}?refresh=true`,
+    });
+    expect(resolvePositions).toHaveBeenCalledTimes(2);
   });
 
   it("returns 400 for an invalid public key", async () => {
@@ -208,7 +298,11 @@ describe("POST /api/v1/tx/deposit", () => {
 
   it("returns 200 with xdr and fee from the SDK", async () => {
     const app = buildApp();
-    vi.mocked(buildDepositTx).mockResolvedValue({ xdr: "TXXDR", fee: "100" });
+    vi.mocked(buildDepositTx).mockResolvedValue({
+      xdr: "TXXDR",
+      fee: "100",
+      simulationResult: "95000000",
+    });
 
     const res = await app.inject({
       method: "POST",
@@ -220,9 +314,62 @@ describe("POST /api/v1/tx/deposit", () => {
     expect(res.json()).toMatchObject({ xdr: "TXXDR", fee: "100" });
   });
 
+  it("builds once for a repeated Idempotency-Key and replays the response", async () => {
+    const app = buildApp();
+    vi.mocked(buildDepositTx).mockClear();
+    vi.mocked(buildDepositTx).mockResolvedValue({
+      xdr: "TXXDR",
+      fee: "100",
+      simulationResult: "95000000",
+    });
+    const request = () =>
+      app.inject({
+        method: "POST",
+        url: "/api/v1/tx/deposit",
+        headers: {
+          "content-type": "application/json",
+          "idempotency-key": "local-deposit-1",
+        },
+        body: JSON.stringify(validBody),
+      });
+
+    const first = await request();
+    const replay = await request();
+
+    expect(replay.statusCode).toBe(200);
+    expect(replay.json()).toEqual(first.json());
+    expect(buildDepositTx).toHaveBeenCalledTimes(1);
+  });
+
+  it("rejects a reused Idempotency-Key with a different body", async () => {
+    const app = buildApp();
+    vi.mocked(buildDepositTx).mockResolvedValue({
+      xdr: "TXXDR",
+      fee: "100",
+      simulationResult: "95000000",
+    });
+    const post = (amount: string) =>
+      app.inject({
+        method: "POST",
+        url: "/api/v1/tx/deposit",
+        headers: {
+          "content-type": "application/json",
+          "idempotency-key": "local-deposit-2",
+        },
+        body: JSON.stringify({ ...validBody, amount }),
+      });
+
+    await post("10");
+    expect((await post("11")).statusCode).toBe(409);
+  });
+
   it("forwards min_shares_out when provided", async () => {
     const app = buildApp();
-    vi.mocked(buildDepositTx).mockResolvedValue({ xdr: "TXXDR", fee: "100" });
+    vi.mocked(buildDepositTx).mockResolvedValue({
+      xdr: "TXXDR",
+      fee: "100",
+      simulationResult: "95000000",
+    });
 
     await app.inject({
       method: "POST",
@@ -291,6 +438,7 @@ describe("POST /api/v1/tx/withdraw", () => {
     vi.mocked(buildWithdrawTx).mockResolvedValue({
       xdr: "WITHDRAWXDR",
       fee: "100",
+      simulationResult: "49500000",
     });
 
     const res = await app.inject({
@@ -308,6 +456,7 @@ describe("POST /api/v1/tx/withdraw", () => {
     vi.mocked(buildWithdrawTx).mockResolvedValue({
       xdr: "WITHDRAWXDR",
       fee: "100",
+      simulationResult: "49500000",
     });
 
     await app.inject({
@@ -350,6 +499,129 @@ describe("POST /api/v1/tx/withdraw", () => {
       body: JSON.stringify(validBody),
     });
     expect(res.statusCode).toBe(500);
+  });
+});
+
+describe("POST /api/v1/tx/withdraw-assets", () => {
+  const validBody = {
+    walletAddress: WALLET,
+    vaultId: "blend-usdc-fixed",
+    assets: "5",
+    max_shares_in: "5.1",
+  };
+
+  it("returns 200 with xdr and fee from the SDK", async () => {
+    const app = buildApp();
+    vi.mocked(buildWithdrawAssetsTx).mockResolvedValue({
+      xdr: "WITHDRAWASSETSXDR",
+      fee: "100",
+      simulationResult: "50000000",
+    });
+
+    const res = await app.inject({
+      method: "POST",
+      url: "/api/v1/tx/withdraw-assets",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(validBody),
+    });
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toMatchObject({
+      xdr: "WITHDRAWASSETSXDR",
+      simulationResult: "50000000",
+    });
+    expect(buildWithdrawAssetsTx).toHaveBeenCalledWith(
+      "blend-usdc-fixed",
+      WALLET,
+      "5",
+      "5.1",
+      expect.anything()
+    );
+  });
+
+  it("returns 400 for a missing assets field", async () => {
+    const app = buildApp();
+    const res = await app.inject({
+      method: "POST",
+      url: "/api/v1/tx/withdraw-assets",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        walletAddress: WALLET,
+        vaultId: "blend-usdc-fixed",
+      }),
+    });
+    expect(res.statusCode).toBe(400);
+    expect(buildWithdrawAssetsTx).not.toHaveBeenCalled();
+  });
+
+  it("returns 500 when the SDK throws", async () => {
+    const app = buildApp();
+    vi.mocked(buildWithdrawAssetsTx).mockRejectedValue(new Error("boom"));
+
+    const res = await app.inject({
+      method: "POST",
+      url: "/api/v1/tx/withdraw-assets",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(validBody),
+    });
+    expect(res.statusCode).toBe(500);
+  });
+});
+
+describe("POST /api/v1/tx/set-paused", () => {
+  const body = {
+    walletAddress: WALLET,
+    vaultId: "meridian-usdc",
+    paused: true,
+  };
+  const post = (app: ReturnType<typeof buildApp>, payload: unknown) =>
+    app.inject({
+      method: "POST",
+      url: "/api/v1/tx/set-paused",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+
+  it("returns 200 with the unsigned transaction from the SDK", async () => {
+    const app = buildApp();
+    vi.mocked(buildSetPausedTx).mockResolvedValue({
+      xdr: "PAUSEXDR",
+      fee: "100",
+    });
+
+    const res = await post(app, body);
+
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toEqual({ xdr: "PAUSEXDR", fee: "100" });
+    expect(buildSetPausedTx).toHaveBeenCalledWith(
+      "meridian-usdc",
+      WALLET,
+      true,
+      expect.anything()
+    );
+  });
+
+  it("returns 400 when paused is not a boolean", async () => {
+    const app = buildApp();
+    const res = await post(app, { ...body, paused: "yes" });
+    expect(res.statusCode).toBe(400);
+  });
+
+  it("returns 500 when the SDK throws", async () => {
+    const app = buildApp();
+    vi.mocked(buildSetPausedTx).mockRejectedValue(
+      new Error("vault lookup failed")
+    );
+    const res = await post(app, body);
+    expect(res.statusCode).toBe(500);
+  });
+
+  it("answers 405 for a GET", async () => {
+    const app = buildApp();
+    const res = await app.inject({
+      method: "GET",
+      url: "/api/v1/tx/set-paused",
+    });
+    expect(res.statusCode).toBe(405);
   });
 });
 
@@ -445,6 +717,64 @@ describe("POST /api/v1/tx/submit", () => {
   });
 });
 
+describe("POST /api/v1/tx/quote", () => {
+  const body = {
+    action: "deposit",
+    walletAddress: WALLET,
+    vaultId: "blend-usdc-fixed",
+    amount: "10",
+  };
+
+  it("returns 200 with the quote from the SDK", async () => {
+    const app = buildApp();
+    const res = await app.inject({
+      method: "POST",
+      url: "/api/v1/tx/quote",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toMatchObject({
+      action: "deposit",
+      recommendedMinimum: "9.9",
+    });
+  });
+
+  it("returns 400 when a deposit quote has no amount", async () => {
+    const app = buildApp();
+    const res = await app.inject({
+      method: "POST",
+      url: "/api/v1/tx/quote",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ ...body, amount: undefined }),
+    });
+    expect(res.statusCode).toBe(400);
+    expect(res.json()).toHaveProperty("error");
+  });
+
+  it("returns 500 and hides the cause when the quote simulation fails", async () => {
+    const app = buildApp();
+    vi.mocked(quoteVaultAction).mockRejectedValueOnce(new Error("rpc down"));
+    const res = await app.inject({
+      method: "POST",
+      url: "/api/v1/tx/quote",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    expect(res.statusCode).toBe(500);
+    expect(res.json()).toEqual({
+      error: "Failed to simulate transaction quote",
+    });
+  });
+
+  it("rejects GET with 405", async () => {
+    const app = buildApp();
+    const res = await app.inject({ method: "GET", url: "/api/v1/tx/quote" });
+    expect(res.statusCode).toBe(405);
+    expect(res.headers.allow).toBe("POST");
+  });
+});
+
 describe("GET /api/v1/vaults", () => {
   it("returns 200 with vault list and recommendedVaultId", async () => {
     const app = buildApp();
@@ -487,47 +817,145 @@ describe("GET /api/v1/vaults", () => {
   });
 });
 
-describe("rate limiting on /api/v1/tx", () => {
-  it("shares one 100 request budget across tx routes", async () => {
+describe("rate limiting policies", () => {
+  function buildLimitedApp(store = new InMemoryRateLimitStore()) {
     const app = Fastify({ logger: false });
-    await app.register(rateLimit, { max: 100, timeWindow: "1 minute" });
+    registerRateLimit(app, store);
     app.register(txRoute, { prefix: "/api/v1/tx" });
-    await app.ready();
+    app.register(vaultsRoute, { prefix: "/api/v1/vaults" });
+    return app;
+  }
 
-    vi.mocked(buildDepositTx).mockResolvedValue({ xdr: "TXXDR", fee: "100" });
-    vi.mocked(buildWithdrawTx).mockResolvedValue({
-      xdr: "WITHDRAWXDR",
-      fee: "100",
-    });
-
-    const deposit = {
+  function deposit(wallet: string) {
+    return {
       method: "POST" as const,
       url: "/api/v1/tx/deposit",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
-        walletAddress: WALLET,
+        walletAddress: wallet,
         vaultId: "blend-usdc-fixed",
         amount: "10",
         riskAcknowledged: true,
       }),
     };
-    const withdraw = {
-      method: "POST" as const,
-      url: "/api/v1/tx/withdraw",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({
-        walletAddress: WALLET,
-        vaultId: "blend-usdc-fixed",
-        shares: "5",
-      }),
-    };
+  }
 
-    for (let i = 0; i < 50; i++) {
-      expect((await app.inject(deposit)).statusCode).toBe(200);
-      expect((await app.inject(withdraw)).statusCode).toBe(200);
+  function signedSubmit(signer: Keypair) {
+    const tx = new TransactionBuilder(new Account(signer.publicKey(), "1"), {
+      fee: "100",
+      networkPassphrase: APP_NETWORK.passphrase,
+    })
+      .addOperation(
+        Operation.payment({
+          destination: signer.publicKey(),
+          asset: Asset.native(),
+          amount: "1",
+        })
+      )
+      .setTimeout(30)
+      .build();
+    tx.sign(signer);
+    return {
+      method: "POST" as const,
+      url: "/api/v1/tx/submit",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ xdr: tx.toXDR() }),
+    };
+  }
+
+  beforeEach(() => {
+    vi.mocked(buildDepositTx).mockResolvedValue({
+      xdr: "TXXDR",
+      fee: "100",
+      simulationResult: "95000000",
+    });
+    vi.mocked(submitTx).mockResolvedValue({
+      hash: "abc123",
+      status: "SUCCESS",
+      ledger: 42,
+    });
+  });
+
+  it("blocks a signed wallet after its submit limit even when the IP changes", async () => {
+    const app = buildLimitedApp();
+    await app.ready();
+    const signer = Keypair.random();
+
+    for (let i = 0; i < 5; i++) {
+      const res = await app.inject({
+        ...signedSubmit(signer),
+        remoteAddress: `10.0.0.${i}`,
+      });
+      expect(res.statusCode).toBe(200);
     }
 
-    expect((await app.inject(deposit)).statusCode).toBe(429);
+    const blocked = await app.inject({
+      ...signedSubmit(signer),
+      remoteAddress: "10.0.1.1",
+    });
+
+    expect(blocked.statusCode).toBe(429);
+    expect(blocked.headers["ratelimit-limit"]).toBe("5");
+    expect(blocked.headers["retry-after"]).toBeDefined();
+  });
+
+  it("does not let one wallet block another wallet", async () => {
+    const app = buildLimitedApp();
+    await app.ready();
+    const signer = Keypair.random();
+    const otherSigner = Keypair.random();
+
+    for (let i = 0; i < 5; i++) {
+      await app.inject({
+        ...signedSubmit(signer),
+        remoteAddress: `10.1.0.${i}`,
+      });
+    }
+
+    const blocked = await app.inject({
+      ...signedSubmit(signer),
+      remoteAddress: "10.1.1.1",
+    });
+    const allowed = await app.inject({
+      ...signedSubmit(otherSigner),
+      remoteAddress: "10.1.1.2",
+    });
+
+    expect(blocked.statusCode).toBe(429);
+    expect(allowed.statusCode).toBe(200);
+  });
+
+  it("keeps transaction builds IP-only, ignoring the named wallet", async () => {
+    const app = buildLimitedApp();
+    await app.ready();
+
+    for (let i = 0; i < 20; i++) {
+      const res = await app.inject({
+        ...deposit(WALLET),
+        remoteAddress: `10.2.0.${i}`,
+      });
+      expect(res.statusCode).toBe(200);
+    }
+  });
+
+  it("keeps transaction budgets separate from read budgets and emits headers", async () => {
+    vi.stubEnv("RATE_LIMIT_TX_BUILD_LIMIT", "2");
+    vi.mocked(fetchAllVaults).mockResolvedValue([] as never);
+    const app = buildLimitedApp();
+    await app.ready();
+
+    const first = await app.inject(deposit(WALLET));
+    expect(first.statusCode).toBe(200);
+    expect(first.headers["ratelimit-limit"]).toBe("2");
+    expect(first.headers["ratelimit-remaining"]).toBe("1");
+    expect(first.headers["ratelimit-policy"]).toBe("2;w=60");
+
+    expect((await app.inject(deposit(WALLET))).statusCode).toBe(200);
+    expect((await app.inject(deposit(WALLET))).statusCode).toBe(429);
+
+    const read = await app.inject({ method: "GET", url: "/api/v1/vaults" });
+    expect(read.statusCode).toBe(200);
+    expect(read.headers["ratelimit-limit"]).toBe("100");
   });
 });
 
@@ -579,5 +1007,38 @@ describe("GET /api/v1/vaults/:vaultId", () => {
     expect(res.statusCode).toBe(405);
     expect(res.headers.allow).toBe("GET");
     expect(fetchAllVaults).not.toHaveBeenCalled();
+  });
+});
+
+describe("method guards on positions routes", () => {
+  it.each([
+    `/api/v1/positions/${WALLET}`,
+    `/api/v1/positions/${WALLET}/history`,
+  ])("rejects non-GET methods on %s with 405", async (url) => {
+    const app = buildApp();
+    const res = await app.inject({ method: "POST", url });
+    expect(res.statusCode).toBe(405);
+    expect(res.headers.allow).toBe("GET");
+    expect(resolvePositions).not.toHaveBeenCalled();
+    expect(getPositionHistory).not.toHaveBeenCalled();
+  });
+});
+
+describe("method guards on tx routes", () => {
+  it.each([
+    "deposit",
+    "withdraw",
+    "withdraw-assets",
+    "add-trustline",
+    "submit",
+  ])("rejects GET on /api/v1/tx/%s with 405", async (route) => {
+    const app = buildApp();
+    const res = await app.inject({
+      method: "GET",
+      url: `/api/v1/tx/${route}`,
+    });
+    expect(res.statusCode).toBe(405);
+    expect(res.headers.allow).toBe("POST");
+    expect(submitTx).not.toHaveBeenCalled();
   });
 });

@@ -1,0 +1,160 @@
+{
+  "exceptions": [
+    {
+      "module": "minimatch",
+      "ids": [
+        "GHSA-3ppc-4f35-3m26",
+        "GHSA-7r86-cg39-jmmj",
+        "GHSA-23c5-xmqv-rm74"
+      ],
+      "owner": "maintainers",
+      "expires": "2027-12-31",
+      "reason": "Development-only dependency. The patched release requires a dependency refresh tracked outside this detection-only gate."
+    },
+    {
+      "module": "undici",
+      "ids": [
+        "GHSA-vrm6-8vpv-qv8q",
+        "GHSA-v9p9-hfj2-hcw8",
+        "GHSA-4cwx-7wf7-3272",
+        "GHSA-rfgv-xxqx-mfg5",
+        "GHSA-w293-vg96-wgc3",
+        "GHSA-xjj6-f33q-929c",
+        "GHSA-4w7w-5xrc-9h26",
+        "GHSA-2m5v-pch6-74hx",
+        "GHSA-qrxm-fqhp-jwvm",
+        "GHSA-vxpw-j846-p89q"
+      ],
+      "owner": "maintainers",
+      "expires": "2027-12-31",
+      "reason": "Development-only dependency. The patched release requires a dependency refresh tracked outside this detection-only gate."
+    },
+    {
+      "module": "js-yaml",
+      "ids": [
+        "GHSA-52cp-r559-cp3m",
+        "GHSA-5p4m-2wfm-xmqj",
+        "GHSA-2883-xcg3-v3hh"
+      ],
+      "owner": "maintainers",
+      "expires": "2027-12-31",
+      "reason": "Development-only dependency. The patched release requires a dependency refresh tracked outside this detection-only gate."
+    },
+    {
+      "module": "browserslist",
+      "ids": ["GHSA-c83g-rgw3-j3cx", "GHSA-73wf-gq98-2v4g"],
+      "owner": "maintainers",
+      "expires": "2027-12-31",
+      "reason": "Development-only dependency. The patched release requires a dependency refresh tracked outside this detection-only gate."
+    },
+    {
+      "module": "toml",
+      "ids": [
+        "GHSA-82x6-q7mm-w9cf",
+        "GHSA-v5mp-jgw5-2x6j",
+        "GHSA-4qx8-w7c3-pj3p",
+        "GHSA-9j65-hcg3-gc64",
+        "GHSA-9qmh-m7c6-f92p",
+        "GHSA-h895-cgqg-jf52"
+      ],
+      "owner": "maintainers",
+      "expires": "2027-12-31",
+      "reason": "Transitive dependency of @stellar/stellar-sdk. The patched release requires a major SDK upgrade tracked outside this detection-only gate."
+    },
+    {
+      "module": "smol-toml",
+      "ids": ["GHSA-7w5x-hrqm-74c2"],
+      "owner": "maintainers",
+      "expires": "2027-12-31",
+      "reason": "Transitive dependency of @stellar/stellar-sdk. The patched release requires a major SDK upgrade tracked outside this detection-only gate."
+    },
+    {
+      "module": "axios",
+      "ids": [
+        "GHSA-c29m-xwm3-cm6r",
+        "GHSA-mghh-pgcx-3jjj",
+        "GHSA-x97p-jq2g-jp4f",
+        "GHSA-3pq3-5fj3-cg6v",
+        "GHSA-542g-h47m-68v8",
+        "GHSA-m8m8-qj5v-23w3",
+        "GHSA-r4gj-5m52-g5wh"
+      ],
+      "owner": "maintainers",
+      "expires": "2027-12-31",
+      "reason": "Transitive dependency of @stellar/stellar-sdk. The patched release requires a major SDK upgrade tracked outside this detection-only gate."
+    },
+    {
+      "module": "@fastify/busboy",
+      "ids": ["GHSA-x8mw-p69m-v3mx"],
+      "owner": "maintainers",
+      "expires": "2027-12-31",
+      "reason": "Transitive dependency of the local Fastify server. The patched release requires a dependency refresh tracked outside this detection-only gate."
+    },
+    {
+      "module": "@vue/server-renderer",
+      "ids": ["GHSA-g2v6-rqmx-r4w6"],
+      "owner": "maintainers",
+      "expires": "2027-12-31",
+      "reason": "Development-only dependency. The patched release requires a dependency refresh tracked outside this detection-only gate."
+    },
+    {
+      "module": "follow-redirects",
+      "ids": [
+        "GHSA-q3jh-wrc6-jgq8",
+        "GHSA-8r9p-f939-6h3c",
+        "GHSA-mrwp-f3q8-3g9p"
+      ],
+      "owner": "maintainers",
+      "expires": "2027-12-31",
+      "reason": "Transitive dependency of @stellar/stellar-sdk. The patched release requires a major SDK upgrade tracked outside this detection-only gate."
+    },
+    {
+      "module": "vite",
+      "ids": ["GHSA-587h-7wmj-h5pm"],
+      "owner": "maintainers",
+      "expires": "2027-12-31",
+      "reason": "Development-only dependency. The patched release requires a dependency refresh tracked outside this detection-only gate."
+    },
+    {
+      "module": "zod",
+      "ids": ["GHSA-mrhx-c7xc-m3w5"],
+      "owner": "maintainers",
+      "expires": "2027-12-31",
+      "reason": "Development-only dependency. The patched release requires a dependency refresh tracked outside this detection-only gate."
+    },
+    {
+      "module": "tar",
+      "ids": [
+        "GHSA-25mm-r35j-6hgm",
+        "GHSA-3wwj-8j6r-q339",
+        "GHSA-4pf9-5fpx-xmr6",
+        "GHSA-6wwr-g865-f46r",
+        "GHSA-72fp-85cc-g945",
+        "GHSA-7c32-79xj-j3jp",
+        "GHSA-98v3-7xjr-fg83",
+        "GHSA-9hmx-4f52-v64x",
+        "GHSA-ffhw-4r4q-5cwv",
+        "GHSA-gvrf-jx37-rjv5",
+        "GHSA-hqgx-p3r3-2cfg",
+        "GHSA-jmj2-9c5q-vw73",
+        "GHSA-mhqm-9wj8-w7r4",
+        "GHSA-mpg7-vg3p-wc3m",
+        "GHSA-ph3c-p786-j4rp",
+        "GHSA-qv2w-fc3h-pm27",
+        "GHSA-rgjp-p5j7-w36x",
+        "GHSA-wpwg-r92p-fjjh",
+        "GHSA-xm6h-2993-3ch9"
+      ],
+      "owner": "maintainers",
+      "expires": "2027-12-31",
+      "reason": "Build-time dependency of @vercel/node (through @vercel/nft and node-pre-gyp), which unpacks archives during the Vercel build and is not part of a request path. The fix is tar 8, which the current @vercel/node release does not use."
+    },
+    {
+      "module": "cross-spawn",
+      "ids": ["GHSA-ghv9-86vm-4v8m", "GHSA-m6qr-m48x-3xhh"],
+      "owner": "maintainers",
+      "expires": "2027-12-31",
+      "reason": "Development-only dependency of eslint. It spawns local lint tooling and runs no untrusted arguments. The patched release needs an eslint dependency refresh."
+    }
+  ]
+}

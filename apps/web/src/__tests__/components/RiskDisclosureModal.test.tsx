@@ -75,8 +75,10 @@ describe("RiskDisclosureModal", () => {
 });
 
 describe("RiskDisclosureModal focus management", () => {
+  let trigger: HTMLButtonElement | undefined;
+
   function renderWithTrigger() {
-    const trigger = document.createElement("button");
+    trigger = document.createElement("button");
     trigger.textContent = "open";
     document.body.appendChild(trigger);
     trigger.focus();
@@ -85,7 +87,7 @@ describe("RiskDisclosureModal focus management", () => {
   }
 
   afterEach(() => {
-    document.body.innerHTML = "";
+    trigger?.remove();
   });
 
   it("moves focus into the dialog when it opens", () => {
@@ -167,5 +169,25 @@ describe("RiskDisclosureModal focus management", () => {
     unmount();
 
     expect(document.activeElement).toBe(trigger);
+  });
+
+  it("locks body scroll while open and restores on unmount", () => {
+    document.body.style.overflow = "auto";
+    const { unmount } = renderModal();
+    expect(document.body.style.overflow).toBe("hidden");
+
+    unmount();
+    expect(document.body.style.overflow).toBe("auto");
+  });
+
+  it("exposes aria-describedby pointing to the description", () => {
+    renderModal();
+    const dialog = screen.getByRole("dialog");
+    expect(dialog.getAttribute("aria-describedby")).toBe(
+      "risk-disclosure-desc"
+    );
+    expect(document.getElementById("risk-disclosure-desc")?.textContent).toBe(
+      "riskDisclosure.description"
+    );
   });
 });

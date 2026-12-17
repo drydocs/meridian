@@ -152,6 +152,57 @@ export interface GetAdminActionHistoryOptions {
    * otherwise keep paging until `maxPages`. Unbounded when omitted.
    */
   scanTimeoutMs?: number;
+  /**
+   * Opaque cursor from a previous page's `nextCursor`. The scan resumes
+   * after the last operation that page examined. Throws
+   * `InvalidAdminHistoryCursorError` before any request when malformed.
+   */
+  cursor?: string | null;
+}
+
+/** One page of admin actions and where the next page starts. */
+export interface AdminActionHistoryPage {
+  actions: AdminAction[];
+  /** Opaque cursor for the next page, or null when the scan is exhausted. */
+  nextCursor: string | null;
+}
+
+/** The caller passed a cursor that this module did not issue. */
+export class InvalidAdminHistoryCursorError extends Error {
+  constructor() {
+    super("Invalid cursor");
+    this.name = "InvalidAdminHistoryCursorError";
+  }
+}
+
+// Horizon operation paging tokens are decimal strings; anything else cannot
+// have come from `encodeCursor` and is never forwarded to Horizon.
+const PAGING_TOKEN_PATTERN = /^\d{1,40}$/;
+
+function encodeCursor(pagingToken: string): string {
+  return Buffer.from(JSON.stringify({ p: pagingToken }), "utf8").toString(
+    "base64url"
+  );
+}
+
+function decodeCursor(cursor: string): string {
+  let pagingToken: unknown;
+  try {
+    pagingToken = (
+      JSON.parse(Buffer.from(cursor, "base64url").toString("utf8")) as {
+        p?: unknown;
+      } | null
+    )?.p;
+  } catch {
+    throw new InvalidAdminHistoryCursorError();
+  }
+  if (
+    typeof pagingToken !== "string" ||
+    !PAGING_TOKEN_PATTERN.test(pagingToken)
+  ) {
+    throw new InvalidAdminHistoryCursorError();
+  }
+  return pagingToken;
 }
 
 // Matches the other HTTP call sites in this package (keeper-state.ts,
@@ -164,7 +215,28 @@ export async function getAdminActionHistory(
   vaultContractId: string,
   options: GetAdminActionHistoryOptions = {}
 ): Promise<AdminAction[]> {
-  const { limit = 50, maxPages = 20, pageTimeoutMs, scanTimeoutMs } = options;
+  return (await getAdminActionHistoryPage(network, vaultContractId, options))
+    .actions;
+}
+
+/**
+ * Like `getAdminActionHistory`, but also returns a `nextCursor` so a caller
+ * can continue the scan. The cursor points at the last operation this call
+ * examined, so a continuation neither repeats nor skips an action even when
+ * the limit is reached part-way through a Horizon page.
+ */
+export async function getAdminActionHistoryPage(
+  network: StellarNetwork,
+  vaultContractId: string,
+  options: GetAdminActionHistoryOptions = {}
+): Promise<AdminActionHistoryPage> {
+  const {
+    limit = 50,
+    maxPages = 20,
+    pageTimeoutMs,
+    scanTimeoutMs,
+    cursor: startCursor,
+  } = options;
   const pageTimeout = pageTimeoutMs ?? DEFAULT_HORIZON_PAGE_TIMEOUT_MS;
   const { baseUrl } = buildHorizonServer(network.network);
   const scanSignal =
@@ -172,7 +244,14 @@ export async function getAdminActionHistory(
       ? undefined
       : AbortSignal.timeout(scanTimeoutMs);
   const actions: AdminAction[] = [];
-  let cursor: string | undefined;
+  // Decoded before the first request: a malformed cursor must not reach Horizon.
+  let cursor: string | undefined = startCursor
+    ? decodeCursor(startCursor)
+    : undefined;
+  // Paging token of the last operation examined, and whether the scan ran out
+  // of operations rather than stopping on a budget.
+  let lastExamined: string | undefined = cursor;
+  let exhausted = false;
   let pages = 0;
 
   while (actions.length < limit && pages < maxPages) {
@@ -215,8 +294,17 @@ export async function getAdminActionHistory(
     };
 
     const records = data._embedded?.records ?? [];
+    if (records.length === 0) {
+      exhausted = true;
+      break;
+    }
+    let pageConsumed = true;
     for (const record of records) {
-      if (actions.length >= limit) break;
+      if (actions.length >= limit) {
+        pageConsumed = false;
+        break;
+      }
+      lastExamined = record.paging_token;
 
       const params = record.parameters ?? [];
       if (params.length < 2) continue;
@@ -262,12 +350,21 @@ export async function getAdminActionHistory(
 
     pages++;
     const nextLink = data._links?.next?.href;
-    if (!nextLink) break;
+    if (!nextLink) {
+      exhausted = pageConsumed;
+      break;
+    }
     const nextUrl = new URL(nextLink, baseUrl);
     cursor = nextUrl.searchParams.get("cursor") ?? undefined;
   }
 
-  return actions;
+  return {
+    actions,
+    nextCursor:
+      exhausted || lastExamined === undefined
+        ? null
+        : encodeCursor(lastExamined),
+  };
 }
 
 /* ───────────────────────────────────────────────────────────────────────────
@@ -289,6 +386,10 @@ export interface RpcAdminAction {
   ledgerSequence: number;
   /** Approximate wall-clock time if the RPC response includes it. */
   timestamp?: Date;
+  /** Hash of the transaction that emitted the event, when the RPC reports it. */
+  txHash?: string;
+  /** Position of the event within its transaction, parsed from the RPC event id. */
+  eventIndex?: number;
   /** Topic-parsed payload. */
   payload: RpcAdminActionPayload;
 }
@@ -319,6 +420,8 @@ export interface RpcAdminHistoryOptions {
  */
 const ADMIN_TOPIC_XDR: string = xdr.ScVal.scvSymbol("admin").toXDR("base64");
 
+const ADMIN_EVENT_SCHEMA_VERSION = 1;
+
 /**
  * Reads vault admin actions from RPC `getEvents` instead of paging through
  * Horizon's global invocation history.
@@ -336,14 +439,20 @@ export async function getRpcAdminHistory(
   const limit = options.limit ?? 200;
 
   // Soroban RPC's getEvents topic filter matches an event's topic array by
-  // exact segment count; a shorter filter does not match a longer one. The
-  // vault's admin events all carry two segments — (admin, <action>) — so the
-  // filter needs a second, wildcarded position to match them at all.
+  // exact segment count; a shorter filter does not match a longer one. Query
+  // both the legacy (admin, <action>) shape and the versioned
+  // (admin, <action>, <schema_version>) shape so pre-upgrade history remains
+  // visible alongside new events.
   const filters: rpc.Api.EventFilter[] = [
     {
       type: "contract",
       contractIds: [vaultContractId],
       topics: [[ADMIN_TOPIC_XDR, "*"]],
+    },
+    {
+      type: "contract",
+      contractIds: [vaultContractId],
+      topics: [[ADMIN_TOPIC_XDR, "*", "*"]],
     },
   ];
 
@@ -358,9 +467,28 @@ export async function getRpcAdminHistory(
       });
 
   const actions: RpcAdminAction[] = [];
+  const skippedVersions = new Map<number, number>();
   for (const event of response.events ?? []) {
     const parsed = parseAdminEvent(event);
-    if (parsed) actions.push(parsed);
+    if (parsed) {
+      actions.push(parsed);
+      continue;
+    }
+
+    const schema = readSchemaStatus(event);
+    if (!schema.supported && schema.version !== null) {
+      skippedVersions.set(
+        schema.version,
+        (skippedVersions.get(schema.version) ?? 0) + 1
+      );
+    }
+  }
+
+  for (const [version, count] of skippedVersions) {
+    console.warn(
+      `[admin-history] skipped ${count} admin event${count === 1 ? "" : "s"} with unsupported schema version ${version}`,
+      { version, count }
+    );
   }
 
   return { actions, nextCursor: response.cursor };
@@ -370,11 +498,14 @@ export async function getRpcAdminHistory(
  * Converts one RPC event into an {@link RpcAdminAction}, or `null` when the
  * event is not a recognised admin action.
  *
- * The vault emits `(admin, <action>)` topics, so `topic[0]` is the constant
- * `admin` symbol and `topic[1]` carries the action. The event value is already
- * a decoded `xdr.ScVal`, so no base64 round-trip is needed.
+ * The vault emits `(admin, <action>)` legacy topics or
+ * `(admin, <action>, <schema_version>)` versioned topics, so `topic[0]` is the
+ * constant `admin` symbol and `topic[1]` carries the action. The event value
+ * is already a decoded `xdr.ScVal`, so no base64 round-trip is needed.
  */
 function parseAdminEvent(event: rpc.Api.EventResponse): RpcAdminAction | null {
+  if (!readSchemaStatus(event).supported) return null;
+
   const action = parseTopicAction(event.topic[1]);
   if (!action) return null;
 
@@ -383,6 +514,10 @@ function parseAdminEvent(event: rpc.Api.EventResponse): RpcAdminAction | null {
   const base: Omit<RpcAdminAction, "payload"> = {
     action,
     ledgerSequence: event.ledger,
+    ...(event.txHash ? { txHash: event.txHash } : {}),
+    ...(parseEventIndex(event.id) !== undefined
+      ? { eventIndex: parseEventIndex(event.id) as number }
+      : {}),
     ...(event.ledgerClosedAt
       ? { timestamp: new Date(event.ledgerClosedAt) }
       : {}),
@@ -430,6 +565,33 @@ function parseAdminEvent(event: rpc.Api.EventResponse): RpcAdminAction | null {
       return { ...base, payload: { newAdapter, earliestLedger } };
     }
   }
+}
+
+/** RPC event ids end in `-<index>`, the event's position within its transaction. */
+function parseEventIndex(id: string | undefined): number | undefined {
+  const match = /-(d+)$/.exec(id ?? "");
+  return match ? Number(match[1]) : undefined;
+}
+
+type EventSchemaStatus =
+  { supported: true } | { supported: false; version: number | null };
+
+function readSchemaStatus(event: rpc.Api.EventResponse): EventSchemaStatus {
+  // Legacy events have no version segment. Versioned events must carry the
+  // one schema this reader knows how to decode; unknown versions are skipped
+  // rather than interpreted using v1 field positions.
+  if (event.topic.length === 2) return { supported: true };
+  if (event.topic.length !== 3) return { supported: false, version: null };
+
+  const versionTopic = event.topic[2];
+  if (!versionTopic || versionTopic.switch().name !== "scvU32") {
+    return { supported: false, version: null };
+  }
+
+  const version = versionTopic.u32();
+  return version === ADMIN_EVENT_SCHEMA_VERSION
+    ? { supported: true }
+    : { supported: false, version };
 }
 
 /**

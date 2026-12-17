@@ -1,17 +1,68 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 
 vi.mock("@meridian/stellar-sdk-helpers", async (importOriginal) => ({
   ContractSimulationError: (
     await importOriginal<typeof import("@meridian/stellar-sdk-helpers")>()
   ).ContractSimulationError,
+  InvalidTransactionError: (
+    await importOriginal<typeof import("@meridian/stellar-sdk-helpers")>()
+  ).InvalidTransactionError,
   MissingTrustlineError: (
     await importOriginal<typeof import("@meridian/stellar-sdk-helpers")>()
   ).MissingTrustlineError,
-  buildDepositTx: vi.fn(async () => ({ xdr: "DEPOSIT_XDR", fee: "100" })),
-  buildWithdrawTx: vi.fn(async () => ({ xdr: "WITHDRAW_XDR", fee: "100" })),
+  TransactionOutcomeUnknownError: (
+    await importOriginal<typeof import("@meridian/stellar-sdk-helpers")>()
+  ).TransactionOutcomeUnknownError,
+  buildDepositTx: vi.fn(async () => ({
+    xdr: "DEPOSIT_XDR",
+    fee: "100",
+    simulationResult: "95000000",
+  })),
+  buildWithdrawTx: vi.fn(async () => ({
+    xdr: "WITHDRAW_XDR",
+    fee: "100",
+    simulationResult: "49500000",
+  })),
+  buildWithdrawAssetsTx: vi.fn(async () => ({
+    xdr: "WITHDRAW_ASSETS_XDR",
+    fee: "100",
+    simulationResult: "50000000",
+  })),
+  buildSetPausedTx: vi.fn(async () => ({ xdr: "PAUSE_XDR", fee: "100" })),
   buildAddTrustlineTx: vi.fn(async () => ({ xdr: "TRUST_XDR" })),
   submitTx: vi.fn(async () => ({ hash: "HASH" })),
   assertRequiredTrustlines: vi.fn(async () => undefined),
+  quoteVaultAction: vi.fn(
+    async ({
+      action,
+    }: {
+      action: "deposit" | "withdraw" | "withdraw_assets";
+    }) => ({
+      action,
+      expectedShares:
+        action === "deposit"
+          ? "9.5"
+          : action === "withdraw_assets"
+            ? "4.8"
+            : undefined,
+      expectedAssets:
+        action === "withdraw"
+          ? "4.75"
+          : action === "withdraw_assets"
+            ? "5"
+            : undefined,
+      fee: "100",
+      ledger: 123,
+      recommendedMinimum:
+        action === "deposit"
+          ? "9.4525"
+          : action === "withdraw_assets"
+            ? "4.9999999"
+            : "4.72625",
+      ...(action === "withdraw_assets" ? { recommendedMaximum: "4.824" } : {}),
+      slippageBps: 50,
+    })
+  ),
 }));
 
 vi.mock("./position-tracking", () => ({
@@ -21,19 +72,28 @@ vi.mock("./position-tracking", () => ({
 import {
   handleDepositRequest,
   handleWithdrawRequest,
+  handleWithdrawAssetsRequest,
   handleAddTrustlineRequest,
+  handleSetPausedRequest,
   handleSubmitRequest,
+  handleQuoteRequest,
 } from "./tx";
 import {
   buildDepositTx,
   buildWithdrawTx,
+  buildWithdrawAssetsTx,
   buildAddTrustlineTx,
+  buildSetPausedTx,
   submitTx,
   ContractSimulationError,
   assertRequiredTrustlines,
+  InvalidTransactionError,
   MissingTrustlineError,
+  quoteVaultAction,
+  TransactionOutcomeUnknownError,
 } from "@meridian/stellar-sdk-helpers";
 import { trackPositionHistoryUser } from "./position-tracking";
+import { createInMemoryIdempotencyStore } from "./idempotency";
 
 const PUBKEY = "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5";
 
@@ -42,6 +102,9 @@ const USER_FIXABLE_MESSAGES: Record<number, string> = {
   7: "Insufficient shares for this withdrawal.",
   15: "Withdrawal returned less USDC than your minimum. Adjust slippage and retry.",
   18: "Slippage tolerance exceeded. Adjust slippage and retry.",
+  31: "That USDC amount needs more shares than your maximum allows. Try a smaller amount or retry.",
+  40: "This deposit would exceed the vault's deposit cap. Try a smaller amount.",
+  41: "Insufficient liquidity in the underlying yield protocol for this withdrawal. Try a smaller amount or retry later.",
 };
 
 // The per-action fallback txErrorResult passes to sanitizeTxError, which is
@@ -52,6 +115,7 @@ const FALLBACK_MESSAGES = {
 } as const;
 
 beforeEach(() => vi.clearAllMocks());
+afterEach(() => vi.useRealTimers());
 
 describe.each([
   ["deposit", handleDepositRequest, buildDepositTx],
@@ -67,6 +131,7 @@ describe.each([
       500,
       "The adapter reported no assets while shares are still outstanding.",
     ],
+    [40, 400, USER_FIXABLE_MESSAGES[40]],
     [23, 500, "The adapter did not credit any shares for this deposit."],
     [24, 500, "The vault hit a divide-by-zero in adapter accounting."],
   ] as const)(
@@ -135,6 +200,40 @@ describe.each([
 });
 
 describe("handleDepositRequest", () => {
+  it("uses one deadline for trustline checks and simulation together", async () => {
+    vi.useFakeTimers();
+    vi.mocked(assertRequiredTrustlines).mockImplementationOnce(
+      () => new Promise<void>((resolve) => setTimeout(resolve, 5_000))
+    );
+    vi.mocked(buildDepositTx).mockImplementationOnce(
+      () =>
+        new Promise((resolve) =>
+          setTimeout(
+            () =>
+              resolve({
+                xdr: "DEPOSIT_XDR",
+                fee: "100",
+                simulationResult: "95000000",
+              }),
+            5_000
+          )
+        )
+    );
+
+    const resultPromise = handleDepositRequest({
+      walletAddress: PUBKEY,
+      vaultId: "blend-usdc-fixed",
+      amount: "10",
+      riskAcknowledged: true,
+    });
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(buildDepositTx).toHaveBeenCalledOnce();
+    await vi.advanceTimersByTimeAsync(3_000);
+    await expect(resultPromise).resolves.toMatchObject({ status: 503 });
+    await vi.advanceTimersByTimeAsync(2_000);
+    vi.useRealTimers();
+  });
+
   it("returns 400 listing the missing fields", async () => {
     const result = await handleDepositRequest({ walletAddress: PUBKEY });
     expect(result.status).toBe(400);
@@ -162,14 +261,18 @@ describe("handleDepositRequest", () => {
       riskAcknowledged: true,
     });
     expect(result.status).toBe(200);
-    expect(result.body).toEqual({ xdr: "DEPOSIT_XDR", fee: "100" });
+    expect(result.body).toEqual({
+      xdr: "DEPOSIT_XDR",
+      fee: "100",
+      simulationResult: "95000000",
+    });
     expect(result.error).toBeUndefined();
     expect(buildDepositTx).toHaveBeenCalledWith(
       "blend-usdc-fixed",
       PUBKEY,
       "10",
       expect.anything(),
-      "0"
+      "9.4525"
     );
     expect(trackPositionHistoryUser).toHaveBeenCalledWith(PUBKEY);
   });
@@ -190,6 +293,7 @@ describe("handleDepositRequest", () => {
       expect.anything(),
       "9.5"
     );
+    expect(quoteVaultAction).not.toHaveBeenCalled();
   });
 
   it("returns an allowlisted builder error while retaining it for logging", async () => {
@@ -220,19 +324,23 @@ describe("handleWithdrawRequest", () => {
     });
   });
 
-  it("builds the withdraw transaction, defaulting min_usdc_out to 0", async () => {
+  it("builds the withdraw transaction, defaulting min_usdc_out to the quote minimum", async () => {
     const result = await handleWithdrawRequest({
       walletAddress: PUBKEY,
       vaultId: "blend-usdc-fixed",
       shares: "5",
     });
-    expect(result.body).toEqual({ xdr: "WITHDRAW_XDR", fee: "100" });
+    expect(result.body).toEqual({
+      xdr: "WITHDRAW_XDR",
+      fee: "100",
+      simulationResult: "49500000",
+    });
     expect(buildWithdrawTx).toHaveBeenCalledWith(
       "blend-usdc-fixed",
       PUBKEY,
       "5",
       expect.anything(),
-      "0"
+      "4.72625"
     );
     expect(trackPositionHistoryUser).toHaveBeenCalledWith(PUBKEY);
   });
@@ -251,6 +359,7 @@ describe("handleWithdrawRequest", () => {
       expect.anything(),
       "4.9"
     );
+    expect(quoteVaultAction).not.toHaveBeenCalled();
   });
 
   it("hides internal builder errors from the caller while retaining them for logging", async () => {
@@ -267,6 +376,157 @@ describe("handleWithdrawRequest", () => {
     });
     expect(result.error).toBe(err);
     expect(trackPositionHistoryUser).not.toHaveBeenCalled();
+  });
+});
+
+describe("handleWithdrawAssetsRequest", () => {
+  const body = {
+    walletAddress: PUBKEY,
+    vaultId: "meridian-usdc",
+    assets: "5",
+  };
+
+  it("returns 400 when assets is missing", async () => {
+    const result = await handleWithdrawAssetsRequest({
+      walletAddress: PUBKEY,
+      vaultId: "meridian-usdc",
+    });
+    expect(result.status).toBe(400);
+    expect(result.body).toEqual({
+      error: "assets: Invalid input: expected string, received undefined",
+    });
+    expect(buildWithdrawAssetsTx).not.toHaveBeenCalled();
+  });
+
+  it.each(["0", "0.0000000", "-1", "1.12345678", "abc"])(
+    "returns 400 for the invalid assets value %s",
+    async (assets) => {
+      const result = await handleWithdrawAssetsRequest({ ...body, assets });
+      expect(result.status).toBe(400);
+      expect(buildWithdrawAssetsTx).not.toHaveBeenCalled();
+    }
+  );
+
+  it("defaults max_shares_in to the quoted share cap", async () => {
+    const result = await handleWithdrawAssetsRequest(body);
+
+    expect(result.status).toBe(200);
+    expect(result.body).toEqual({
+      xdr: "WITHDRAW_ASSETS_XDR",
+      fee: "100",
+      simulationResult: "50000000",
+    });
+    expect(quoteVaultAction).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: "withdraw_assets",
+        assets: "5",
+        slippageBps: 50,
+      })
+    );
+    expect(buildWithdrawAssetsTx).toHaveBeenCalledWith(
+      "meridian-usdc",
+      PUBKEY,
+      "5",
+      "4.824",
+      expect.anything()
+    );
+    expect(assertRequiredTrustlines).toHaveBeenCalledOnce();
+    expect(trackPositionHistoryUser).toHaveBeenCalledWith(PUBKEY);
+  });
+
+  it("forwards an explicit max_shares_in without quoting", async () => {
+    await handleWithdrawAssetsRequest({ ...body, max_shares_in: "6" });
+
+    expect(buildWithdrawAssetsTx).toHaveBeenCalledWith(
+      "meridian-usdc",
+      PUBKEY,
+      "5",
+      "6",
+      expect.anything()
+    );
+    expect(quoteVaultAction).not.toHaveBeenCalled();
+  });
+
+  it("returns 400 with the trustline message when a trustline is missing", async () => {
+    const err = new MissingTrustlineError(["USDC"]);
+    vi.mocked(assertRequiredTrustlines).mockRejectedValueOnce(err);
+    const result = await handleWithdrawAssetsRequest(body);
+    expect(result.status).toBe(400);
+    expect(result.body).toEqual({ error: err.message });
+    expect(buildWithdrawAssetsTx).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [31, USER_FIXABLE_MESSAGES[31]],
+    [7, USER_FIXABLE_MESSAGES[7]],
+    [41, USER_FIXABLE_MESSAGES[41]],
+  ] as const)(
+    "maps contract error %i from the builder to HTTP 400",
+    async (code, message) => {
+      const err = new ContractSimulationError(
+        code,
+        `HostError: Error(Contract, #${code})\nEvent log`
+      );
+      vi.mocked(buildWithdrawAssetsTx).mockRejectedValueOnce(err);
+      const result = await handleWithdrawAssetsRequest({
+        ...body,
+        max_shares_in: "1",
+      });
+      expect(result.status).toBe(400);
+      expect(result.body).toEqual({ error: message });
+      expect(result.error).toBe(err);
+    }
+  );
+
+  it("maps MaxSharesExceeded raised while quoting an oversized amount to HTTP 400", async () => {
+    vi.mocked(quoteVaultAction).mockRejectedValueOnce(
+      new Error("Simulation failed: Error(Contract, #31)")
+    );
+    const result = await handleWithdrawAssetsRequest({
+      ...body,
+      assets: "1000000",
+    });
+    expect(result.status).toBe(400);
+    expect(result.body).toEqual({ error: USER_FIXABLE_MESSAGES[31] });
+    expect(buildWithdrawAssetsTx).not.toHaveBeenCalled();
+  });
+
+  it("hides internal builder errors while retaining them for logging", async () => {
+    const err = new Error("boom");
+    vi.mocked(buildWithdrawAssetsTx).mockRejectedValueOnce(err);
+    const result = await handleWithdrawAssetsRequest(body);
+    expect(result.status).toBe(500);
+    expect(result.body).toEqual({
+      error: "Failed to build withdraw-assets transaction",
+    });
+    expect(result.error).toBe(err);
+    expect(trackPositionHistoryUser).not.toHaveBeenCalled();
+  });
+
+  it("builds once for a repeated Idempotency-Key and replays the response", async () => {
+    const options = {
+      idempotencyKey: "withdraw-assets-1",
+      store: createInMemoryIdempotencyStore(),
+    };
+    const first = await handleWithdrawAssetsRequest(body, options);
+    const replay = await handleWithdrawAssetsRequest(body, options);
+
+    expect(replay).toEqual(first);
+    expect(buildWithdrawAssetsTx).toHaveBeenCalledOnce();
+  });
+
+  it("rejects a reused key with a different amount", async () => {
+    const options = {
+      idempotencyKey: "withdraw-assets-2",
+      store: createInMemoryIdempotencyStore(),
+    };
+    await handleWithdrawAssetsRequest(body, options);
+    const result = await handleWithdrawAssetsRequest(
+      { ...body, assets: "6" },
+      options
+    );
+    expect(result.status).toBe(409);
+    expect(buildWithdrawAssetsTx).toHaveBeenCalledOnce();
   });
 });
 
@@ -343,6 +603,57 @@ describe("handleAddTrustlineRequest", () => {
   });
 });
 
+describe("handleSetPausedRequest", () => {
+  it.each([
+    ["an empty body", {}],
+    [
+      "a missing paused flag",
+      { walletAddress: PUBKEY, vaultId: "meridian-usdc" },
+    ],
+    [
+      "a non-boolean paused flag",
+      { walletAddress: PUBKEY, vaultId: "meridian-usdc", paused: "yes" },
+    ],
+    [
+      "an invalid wallet address",
+      { walletAddress: "nope", vaultId: "meridian-usdc", paused: true },
+    ],
+  ])("returns 400 for %s", async (_label, body) => {
+    const result = await handleSetPausedRequest(body);
+    expect(result.status).toBe(400);
+    expect(buildSetPausedTx).not.toHaveBeenCalled();
+  });
+
+  it("builds the transaction for the requested state", async () => {
+    const result = await handleSetPausedRequest({
+      walletAddress: PUBKEY,
+      vaultId: "meridian-usdc",
+      paused: true,
+    });
+    expect(result.status).toBe(200);
+    expect(result.body).toEqual({ xdr: "PAUSE_XDR", fee: "100" });
+    expect(buildSetPausedTx).toHaveBeenCalledWith(
+      "meridian-usdc",
+      PUBKEY,
+      true,
+      expect.anything()
+    );
+  });
+
+  it("hides builder errors from the caller while retaining them for logging", async () => {
+    const err = new Error("vault lookup failed");
+    vi.mocked(buildSetPausedTx).mockRejectedValueOnce(err);
+    const result = await handleSetPausedRequest({
+      walletAddress: PUBKEY,
+      vaultId: "meridian-usdc",
+      paused: false,
+    });
+    expect(result.status).toBe(500);
+    expect(result.body).toEqual({ error: "Failed to build pause transaction" });
+    expect(result.error).toBe(err);
+  });
+});
+
 describe("handleSubmitRequest", () => {
   it("returns 400 without an xdr", async () => {
     const result = await handleSubmitRequest({});
@@ -352,6 +663,61 @@ describe("handleSubmitRequest", () => {
   it("submits and returns the tx hash", async () => {
     const result = await handleSubmitRequest({ xdr: "SIGNED" });
     expect(result.body).toEqual({ hash: "HASH" });
+  });
+
+  it("returns a distinct outcome-unknown response with the accepted hash", async () => {
+    vi.mocked(submitTx).mockResolvedValueOnce({
+      hash: "HASH",
+      status: "PENDING",
+    } as Awaited<ReturnType<typeof submitTx>>);
+    const result = await handleSubmitRequest({ xdr: "SIGNED" });
+    expect(result.status).toBe(202);
+    expect(result.body).toEqual({
+      hash: "HASH",
+      status: "PENDING",
+    });
+    expect(submitTx).toHaveBeenCalledWith("SIGNED", expect.anything(), {
+      timeoutMs: expect.any(Number),
+    });
+  });
+
+  it("does not race signed submission against the upstream request deadline", async () => {
+    vi.useFakeTimers();
+    let resolveSubmission!: (
+      result: Awaited<ReturnType<typeof submitTx>>
+    ) => void;
+    vi.mocked(submitTx).mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveSubmission = resolve;
+        })
+    );
+
+    const response = handleSubmitRequest({ xdr: "SIGNED" });
+    await vi.advanceTimersByTimeAsync(8_001);
+    expect(submitTx).toHaveBeenCalledOnce();
+
+    resolveSubmission({
+      hash: "HASH",
+      status: "PENDING",
+    } as Awaited<ReturnType<typeof submitTx>>);
+    await expect(response).resolves.toMatchObject({
+      status: 202,
+      body: { hash: "HASH", status: "PENDING" },
+    });
+  });
+
+  it("includes the hash when the RPC submission times out ambiguously", async () => {
+    vi.mocked(submitTx).mockRejectedValueOnce(
+      new TransactionOutcomeUnknownError("HASH")
+    );
+    const result = await handleSubmitRequest({ xdr: "SIGNED" });
+    expect(result.status).toBe(202);
+    expect(result.body).toEqual({
+      hash: "HASH",
+      status: "OUTCOME_UNKNOWN",
+      code: "TRANSACTION_OUTCOME_UNKNOWN",
+    });
   });
 
   it("hides submit errors from the caller while retaining them for logging", async () => {
@@ -372,5 +738,232 @@ describe("handleSubmitRequest", () => {
     const result = await handleSubmitRequest({ xdr: "SIGNED" });
     expect(result.status).toBe(400);
     expect(result.body).toEqual({ error: USER_FIXABLE_MESSAGES[18] });
+  });
+
+  it("answers 400 when the signed envelope cannot be parsed", async () => {
+    const err = new InvalidTransactionError(new Error("bad xdr"));
+    vi.mocked(submitTx).mockRejectedValueOnce(err);
+    const result = await handleSubmitRequest({ xdr: "SIGNED" });
+    expect(result.status).toBe(400);
+    expect(result.body).toEqual({ error: err.message });
+  });
+});
+
+describe("handleQuoteRequest withdraw_assets", () => {
+  it("quotes the shares to burn and the recommended cap", async () => {
+    const result = await handleQuoteRequest({
+      action: "withdraw_assets",
+      walletAddress: PUBKEY,
+      vaultId: "meridian-usdc",
+      assets: "5",
+    });
+
+    expect(result.status).toBe(200);
+    expect(result.body).toMatchObject({
+      action: "withdraw_assets",
+      expectedShares: "4.8",
+      recommendedMaximum: "4.824",
+    });
+    expect(quoteVaultAction).toHaveBeenCalledWith(
+      expect.objectContaining({ action: "withdraw_assets", assets: "5" })
+    );
+  });
+
+  it("returns 400 when assets is missing", async () => {
+    const result = await handleQuoteRequest({
+      action: "withdraw_assets",
+      walletAddress: PUBKEY,
+      vaultId: "meridian-usdc",
+    });
+    expect(result.status).toBe(400);
+    expect(result.body).toEqual({
+      error: "assets: assets is required for withdraw_assets quotes",
+    });
+  });
+});
+
+describe("handleQuoteRequest", () => {
+  it("quotes a deposit with the default slippage minimum", async () => {
+    const result = await handleQuoteRequest({
+      action: "deposit",
+      walletAddress: PUBKEY,
+      vaultId: "blend-usdc-fixed",
+      amount: "10",
+    });
+
+    expect(result.status).toBe(200);
+    expect(result.body).toMatchObject({
+      action: "deposit",
+      expectedShares: "9.5",
+      recommendedMinimum: "9.4525",
+      slippageBps: 50,
+    });
+  });
+
+  it("quotes a withdrawal and returns expected assets", async () => {
+    const result = await handleQuoteRequest({
+      action: "withdraw",
+      walletAddress: PUBKEY,
+      vaultId: "blend-usdc-fixed",
+      shares: "5",
+    });
+
+    expect(result.status).toBe(200);
+    expect(result.body).toMatchObject({
+      action: "withdraw",
+      expectedAssets: "4.75",
+      recommendedMinimum: "4.72625",
+      slippageBps: 50,
+    });
+  });
+
+  it("rejects missing deposit or withdrawal amounts", async () => {
+    expect(
+      (
+        await handleQuoteRequest({
+          action: "deposit",
+          walletAddress: PUBKEY,
+          vaultId: "v",
+        })
+      ).status
+    ).toBe(400);
+    expect(
+      (
+        await handleQuoteRequest({
+          action: "withdraw",
+          walletAddress: PUBKEY,
+          vaultId: "v",
+        })
+      ).status
+    ).toBe(400);
+  });
+
+  it("maps paused and simulation failures clearly", async () => {
+    vi.mocked(quoteVaultAction).mockRejectedValueOnce(
+      new Error("Deposits are currently paused")
+    );
+    expect(
+      (
+        await handleQuoteRequest({
+          action: "deposit",
+          walletAddress: PUBKEY,
+          vaultId: "v",
+          amount: "10",
+        })
+      ).body
+    ).toEqual({ error: "Deposits are currently paused" });
+
+    vi.mocked(quoteVaultAction).mockRejectedValueOnce(
+      new Error("simulation failed")
+    );
+    expect(
+      (
+        await handleQuoteRequest({
+          action: "withdraw",
+          walletAddress: PUBKEY,
+          vaultId: "v",
+          shares: "5",
+        })
+      ).status
+    ).toBe(500);
+  });
+});
+
+describe("Idempotency-Key handling", () => {
+  const depositBody = {
+    walletAddress: PUBKEY,
+    vaultId: "meridian-usdc",
+    amount: "10",
+    riskAcknowledged: true,
+  };
+
+  it("builds a deposit once for a repeated key and replays the response", async () => {
+    const store = createInMemoryIdempotencyStore();
+    const options = { idempotencyKey: "deposit-1", store };
+
+    const first = await handleDepositRequest(depositBody, options);
+    const replay = await handleDepositRequest(depositBody, options);
+
+    expect(replay).toEqual(first);
+    expect(buildDepositTx).toHaveBeenCalledOnce();
+  });
+
+  it("rejects a reused key with a different deposit amount", async () => {
+    const store = createInMemoryIdempotencyStore();
+    const options = { idempotencyKey: "deposit-2", store };
+    await handleDepositRequest(depositBody, options);
+
+    const result = await handleDepositRequest(
+      { ...depositBody, amount: "11" },
+      options
+    );
+
+    expect(result.status).toBe(409);
+    expect(buildDepositTx).toHaveBeenCalledOnce();
+  });
+
+  it("submits a signed transaction once for a repeated key", async () => {
+    const store = createInMemoryIdempotencyStore();
+    const options = { idempotencyKey: "submit-1", store };
+
+    await handleSubmitRequest({ xdr: "SIGNED" }, options);
+    const replay = await handleSubmitRequest({ xdr: "SIGNED" }, options);
+
+    expect(replay.body).toEqual({ hash: "HASH" });
+    expect(submitTx).toHaveBeenCalledOnce();
+  });
+
+  it("allows a retry with the same key after a failed submission", async () => {
+    const store = createInMemoryIdempotencyStore();
+    const options = { idempotencyKey: "submit-2", store };
+    vi.mocked(submitTx).mockRejectedValueOnce(new Error("rpc down"));
+
+    expect((await handleSubmitRequest({ xdr: "SIGNED" }, options)).status).toBe(
+      500
+    );
+    expect((await handleSubmitRequest({ xdr: "SIGNED" }, options)).status).toBe(
+      200
+    );
+    expect(submitTx).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    [
+      "withdraw",
+      handleWithdrawRequest,
+      { walletAddress: PUBKEY, vaultId: "meridian-usdc", shares: "5" },
+      buildWithdrawTx,
+    ],
+    [
+      "add-trustline",
+      handleAddTrustlineRequest,
+      { walletAddress: PUBKEY },
+      buildAddTrustlineTx,
+    ],
+    [
+      "set-paused",
+      handleSetPausedRequest,
+      { walletAddress: PUBKEY, vaultId: "meridian-usdc", paused: true },
+      buildSetPausedTx,
+    ],
+  ] as const)(
+    "builds %s once for a repeated key",
+    async (_name, handler, body, builder) => {
+      const options = {
+        idempotencyKey: "build-1",
+        store: createInMemoryIdempotencyStore(),
+      };
+
+      await handler(body as never, options);
+      await handler(body as never, options);
+
+      expect(builder).toHaveBeenCalledOnce();
+    }
+  );
+
+  it("does not apply idempotency to a request without a key", async () => {
+    await handleDepositRequest(depositBody);
+    await handleDepositRequest(depositBody);
+    expect(buildDepositTx).toHaveBeenCalledTimes(2);
   });
 });

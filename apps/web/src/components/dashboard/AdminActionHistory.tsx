@@ -1,6 +1,7 @@
 import { useAdminHistory } from "../../hooks/useAdminHistory";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
+import { getTransactionExplorerUrl } from "../../lib/explorer";
 
 const ACTION_BADGE: Record<string, { labelKey: string; className: string }> = {
   set_admin: {
@@ -29,11 +30,6 @@ const ACTION_BADGE: Record<string, { labelKey: string; className: string }> = {
   },
 };
 
-const EXPLORER_BASE: Record<string, string> = {
-  testnet: "https://stellar.expert/explorer/testnet/tx",
-  mainnet: "https://stellar.expert/explorer/public/tx",
-};
-
 function formatTimestamp(iso: string, t: TFunction, locale: string): string {
   const date = new Date(iso);
   const now = new Date();
@@ -53,24 +49,27 @@ function formatTimestamp(iso: string, t: TFunction, locale: string): string {
 interface AdminActionHistoryProps {
   vaultId: string;
   network: "testnet" | "mainnet";
+  // "public" reads the route that needs no session (status page).
+  source?: "public" | "admin";
 }
 
 export function AdminActionHistory({
   vaultId,
   network,
+  source = "admin",
 }: AdminActionHistoryProps) {
   const { t, i18n } = useTranslation();
-  const { data, isLoading, isError } = useAdminHistory(vaultId);
+  const { data, isLoading, isError } = useAdminHistory(vaultId, source);
 
   const actions = data?.actions ?? [];
 
   return (
-    <div className="rounded-2xl border border-gray-800 bg-deep overflow-hidden shadow-xl shadow-black/40">
+    <div className="rounded-2xl border border-gray-800 bg-deep overflow-hidden">
       <div className="px-7 pt-7 pb-4">
         <h2 className="text-sm font-semibold text-gray-400 uppercase tracking-wider">
           {t("adminHistory.title", "Admin Action History")}
         </h2>
-        <p className="text-xs text-gray-500 mt-1">
+        <p className="text-xs text-gray-400 mt-1">
           {t(
             "adminHistory.subtitle",
             "Chronological log of vault administration calls"
@@ -96,7 +95,7 @@ export function AdminActionHistory({
           </div>
         ) : actions.length === 0 ? (
           <div className="rounded-xl border border-gray-800 bg-gray-900/40 px-4 py-8 text-center">
-            <p className="text-sm text-gray-500">
+            <p className="text-sm text-gray-400">
               {t("adminHistory.empty", "No admin actions recorded yet")}
             </p>
           </div>
@@ -112,8 +111,10 @@ export function AdminActionHistory({
                   known?.className ??
                   "bg-gray-500/15 text-gray-400 border-gray-500/30",
               };
-              const explorerUrl =
-                EXPLORER_BASE[network] + "/" + action.transactionHash;
+              const explorerUrl = getTransactionExplorerUrl(
+                network,
+                action.transactionHash
+              );
 
               return (
                 <div
@@ -129,20 +130,20 @@ export function AdminActionHistory({
                     <p className="text-sm text-gray-300 truncate">
                       {action.summary}
                     </p>
-                    <p className="text-xs text-gray-600 mt-0.5">
+                    <p className="text-xs text-gray-400 mt-0.5">
                       {action.sourceAccount.slice(0, 8)}...
                       {action.sourceAccount.slice(-4)}
                     </p>
                   </div>
                   <div className="shrink-0 text-right">
-                    <p className="text-xs text-gray-500">
+                    <p className="text-xs text-gray-400">
                       {formatTimestamp(action.timestamp, t, i18n.language)}
                     </p>
                     <a
                       href={explorerUrl}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="text-xs text-blue-400 hover:text-blue-300 transition-colors duration-150"
+                      className="text-xs text-blue-400 hover:text-blue-300 transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-blue-400 focus-visible:outline-none rounded"
                     >
                       {t("adminHistory.viewTx", "View tx")}
                     </a>

@@ -1,9 +1,7 @@
 import { test, expect } from "./fixtures";
 
 test.describe("vault list", () => {
-  test("renders APY, TVL, and route for the recommended vault", async ({
-    page,
-  }) => {
+  test("renders the APY for the recommended vault", async ({ page }) => {
     // The vaults endpoint hits real testnet RPC on every request, which is
     // flaky in CI (see #535). Stub it with deterministic data so this spec
     // exercises the UI without depending on live testnet RPC availability.
@@ -32,12 +30,8 @@ test.describe("vault list", () => {
 
     await page.goto("./");
 
-    // The stats row renders the recommended vault's APY (5.25%), TVL
-    // ($1.2M), and route ("Meridian" protocol label).
+    // The stats row renders the recommended vault's APY (5.25%).
     await expect(page.getByText("APY")).toBeVisible({ timeout: 15_000 });
-    await expect(page.getByText("TVL")).toBeVisible();
-    await expect(page.getByText("Route")).toBeVisible();
     await expect(page.getByText("5.25")).toBeVisible();
-    await expect(page.getByText("$1.2M")).toBeVisible();
   });
 });

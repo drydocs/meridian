@@ -1,6 +1,7 @@
 import { useTranslation } from "react-i18next";
 import { APP_NETWORK } from "@meridian/shared";
 import { KeeperHealthPanel } from "../components/admin/KeeperHealthPanel";
+import { TreasuryPanel } from "../components/admin/TreasuryPanel";
 import { VaultStatePanel } from "../components/admin/VaultStatePanel";
 import { AdminActionHistory } from "../components/dashboard/AdminActionHistory";
 import { ErrorBoundary } from "../components/ui/ErrorBoundary";
@@ -13,7 +14,11 @@ export function AdminDashboard() {
   const { t } = useTranslation();
 
   return (
-    <div className="max-w-4xl mx-auto px-6 py-10 space-y-6">
+    <main
+      id="main-content"
+      tabIndex={-1}
+      className="max-w-4xl mx-auto px-6 py-10 space-y-6 outline-none"
+    >
       <h1 className="text-lg font-extrabold text-paper mb-6">
         {t("admin.title")}
       </h1>
@@ -23,14 +28,18 @@ export function AdminDashboard() {
           <KeeperHealthPanel />
         </ErrorBoundary>
         <ErrorBoundary>
-          <VaultStatePanel />
+          <VaultStatePanel admin />
         </ErrorBoundary>
       </div>
+
+      <ErrorBoundary>
+        <TreasuryPanel />
+      </ErrorBoundary>
 
       <AdminActionHistory
         vaultId="meridian-usdc"
         network={APP_NETWORK.network}
       />
-    </div>
+    </main>
   );
 }

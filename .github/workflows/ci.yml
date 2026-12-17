@@ -1,10 +1,16 @@
 name: CI
 
+permissions: {}
+
 on:
   push:
     branches: [main]
   pull_request:
     branches: [main]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   # Decides which of the expensive jobs below a push actually needs.
@@ -12,18 +18,23 @@ jobs:
   # would also skip lint-typecheck and vercel-build. Skipped jobs report as
   # successful, so required checks don't block docs-only PRs.
   changes:
-    name: Detect Changes
-    runs-on: ubuntu-latest
     permissions:
       contents: read
       pull-requests: read
+    name: Detect Changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
     outputs:
       test: ${{ steps.filter.outputs.test }}
       e2e: ${{ steps.filter.outputs.e2e }}
       contracts: ${{ steps.filter.outputs.contracts }}
+      strategies: ${{ steps.filter.outputs.strategies }}
+      docs: ${{ steps.filter.outputs.docs }}
     steps:
-      - uses: actions/checkout@v7
-      - uses: dorny/paths-filter@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
         id: filter
         with:
           predicate-quantifier: some-with-excludes
@@ -46,6 +57,7 @@ jobs:
               - "packages/api-core/**"
               - "packages/strategies/**"
               - "packages/sdk/**"
+              - "docs/openapi.yaml"
               - "!**/*.md"
             e2e:
               - *workspace
@@ -57,23 +69,47 @@ jobs:
               - "packages/stellar-sdk-helpers/**"
               - "packages/api-core/**"
               - "!**/*.md"
+            docs:
+              - "**/*.md"
+              - "apps/docs/**"
+              - lychee.toml
+              - .markdownlint.json
+              - .markdownlint-cli2.jsonc
+              - .github/workflows/ci.yml
             contracts:
               - .github/workflows/ci.yml
               - "packages/contracts/**"
+              - "packages/sdk/src/generated/**"
+              - "scripts/check-wasm-size.ts"
+              - "scripts/generate-bindings.ts"
+              - "scripts/verify-reproducible-build.ts"
+              - "packages/shared/src/wasm-size-budget.ts"
+              - "packages/shared/src/reproducible-build.ts"
               - "scripts/deploy-*.sh"
               - "scripts/redeploy-*.sh"
               - "scripts/lib/**"
               - "!**/*.md"
+            strategies:
+              - *workspace
+              - "packages/strategies/**"
+              - "packages/shared/**"
+              - "packages/stellar-sdk-helpers/**"
+              - "!**/*.md"
 
   lint-typecheck:
+    permissions:
+      contents: read
     name: Lint & Typecheck
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v6.1.1
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          node-version: 20
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm format:check
@@ -85,14 +121,19 @@ jobs:
           test -f apps/api-local/dist/index.js
 
   vercel-build:
+    permissions:
+      contents: read
     name: Verify Vercel Build
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v6.1.1
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          node-version: 20
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - name: Run the real Vercel build script
@@ -105,6 +146,44 @@ jobs:
               exit 1
             fi
           done
+      - name: Check web bundle budget
+        run: pnpm bundle:check
+
+  # Markdown lint plus link checks for the README, root docs and `apps/docs`.
+  # Internal links are strict; external links are best-effort on PRs (hosts
+  # that block CI are allowlisted in lychee.toml).
+  docs-checks:
+    name: Docs Lint & Links
+    needs: changes
+    if: needs.changes.outputs.docs == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2
+        with:
+          tool: lychee
+      - name: Lint Markdown
+        run: pnpm lint:md
+      - name: Check internal links
+        run: pnpm check:links
+      - name: Check external links
+        continue-on-error: ${{ github.event_name == 'pull_request' }}
+        # An authenticated request keeps github.com links from being rejected
+        # with 503 once the runner is rate limited.
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: pnpm check:links:external
 
   docs-built-site:
     name: Docs Build & Built-Site Check
@@ -125,46 +204,90 @@ jobs:
       - run: node scripts/check-security-headers.mjs
 
   test:
+    permissions:
+      contents: read
     name: Test
     needs: changes
     if: needs.changes.outputs.test == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v6.1.1
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          node-version: 20
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm test
       - run: pnpm coverage
+      - name: Run strategies example smoke test
+        if: needs.changes.outputs.strategies == 'true'
+        run: |
+          pnpm exec turbo run build --filter=@meridian/strategies...
+          # pnpm prints a `> package script` banner before the script output, so
+          # keep only the JSON object the example writes.
+          summary="$(pnpm --filter @meridian/strategies example | sed -n '/^{/,$p')"
+          printf '%s\n' "$summary"
+          # shellcheck disable=SC2016
+          node -e '
+            const s = JSON.parse(process.argv[1]);
+            const required = ["strategy", "seed", "assets", "ticks", "initialCash", "finalValue", "strategyEquity", "pnl", "totalFees", "totalInterest", "totalFunding"];
+            for (const key of required) {
+              if (!(key in s)) throw new Error(`Missing summary field: ${key}`);
+            }
+            if (s.strategy !== "target-weight@1.0.0") throw new Error(`Unexpected strategy: ${s.strategy}`);
+            if (typeof s.ticks !== "number" || s.ticks <= 0) throw new Error(`Invalid ticks: ${s.ticks}`);
+            if (!/^-?\d+(\.\d+)?$/.test(s.finalValue)) throw new Error(`Malformed finalValue: ${s.finalValue}`);
+          ' "$summary"
 
   commitlint:
+    permissions:
+      contents: read
+      pull-requests: read
     name: Commit Messages
     runs-on: ubuntu-latest
     if: github.event_name == 'pull_request'
+    timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
           fetch-depth: 0
-      - uses: wagoid/commitlint-github-action@v6
+      - uses: wagoid/commitlint-github-action@b948419dd99f3fd78a6548d48f94e3df7f6bf3ed # v6.2.1
         with:
           configFile: commitlint.config.mjs
 
   dependency-review:
+    permissions:
+      contents: read
+      pull-requests: read
     name: Dependency Review
     runs-on: ubuntu-latest
     if: github.event_name == 'pull_request'
+    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/dependency-review-action@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
+        with:
+          # stellar-xdr 22.1.0 and soroban-env-host 22.1.3 are locked by
+          # soroban-sdk 22, which has no patched release on the 22 line. They
+          # are test-only dependencies of the fuzz harness and are not linked
+          # into any deployed contract.
+          allow-ghsas: GHSA-x57h-xx53-v53w, GHSA-pm4j-7r4q-ccg8
 
   e2e:
+    permissions:
+      contents: read
     name: E2E Tests
     needs: changes
     if: needs.changes.outputs.e2e == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     # Drives the real dev stack against real Stellar testnet RPC (wallet
     # signing is mocked, see apps/web/e2e/fixtures.ts), so it exercises
     # the real API and Soroban simulation paths end to end. Tests use page.route()
@@ -179,11 +302,13 @@ jobs:
     env:
       STELLAR_NETWORK: testnet
     steps:
-      - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v6.1.1
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          node-version: 20
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       # apps/api-local imports its workspace deps (@meridian/shared etc.) by
@@ -194,20 +319,58 @@ jobs:
       - run: pnpm --filter @meridian/web exec playwright install --with-deps chromium
       - run: pnpm --filter @meridian/web test:e2e
 
+  dependency-audit:
+    name: Dependency Audit & License Check
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: JavaScript audit
+        run: pnpm audit:js
+      - name: Install cargo-audit
+        uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2
+        with:
+          tool: cargo-audit
+      - name: Rust audit
+        working-directory: packages/contracts
+        run: cargo audit
+      - name: License allowlist
+        run: pnpm license:check
+
   contracts:
+    permissions:
+      contents: read
     name: Soroban Contract Tests
     needs: changes
     if: needs.changes.outputs.contracts == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
+          # The WASM size check builds the PR's base commit for its delta.
+          fetch-depth: 0
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          toolchain: 1.100.0
           targets: wasm32v1-none
           components: clippy, rustfmt
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          workspaces: packages/contracts
+          workspaces: |
+            packages/contracts
+            packages/contracts/fuzz
       - name: Check formatting
         working-directory: packages/contracts
         run: cargo fmt --all -- --check
@@ -221,8 +384,14 @@ jobs:
       - name: Run cross-contract integration tests
         working-directory: packages/contracts
         run: cargo test --locked -p meridian-integration-tests
+      # The cargo-fuzz workspace is excluded from the contracts workspace, so
+      # it is built and tested on its own. The libFuzzer driver needs nightly
+      # (see contracts-fuzz.yml); the harness and its sweep run on stable.
+      - name: Test the fuzz harness
+        working-directory: packages/contracts/fuzz
+        run: cargo test --locked --no-default-features
       - name: Install cargo-llvm-cov
-        uses: taiki-e/install-action@cargo-llvm-cov
+        uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # cargo-llvm-cov
       - name: Install LLVM coverage tools
         run: rustup component add llvm-tools-preview
       - name: Measure contract coverage
@@ -232,6 +401,66 @@ jobs:
           --workspace
           --summary-only
           --fail-under-lines 97.5
-      - name: Build wasm
+      - name: Run Soroban resource benchmarks
         working-directory: packages/contracts
-        run: cargo build --target wasm32v1-none --release
+        run: |
+          set -o pipefail
+          cargo test --workspace -- --nocapture 2>&1 | tee benchmark-output.log
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      # Builds every contract twice in clean target directories and fails unless
+      # both builds are byte-identical (#1421). Stages the first build for the
+      # size check below and publishes the hash manifest that records the
+      # compiler and Soroban SDK versions.
+      - name: Verify reproducible WASM builds
+        run: pnpm verify:reproducible-build -- --build
+      - name: Upload reproducible build manifest
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: reproducible-build-manifest
+          path: packages/contracts/target/reproducible-build.json
+          if-no-files-found: warn
+      # Compares each contract's release WASM with its budget in
+      # packages/contracts/wasm-size-budgets.json and, on PRs, with a build of
+      # the base commit (same command, separate target dir). Fails when a
+      # contract is over budget; the table also goes to the job summary.
+      - name: Check contract WASM size budgets
+        env:
+          WASM_SIZE_BASE_REF: ${{ github.event.pull_request.base.sha }}
+        run: pnpm check:wasm-size
+      - name: Gate Soroban resource benchmarks
+        run: >
+          pnpm check:contract-benchmarks
+          --input packages/contracts/benchmark-output.log
+          --baseline packages/contracts/benchmarks/baselines.json
+          --output packages/contracts/benchmark-results.json
+      - name: Upload Soroban benchmark results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: soroban-resource-benchmarks
+          path: |
+            packages/contracts/benchmark-results.json
+            packages/contracts/benchmark-output.log
+          if-no-files-found: warn
+      - name: Install Stellar CLI
+        env:
+          STELLAR_CLI_VERSION: v30.0.1
+          STELLAR_CLI_SHA256: 48c70074020e09af0a3ebbd2bf62d53c9aec47935e49a112d3cd90fb4e37658f
+        run: |
+          mkdir -p "$HOME/.local/bin"
+          TARBALL="$(mktemp)"
+          curl -fsSL "https://github.com/stellar/stellar-cli/releases/download/${STELLAR_CLI_VERSION}/stellar-cli-30.0.1-x86_64-unknown-linux-gnu.tar.gz" -o "$TARBALL"
+          echo "${STELLAR_CLI_SHA256}  ${TARBALL}" | sha256sum -c -
+          tar -xzf "$TARBALL" -C "$HOME/.local/bin"
+          rm -f "$TARBALL"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - name: Verify generated TypeScript contract bindings are up to date
+        run: |
+          pnpm generate:bindings
+          git diff --exit-code -- packages/sdk/src/generated

@@ -20,6 +20,7 @@ This document is the single source of truth for contributing. Please read it in 
 - [Commit Convention](#commit-convention)
 - [Code Standards](#code-standards)
 - [Pull Request Process](#pull-request-process)
+- [GitHub Actions Security](#github-actions-security)
 - [Running Checks Locally](#running-checks-locally)
 - [Getting Help](#getting-help)
 
@@ -70,7 +71,7 @@ Before cloning, confirm you have the required tools installed:
 
 | Tool           | Required version | Check               |
 | -------------- | ---------------- | ------------------- |
-| Node.js        | `>=20`           | `node --version`    |
+| Node.js        | `22.x`           | `node --version`    |
 | pnpm           | `9.x`            | `pnpm --version`    |
 | Rust toolchain | stable (latest)  | `rustc --version`   |
 | Stellar CLI    | latest           | `stellar --version` |
@@ -82,6 +83,25 @@ To install pnpm at the correct version:
 ```bash
 npm install -g pnpm@9
 ```
+
+### Toolchain Version Pinning
+
+Meridian pins its supported Node.js and pnpm versions to ensure consistent local development and CI environments:
+
+- **Node.js**: The supported Node.js major version is pinned in `.node-version` and `.nvmrc` (`22`). CI workflows (`.github/workflows/ci.yml` and `.github/workflows/verify-contract-addresses.yml`) read `.node-version` via `actions/setup-node`'s `node-version-file` input.
+- **pnpm**: The package manager is declared in `package.json` under `"packageManager"` (`pnpm@9.0.0`) and enforced in `"engines"`.
+- **Preinstall Enforcement**: A preinstall check (`scripts/check-version.js`) runs before `pnpm install` to verify that the active Node.js and package manager versions match the repository pins. If an unsupported version is detected, it fails with a clear error message.
+
+#### Updating the Version Pins
+
+When upgrading the repository toolchain (e.g. migrating to a newer Node.js LTS or pnpm major version):
+
+1. **Update `.node-version` and `.nvmrc`**: Update the major version number (e.g., `22`) in both `.node-version` and `.nvmrc`.
+2. **Update `package.json`**:
+   - Update `"packageManager"` with the new target version (e.g., `"pnpm@10.0.0"`).
+   - Update the `"engines"` field (`"node"` and `"pnpm"`) to reflect the supported ranges.
+3. **Update Documentation**: Update the versions listed in the Prerequisites table in this file.
+4. **Verify**: Run `pnpm install`, `pnpm lint`, and `pnpm typecheck` to confirm the new versions pass all checks.
 
 ---
 
@@ -290,6 +310,15 @@ Commits that do not match the `^(feat|fix|docs|chore|refactor|test|style|ci|perf
 
 ## Code Standards
 
+### Architecture Decision Records
+
+When a change alters an accepted architectural decision, update the relevant
+ADR or add a new one in [`apps/docs/architecture/adr/`](apps/docs/architecture/adr/).
+Use the [ADR template](apps/docs/architecture/adr/template.md), update the
+[index](apps/docs/architecture/adr/index.md), and link the record from the
+affected architecture documentation. Routine changes that do not alter an
+architectural decision do not need an ADR.
+
 ### TypeScript (`apps/web`, `apps/api-local`, `packages/*`)
 
 - **Formatting:** Run `pnpm format` before committing. Prettier with default settings.
@@ -313,8 +342,36 @@ Commits that do not match the `^(feat|fix|docs|chore|refactor|test|style|ci|perf
   - `PascalCase` for types and traits
   - `UPPER_SNAKE_CASE` for constants
 - **Error handling:** Use `Result<T, E>` everywhere. No `.unwrap()` in contract code except on values that are provably infallible; explain why in an inline comment.
+- **Adding a `ContractError` variant:** When adding a new variant to `ContractError` in any contract crate (`vault`, `blend-adapter`, `defindex-adapter`, or `musdc-token`), assign the next unused `u32` discriminant (never reuse or renumber existing codes), add a `///` doc comment explaining when it is raised, and document the variant with its cause and recommended client/operator response in `apps/docs/architecture/contract-errors.md`. Run `pnpm --filter @meridian/docs test` (included in `pnpm test`) to verify every variant is cataloged.
 - **Documentation:** All public functions must have doc comments (`///`). Include a one-line summary and a note on any panics or preconditions.
 - **Security:** Validate all inputs. Assume callers are adversarial. Never read from storage without checking the key exists first.
+
+#### Contract WASM size budgets
+
+Each contract's release WASM has a size budget in [`packages/contracts/wasm-size-budgets.json`](packages/contracts/wasm-size-budgets.json), keyed by the WASM file name (`meridian_vault`, `meridian_blend_adapter`, ...). The **Soroban Contract Tests** CI job builds the contracts, then runs `pnpm check:wasm-size`, which prints each contract's size, budget, share of the budget used and the delta from the PR's base commit (also shown in the job summary). It fails when a contract is over its budget, when a newly built contract has no budget, or when a budgeted contract was not built. The job only runs when contract sources, build settings or the check itself change.
+
+To check locally (needs the `wasm32v1-none` target; uses `stellar contract build` when the Stellar CLI is installed, `cargo build --target wasm32v1-none --release` otherwise):
+
+```bash
+pnpm check:wasm-size -- --build                  # sizes vs budgets
+pnpm check:wasm-size -- --build --base-ref main  # plus the delta from main
+```
+
+**Updating a budget.** When a contract grows on purpose, raise its number in `wasm-size-budgets.json` in the same PR and say in the PR description what grew and why; reviewers treat the budget change as an explicit sign-off on the larger binary. For a new contract, add an entry. Budgets are set to roughly the current size plus 10%, rounded up to a whole KiB, so routine changes don't need an update but significant growth gets a deliberate review.
+
+#### Reproducible contract builds
+
+Contract CI builds every contract twice in clean target directories and fails unless both builds produce the same SHA-256 for every released WASM ([#1421](https://github.com/drydocs/meridian/issues/1421)). The verified build is staged into `packages/contracts/target/wasm32v1-none/release`, and a hash manifest recording the Rust compiler, Soroban SDK, Stellar CLI and target versions is written to `packages/contracts/target/reproducible-build.json` and published as the `reproducible-build-manifest` artifact. The Rust toolchain is pinned in `packages/contracts/rust-toolchain.toml`; the Stellar CLI pin and the Rust and Soroban SDK versions of the pinned build toolchain are recorded in `packages/shared/deployed-contracts.json` under `toolchain`.
+
+To run the same check locally:
+
+```bash
+pnpm verify:reproducible-build -- --build
+# verify WASM built elsewhere against its published manifest:
+pnpm verify:reproducible-build -- --no-build --manifest path/to/reproducible-build.json
+```
+
+The deploy scripts run this before uploading. `SKIP_BUILD=1` does not skip verification: it requires `REPRODUCIBLE_BUILD_MANIFEST` (default `packages/contracts/target/reproducible-build.json`) and refuses any WASM that is missing from it or whose hash differs. WASM is not byte-identical across operating systems, so use Linux (CI) for mainnet artifacts.
 
 ---
 
@@ -361,7 +418,37 @@ Pull requests are reviewed within 72 hours of submission. You will receive one o
 - **Changes requested** -- address the comments and request a re-review
 - **Closed** -- the PR is out of scope, a duplicate, or does not meet the standards in this guide; the closing comment will explain why
 
+### CI Concurrency and Timeouts
+
+All GitHub Actions workflows under `.github/workflows/` define explicit concurrency groups and per-job timeouts:
+
+- **Concurrency groups** are keyed by workflow and ref (`${{ github.workflow }}-${{ github.ref }}`).
+- **Pull request workflows** (`ci.yml`, `pr-title.yml`, `verify-contract-addresses.yml`) set `cancel-in-progress` for pull request runs so pushing a new commit cancels superseded runs on the same ref.
+- **Default branch and keeper runs** are never cancelled by concurrency (`cancel-in-progress` is disabled for pushes to `main` and for `keepers.yml`), ensuring scheduled keeper runs and main-branch checks run to completion.
+- **Job timeouts** (`timeout-minutes`) are set explicitly on every job, sized above observed runtimes so hung installs, builds, or tests fail promptly instead of waiting for the default 6-hour limit. When adding a new job or workflow, always include both a `concurrency` block and an explicit `timeout-minutes` value.
+
 ---
+
+## GitHub Actions Security
+
+Every action reference in `.github/workflows/` must use a full 40-character commit SHA, followed by a comment containing the upstream release tag or ref. Version tags alone are mutable and are not accepted.
+
+### Updating an action pin
+
+1. Identify the intended release from the action's official Releases page.
+2. Resolve the release tag to its commit SHA. If the tag points to an annotated tag object, dereference it to the underlying commit.
+3. Replace the `uses:` reference with the full commit SHA and retain the human-readable release comment, for example:
+
+   ```yaml
+   - uses: actions/checkout@<40-character-commit-sha> # v7.0.1
+   ```
+
+4. Review the action's release notes and confirm any changed inputs or permissions. Some actions use the ref name as an implicit input; when pinning those, pass the selected toolchain or tool explicitly (for example, `toolchain: stable` or `tool: cargo-llvm-cov`).
+5. Run the workflow lint checks locally where possible and open a pull request with the pin and version comment changed together.
+
+Dependabot is configured for the `github-actions` ecosystem in `.github/dependabot.yml` and checks for updates weekly. Keep that update enabled: Dependabot should update both the SHA and its version comment in the same change. Review its proposed release notes and permission changes before merging; do not replace a SHA with a floating tag to resolve a dependency alert.
+
+The `GitHub Actions Security` workflow runs `actionlint` and `zizmor` on pull requests and pushes to `main`. Fix new findings rather than suppressing them; any narrowly scoped suppression must include a clear reason next to the affected workflow configuration.
 
 ## Running Checks Locally
 
@@ -377,6 +464,8 @@ pnpm typecheck     # tsc --noEmit across all packages
 pnpm test          # Vitest across all packages
 pnpm coverage      # Vitest with coverage thresholds across all packages
 pnpm format        # Prettier (auto-fix)
+pnpm lint:md       # markdownlint (config: .markdownlint.json)
+pnpm check:links   # Internal links and heading anchors in all Markdown (needs lychee)
 
 # Run tests for a single package
 pnpm --filter @meridian/stellar-sdk-helpers test
@@ -388,7 +477,48 @@ pnpm --filter @meridian/stellar-sdk-helpers exec vitest run src/tx.test.ts
 cargo fmt --all
 cargo clippy --all-targets -- -D warnings
 cargo test --all
+cargo build --target wasm32v1-none --release
+
+# Regenerate TypeScript contract bindings after any contract ABI/spec change
+pnpm generate:bindings
 ```
+
+### Dependency audit and license checks
+
+CI runs `pnpm audit:js` for JavaScript and `cargo audit` for Rust on every pull request. Both fail on high or critical advisories. The JavaScript gate checks [`scripts/audit-allowlist.json`](scripts/audit-allowlist.json), and the license gate checks JavaScript and Rust dependency licenses against [`scripts/license-allowlist.json`](scripts/license-allowlist.json).
+
+Run the checks locally:
+
+```bash
+pnpm audit:js
+pnpm license:check
+(cd packages/contracts && cargo audit)
+```
+
+Add a license to the allowlist only when it is compatible with the project's MIT license. Exceptions require an owner and an expiry date in `scripts/license-allowlist.json`. JavaScript advisory exceptions require an owner and an expiry date in `scripts/audit-allowlist.json`, and Rust advisory exceptions require the same in `packages/contracts/.cargo/audit.toml`. Do not add secrets to the allowlist or workflow.
+
+### Adding a new API error code
+
+When introducing a new error code or status mapping in `packages/api-core`:
+
+1. Define the error code string and handler response shape in `packages/api-core`.
+2. Add the code, status, trigger condition, retry guidance, and recommended client action to the catalog in [`apps/docs/architecture/api-errors.md`](apps/docs/architecture/api-errors.md).
+3. If introducing a new user-fixable Soroban contract error mapping, add it to `USER_FIXABLE_CONTRACT_ERRORS` in `packages/api-core/src/tx.ts` and document it in the Contract Simulation Errors table.
+4. Run `pnpm --filter @meridian/docs test` to verify the catalog is complete.
+
+### Updating the OpenAPI schema
+
+[`docs/openapi.yaml`](docs/openapi.yaml) is the OpenAPI 3.1 description of every public `/api/v1` route. Update it in the same pull request whenever a route, status code, request body, or response body changes:
+
+1. Add or edit the path under `paths`, with the status codes the handler can return and the request and response schemas. List every key the handler always returns under `required` in the response schema.
+2. Reuse the shared entries under `components` instead of repeating schemas, and keep every `$ref` pointing at an entry that exists.
+3. Run `pnpm --filter @meridian/api test`. `api/__tests__/openapi.test.ts` checks the document structure, resolves every internal reference, and fails when a route under `api/v1` is missing from the document or the document lists a route that does not exist. The conformance suite in `api/__tests__/conformance.test.ts` fails when a handler returns a status code or omits a required key that the document does not describe.
+
+### Docs checks
+
+The **Docs Lint & Links** CI job runs when a pull request (or a push to `main`) touches Markdown, `apps/docs`, or the checker configs. It runs `pnpm lint:md` and `pnpm check:links`, which are strict: a broken relative link, root-relative VitePress link, or heading anchor fails the job. External links are checked with `pnpm check:links:external`, which only warns on pull requests. Install the link checker locally with `brew install lychee` (or `cargo install lychee`).
+
+Hosts that block or rate-limit CI runners, and GitHub-relative links such as `../../issues`, are allowlisted in [`lychee.toml`](lychee.toml); add a comment explaining any new entry. Heading anchors must resolve on both GitHub and VitePress, so avoid apostrophes and other punctuation in headings that are linked to.
 
 ### End-to-end tests
 
@@ -407,8 +537,22 @@ pnpm --filter @meridian/web test:e2e:ui
 
 This suite is a blocking CI check. Tests that depend on live testnet RPC or other external services
 (such as the vault-list APY/TVL/route assertions) stub the API with `page.route()` to keep the
-suite deterministic — real testnet RPC is still exercised in the deposit/withdraw tx-build specs, which
+suite deterministic. Real testnet RPC is still exercised in the deposit/withdraw tx-build specs, which
 accept valid RPC failure states as expected outcomes. Before merging a PR, this job must pass (see #535).
+
+### Fuzz and property tests
+
+CI runs a bounded set of fuzz cases on every pull request (256 seeded random cases per target), so every run is deterministic:
+
+- `packages/stellar-sdk-helpers/src/fuzz-decoders.test.ts` covers ScVal decoding and the signed transaction parser used by `submitTx`. Invalid input must return `null` or reject with a typed `Error`.
+- `packages/api-core/src/request-fuzz.test.ts` covers the request body schemas and `handleSubmitRequest`. Invalid input must produce `{ success: false }` or a 400 response and never an uncaught exception.
+
+For a longer local run, set `FUZZ_TRIALS` to the number of random cases per target:
+
+```sh
+FUZZ_TRIALS=20000 pnpm --filter @meridian/stellar-sdk-helpers test fuzz-decoders
+FUZZ_TRIALS=20000 pnpm --filter @meridian/api-core test request-fuzz
+```
 
 ---
 

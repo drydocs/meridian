@@ -1,6 +1,13 @@
 import type { FastifyPluginAsync } from "fastify";
 import { KNOWN_POOLS } from "@meridian/stellar-sdk-helpers";
-import { handleGetVaults, handleGetVaultById } from "@meridian/api-core";
+import {
+  HISTORY_CACHE_CONTROL,
+  handleGetAdminHistory,
+  handleGetPublicVaultState,
+  handleGetVaults,
+  handleGetVaultById,
+  vaultReadCacheControl,
+} from "@meridian/api-core";
 
 const KNOWN_VAULT_IDS = new Set(
   [
@@ -10,10 +17,44 @@ const KNOWN_VAULT_IDS = new Set(
 );
 
 export const vaultsRoute: FastifyPluginAsync = async (app) => {
-  app.get("/", async (_req, reply) => {
-    const result = await handleGetVaults();
+  app.get("/", async (req, reply) => {
+    const query = req.query as {
+      view?: string;
+      vaultId?: string;
+      cursor?: string | string[];
+    };
+    if (query.view === "history") {
+      if (!query.vaultId) {
+        return reply.code(400).send({ error: "vaultId is required" });
+      }
+      if (Array.isArray(query.cursor)) {
+        return reply
+          .code(400)
+          .send({ error: "Invalid cursor", vaultId: query.vaultId });
+      }
+      const history = await handleGetAdminHistory(query.vaultId, query.cursor);
+      if (history.error) {
+        req.log.error(history.error, "[vaults] failed to read admin history");
+      }
+      if (history.status === 200) {
+        reply.header("Cache-Control", HISTORY_CACHE_CONTROL);
+      }
+      return reply.code(history.status).send(history.body);
+    }
+    const result =
+      query.view === "state"
+        ? await handleGetPublicVaultState()
+        : await handleGetVaults();
     if (result.error) {
-      app.log.error(result.error, "[vaults] failed to fetch vaults");
+      req.log.error(result.error, "[vaults] failed to fetch vaults");
+    }
+    if (result.status === 200) {
+      reply.header(
+        "Cache-Control",
+        query.view === "state"
+          ? "public, s-maxage=10, stale-while-revalidate=30"
+          : vaultReadCacheControl()
+      );
     }
     return reply.code(result.status).send(result.body);
   });
@@ -24,7 +65,10 @@ export const vaultsRoute: FastifyPluginAsync = async (app) => {
       return reply.code(404).send({ error: "vault not found", vaultId });
     const result = await handleGetVaultById(vaultId);
     if (result.error) {
-      app.log.error(result.error, "[vaults] failed to fetch vault by id");
+      req.log.error(result.error, "[vaults] failed to fetch vault by id");
+    }
+    if (result.status === 200) {
+      reply.header("Cache-Control", vaultReadCacheControl());
     }
     return reply.code(result.status).send(result.body);
   });
@@ -36,7 +80,7 @@ export const vaultsRoute: FastifyPluginAsync = async (app) => {
       reply
         .code(405)
         .header("Allow", "GET")
-        .send({ error: "method not allowed" }),
+        .send({ error: "Method not allowed" }),
   });
 
   app.route({
@@ -46,6 +90,6 @@ export const vaultsRoute: FastifyPluginAsync = async (app) => {
       reply
         .code(405)
         .header("Allow", "GET")
-        .send({ error: "method not allowed" }),
+        .send({ error: "Method not allowed" }),
   });
 };

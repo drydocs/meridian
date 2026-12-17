@@ -2,10 +2,19 @@ import type { VercelRequest, VercelResponse } from "@vercel/node";
 import {
   handleDepositRequest,
   handleWithdrawRequest,
+  handleWithdrawAssetsRequest,
   handleSubmitRequest,
+  handleSetPausedRequest,
   handleAddTrustlineRequest,
+  handleQuoteRequest,
 } from "@meridian/api-core";
-import { applyCors, checkRateLimit } from "../../_lib/middleware.js";
+import {
+  applyCors,
+  checkRateLimit,
+  readJsonBody,
+  sendResponse,
+} from "../../_lib/middleware.js";
+import { logError } from "../../_lib/logger.js";
 
 // Consolidated from four separate files (deposit/withdraw/submit/add-trustline)
 // to stay under Vercel's per-deployment Serverless Functions cap. URL paths
@@ -15,8 +24,11 @@ import { applyCors, checkRateLimit } from "../../_lib/middleware.js";
 const ACTIONS = {
   deposit: handleDepositRequest,
   withdraw: handleWithdrawRequest,
+  "withdraw-assets": handleWithdrawAssetsRequest,
   submit: handleSubmitRequest,
   "add-trustline": handleAddTrustlineRequest,
+  "set-paused": handleSetPausedRequest,
+  quote: handleQuoteRequest,
 } as const;
 
 type Action = keyof typeof ACTIONS;
@@ -31,29 +43,33 @@ function isAction(value: unknown): value is Action {
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (applyCors(req, res)) return;
   try {
-    if (!(await checkRateLimit(req, res, { strict: true }))) return;
+    const rateLimitRoute =
+      req.query.action === "submit" ? "tx-submit" : "tx-build";
+    if (!(await checkRateLimit(req, res, { route: rateLimitRoute }))) return;
   } catch (err) {
-    console.error("[tx] rate limit check failed:", err);
-    return res
-      .status(503)
-      .json({ error: "Rate limiter unavailable; refusing to run" });
+    logError("tx.rate_limit_failed", req, err);
+    return sendResponse(req, res, 503, {
+      error: "Rate limiter unavailable; refusing to run",
+    });
   }
   if (req.method !== "POST")
-    return res.status(405).json({ error: "Method not allowed" });
+    return sendResponse(req, res, 405, { error: "Method not allowed" });
 
   const { action } = req.query;
   if (!isAction(action)) {
-    return res.status(404).json({ error: "Unknown action" });
+    return sendResponse(req, res, 404, { error: "Unknown action" });
   }
 
-  const result = await ACTIONS[action](req.body);
+  const parsed = await readJsonBody(req, res);
+  if (!parsed.ok) return;
+
+  const rawKey = req.headers["idempotency-key"];
+  const result = await ACTIONS[action](
+    parsed.body,
+    typeof rawKey === "string" ? { idempotencyKey: rawKey } : {}
+  );
   if (result.error) {
-    const cause = (result.error as { cause?: unknown } | undefined)?.cause;
-    console.error(
-      `[tx/${action}] failed:`,
-      result.error,
-      cause ? { cause } : ""
-    );
+    logError("tx.failed", req, result.error, { action });
   }
-  res.status(result.status).json(result.body);
+  return sendResponse(req, res, result.status, result.body);
 }

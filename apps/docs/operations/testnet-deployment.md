@@ -13,6 +13,29 @@ Neither script requires manual `stellar contract invoke` steps. Read them before
 
 - Stellar CLI: `cargo install stellar-cli` (the CLI binary is `stellar`, not `soroban`, since the older `soroban-cli` is deprecated)
 - Rust with the `wasm32v1-none` target: `rustup target add wasm32v1-none`. Note `stellar contract build` targets `wasm32v1-none`, not `wasm32-unknown-unknown`. If you've followed older Soroban tutorials, this is the one place that trips people up.
+- Repository dependencies installed with `pnpm install --frozen-lockfile`; the deployment script uses the checked-in TypeScript manifest writer after the on-chain transactions succeed.
+
+## Reproducible builds and hash verification
+
+Every deployment build goes through `scripts/verify-reproducible-build.ts` ([#1421](https://github.com/drydocs/meridian/issues/1421)). It builds every contract twice in separate, empty target directories and fails unless both builds produce the same SHA-256 for every released WASM. Only after they match is the first build staged into `packages/contracts/target/wasm32v1-none/release`, the directory the deploy scripts upload from. A hash manifest is written to `packages/contracts/target/reproducible-build.json` recording the Rust compiler, Soroban SDK, Stellar CLI and target versions alongside each hash; CI publishes it as the `reproducible-build-manifest` artifact.
+
+The toolchain is pinned in two places: `packages/contracts/rust-toolchain.toml` fixes the Rust version and `wasm32v1-none` target, and `packages/shared/deployed-contracts.json` pins `toolchain.stellarCli` and records the Rust and Soroban SDK versions of the pinned build toolchain. `stellar contract build` is not byte-identical across operating systems, so use a Linux runner (CI) for artifacts that will be compared with, or deployed to, mainnet.
+
+To reproduce a build locally:
+
+```bash
+pnpm install --frozen-lockfile
+pnpm verify:reproducible-build -- --build
+```
+
+To verify WASM that was already built elsewhere, pass its manifest instead of rebuilding:
+
+```bash
+pnpm verify:reproducible-build -- --no-build \
+  --manifest path/to/reproducible-build.json
+```
+
+`SKIP_BUILD=1` still requires that manifest (`REPRODUCIBLE_BUILD_MANIFEST`, default `packages/contracts/target/reproducible-build.json`). The deploy scripts hash the WASM already in `target/wasm32v1-none/release` and refuse to upload any artifact that is missing from the manifest or whose hash differs. A `SKIP_BUILD` run without a verified manifest aborts before any transaction.
 
 ## The `DEPLOYER` / `ADMIN` split
 
@@ -23,6 +46,16 @@ Both scripts require a `DEPLOYER` secret key, funded via [Friendbot](https://fri
 **Set `ADMIN_KEY` whenever the key is on the machine running the script.** Without it, the script cannot source the vault's deploy transaction itself, so it deploys `BlendAdapter` and mUSDC (both already wired to the vault's precomputed address) and then prints the vault's own deploy command, using that same precomputed address's salt, for the `ADMIN` key holder to run. Unlike the old two-step deploy-then-`initialize()` flow this replaced, there is no "deployed but claimable" window in that case: the vault simply does not exist on-chain at all until that command is run, by `ADMIN` specifically.
 
 Save the `ADMIN` secret key somewhere durable (a password manager, not a plaintext file) the moment you deploy with it. There is no recovery path if it's lost. `transfer_admin`/`set_paused`/`set_adapter` become permanently inaccessible, and since adapters have no in-place upgrade path, that also means the vault can never be pointed at fixed adapter code again.
+
+## Performance-fee treasury
+
+Set `TREASURY` to the approved public key or contract address that will
+receive fee shares. The testnet script warns and defaults it to `ADMIN` if
+unset; use an explicit, dedicated test treasury for a realistic rehearsal.
+The treasury is fixed in the vault constructor and cannot be changed after
+deployment. Follow [Treasury Operations and Fee Accounting](./treasury-fees.md)
+to select/review the address, verify it on-chain, monitor fee events, and
+perform a testnet redemption.
 
 ## Standing up a fresh environment
 
@@ -36,9 +69,14 @@ DEPLOYER_ADDR=$(stellar keys address my-deployer)
 stellar keys generate my-admin --fund --network testnet
 ADMIN_ADDR=$(stellar keys address my-admin)
 
+# Use a separately controlled test treasury address; this example generates
+# a test key only. Do not reuse it for mainnet.
+stellar keys generate my-treasury --fund --network testnet
+TREASURY_ADDR=$(stellar keys address my-treasury)
+
 # ADMIN_KEY lets the script source the vault's deploy transaction itself, so
 # the vault is never left undeployed and waiting on a second manual step.
-DEPLOYER=my-deployer ADMIN=$ADMIN_ADDR ADMIN_KEY=my-admin bash scripts/deploy-testnet.sh
+DEPLOYER=my-deployer ADMIN=$ADMIN_ADDR ADMIN_KEY=my-admin TREASURY=$TREASURY_ADDR bash scripts/deploy-testnet.sh
 ```
 
 This builds all four contract crates (`vault`, `blend-adapter`, `defindex-adapter`, `musdc-token`), uploads and deploys the vault, a `BlendAdapter`, and mUSDC, a custom SEP-41 token ([#578](https://github.com/drydocs/meridian/issues/578)) rather than a Stellar Asset Contract, and wires everything together:
@@ -47,6 +85,7 @@ This builds all four contract crates (`vault`, `blend-adapter`, `defindex-adapte
 2. Deploys the `BlendAdapter` with that reserved vault address, Blend's testnet pool, and USDC passed as **constructor arguments**, so the adapter is wired inside the transaction that creates it. There is no separate adapter `initialize()` step: that gap was front-runnable ([#505](https://github.com/drydocs/meridian/issues/505)). See "Adapter deployment and initialization" in [`architecture/vault-contract.md`](../architecture/vault-contract.md).
 3. Deploys mUSDC with that same reserved vault address, decimals, name, and symbol passed as **constructor arguments** too, for the same reason: mUSDC's `admin` is set inside the transaction that creates it, so it's never observable on-ledger with the wrong admin.
 4. Deploys the vault itself, sourced by `ADMIN_KEY` and using the same salt from step 1 so it lands at the address already reserved and handed to the two contracts above, with `admin`, `usdc`, `musdc`, and `adapter` passed as constructor arguments. Its own state is set inside this deploying transaction the same way, so there is no deploy-then-initialize gap here either ([#551](https://github.com/drydocs/meridian/issues/551)), and `admin.require_auth()` inside the constructor proves `ADMIN`'s key genuinely exists and its holder consents.
+5. Atomically updates `packages/shared/deployed-contracts.json` with contract addresses, WASM hashes, salts, constructor arguments, deployment transaction hashes, and the source commit. The writer accepts no signing-key input, and the generated manifest contains public deployment facts only.
 
 It prints the three contract IDs you need at the end:
 
@@ -67,13 +106,29 @@ The frontend and API discover the vault and mUSDC contract addresses from two pl
 KNOWN_POOLS.testnet["meridian-usdc"].contractId = "..."; // VAULT_CONTRACT_ID
 
 // packages/shared/src/constants.ts
-CONTRACT_ADDRESSES.testnet.vault = "..."; // VAULT_CONTRACT_ID
-CONTRACT_ADDRESSES.testnet.musdc = "..."; // MUSDC_CONTRACT_ID
+VAULT_REGISTRY.testnet.USDC = {
+  vault: "...", // VAULT_CONTRACT_ID
+  shareToken: "...", // MUSDC_CONTRACT_ID
+};
 ```
+
+Review and commit the generated `packages/shared/deployed-contracts.json` change with these address updates. Then run `pnpm verify:contracts -- --live`; it checks the manifest against live bytecode, admin, treasury, USDC, mUSDC, adapter wiring, and pause state.
 
 The adapter contract address is **not** hardcoded anywhere in the app. The frontend discovers the active adapter live via `vault.get_adapter()`, and that adapter's `get_pool()`/`get_protocol()`, rather than tracking it in config. This is deliberate: it means the app self-updates if the adapter is ever swapped via `set_adapter` or `migrate_adapter`, with nothing that could drift out of sync.
 
 ## Verifying the deployment
+
+After deployment, check `GET /api/v1/health/live` for process liveness and
+`GET /api/v1/health/ready` for dependency readiness. Configure uptime monitors
+and traffic readiness probes to use the readiness endpoint; use liveness only
+for process restart decisions. Readiness reports Soroban RPC, Upstash Redis,
+the snapshot registry, and build metadata separately, and returns HTTP 503 if
+any required dependency is unhealthy. Deployed environments must have
+persistent Upstash credentials and a build commit SHA. An empty snapshot
+registry is healthy.
+
+The existing `/api/v1/keepers/health` route remains a separate report about
+keeper heartbeat freshness.
 
 ```bash
 stellar contract invoke --network testnet --source my-deployer \
@@ -180,7 +235,7 @@ There is no automatic migration or sweep of old positions into the new vault. Mo
 
 Verified against [#514](https://github.com/drydocs/meridian/issues/514)'s acceptance criteria before opening this PR: `migrate_adapter` is present in the deployed vault's function list (`stellar contract invoke ... -- --help`), `vault.get_adapter()` resolves to the Blend adapter above, and that adapter's `get_pool()`/`get_protocol()` resolve correctly. This is the same chain "Verifying the deployment" above walks through. Also confirmed the deployed vault's on-chain bytecode hash byte-for-byte against a from-source rebuild done on GitHub Actions itself (not a local machine; see the note below on why that distinction matters), matching what `.github/workflows/verify-contract-addresses.yml`'s "Verify On-Chain Bytecode" job independently rebuilds and checks.
 
-**A note on reproducible builds:** `stellar contract build`'s WASM output is not guaranteed byte-identical across different `stellar-cli`/Rust toolchain versions, even from identical source. A newer `stellar-cli` can apply a different (or newly-default) optimization pass and pull in different `soroban-sdk` transitive versions, changing the compiled bytecode. `.github/workflows/verify-contract-addresses.yml` always rebuilds with whatever `stellar-cli` version `cargo install --locked stellar-cli` resolves to _at CI run time_, not a pinned version. If your local `stellar-cli` has drifted behind that (check with `stellar --version` against the [latest release](https://github.com/stellar/stellar-cli/releases)), a contract you deploy locally can genuinely mismatch what CI rebuilds and compares it against, independent of whether your source is correct. If in doubt, verify the WASM you're about to deploy was built with a `stellar-cli` at least as new as CI's, or build it in a CI job of your own (e.g. a throwaway `workflow_dispatch` job that uploads the built `.wasm` as an artifact) and deploy that exact artifact instead of a locally-built one.
+**A note on reproducible builds:** see "Reproducible builds and hash verification" above for the current process. The underlying caveat still applies: `stellar contract build`'s WASM output is not guaranteed byte-identical across different `stellar-cli`/Rust toolchain versions or operating systems, even from identical source. A newer `stellar-cli` can apply a different (or newly-default) optimization pass and pull in different `soroban-sdk` transitive versions, changing the compiled bytecode. That is why the build manifest records both toolchain versions and CI builds twice at the pinned versions, rather than rebuilding with whatever happens to be installed at run time. If your local toolchain has drifted, `pnpm verify:reproducible-build -- --build` fails loudly instead of producing a silently different artifact.
 
 ### 2026-09-01: redeployed for `deposit()`'s `min_shares_out` and two-phase migration ([#604](https://github.com/drydocs/meridian/issues/604), [#606](https://github.com/drydocs/meridian/issues/606))
 

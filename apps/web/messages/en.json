@@ -17,18 +17,47 @@
     "walletConnected": "Wallet Connected",
     "chooseWallet": "Choose a wallet",
     "installed": "Installed",
-    "install": "Install"
+    "install": "Install",
+    "timedOut": "Wallet did not respond",
+    "timedOutHint": "The wallet window may be behind your browser. Check for it and try again.",
+    "accountChanged": "Wallet account switched to {{address}}",
+    "networkChanged": "Wallet network switched to {{network}}",
+    "networkMismatchTitle": "Wrong network",
+    "networkMismatch": "Your wallet is on {{walletNetwork}}. Switch it to {{appNetwork}} to deposit.",
+    "networkUnknownTitle": "Network unknown",
+    "recheck": "Recheck",
+    "networkUnknown": "Your wallet did not report its network. Make sure it is set to {{appNetwork}}.",
+    "unknownNetwork": "unknown",
+    "networkCheckFailed": "Could not check the wallet network. Please retry.",
+    "checkingNetwork": "Checking network...",
+    "networks": {
+      "mainnet": "Mainnet",
+      "testnet": "Testnet"
+    }
   },
 
   "vaultPanel": {
     "deposit": "Deposit",
     "withdraw": "Withdraw",
+    "tabs": {
+      "deposit": "Deposit",
+      "withdraw": "Withdraw",
+      "actions": "Vault actions"
+    },
     "network": "Network",
     "apy": "APY",
     "tvl": "TVL",
     "route": "Route",
     "noLiveRateData": "No live rate data.",
+    "emptyState": {
+      "noVaultsTitle": "No vaults available",
+      "noVaultsDescription": "There are currently no active vaults on this network. Please check back later.",
+      "failureTitle": "Failed to load vaults",
+      "failureDescription": "We couldn't retrieve the latest vault data. Check your network connection and try again."
+    },
     "yourPosition": "Your Position",
+    "recommended": "Recommended",
+    "depositTarget": "Depositing to",
     "earned": "Earned",
     "connectUSDC": "Connect your wallet to deposit USDC and start earning yield automatically.",
     "amount": "Amount",
@@ -37,13 +66,49 @@
     "max": "Max",
     "position": "No position in this vault.",
     "waiting": "Waiting for signature...",
-    "positionsError": "Couldn't load your position. Deposits and withdrawals still work.",
+    "simulation": {
+      "title": "Review transaction",
+      "loading": "Simulating this transaction...",
+      "failed": "Couldn't simulate this transaction. No wallet signature has been requested.",
+      "operation": "Operation",
+      "deposit": "Deposit",
+      "withdraw": "Withdraw",
+      "amount": "Amount",
+      "expectedShares": "Expected shares",
+      "expectedPayout": "Expected payout",
+      "sharesToBurn": "Shares to burn",
+      "maximumShares": "Maximum shares to burn",
+      "fee": "Network fee",
+      "minimumReceived": "Minimum received",
+      "cancel": "Cancel",
+      "confirm": "Continue to wallet"
+    },
+    "positionsErrorTitle": "Position unavailable",
+    "positionsError": "Deposits and withdrawals still work.",
+    "withdrawMode": {
+      "label": "Withdraw by",
+      "usdc": "Receive USDC amount",
+      "shares": "Burn mUSDC shares"
+    },
+    "balanceError": "Couldn't load your balance.",
+    "retryBalance": "Retry loading balance",
     "validation": {
       "required": "Enter an amount to deposit.",
       "invalid": "Enter a valid number.",
       "nonPositive": "Amount must be greater than zero.",
-      "exceedsBalance": "Amount exceeds your available balance."
+      "exceedsBalance": "Amount exceeds your available balance.",
+      "exceedsPosition": "Amount exceeds your available position."
     }
+  },
+
+  "positionPnl": {
+    "title": "Yield breakdown",
+    "principal": "Deposited principal",
+    "grossYield": "Gross yield",
+    "performanceFee": "Performance fee ({{percent}}%)",
+    "netYield": "Net yield",
+    "currentValue": "Current value",
+    "unavailable": "Position breakdown is currently unavailable."
   },
 
   "yieldHistory": {
@@ -55,7 +120,12 @@
     "earned": "Earned so far",
     "loadError": "Couldn't load your yield history.",
     "empty": "No history yet. Your position value is recorded over time, so the chart fills in after a few snapshots.",
-    "chartLabel": "Position value over time, by protocol"
+    "chartLabel": "Position value over time, by protocol",
+    "viewTable": "View data as table",
+    "hideTable": "Hide tabular data",
+    "tableCaption": "Yield history data points",
+    "date": "Date",
+    "total": "Total"
   },
 
   "riskDisclosure": {
@@ -76,6 +146,7 @@
     "withdrew": "Withdrew",
     "deposited": "Deposited",
     "syncDelayed": "Updating your balance...",
+    "reviewCancelled": "Transaction review cancelled.",
     "vaultStateUnavailable": "Couldn't read the current vault price. Please try again.",
     "fundingWallet": "Funding testnet wallet with Blend test USDC...",
     "walletFunded": "Testnet wallet funded",
@@ -84,10 +155,12 @@
   },
 
   "common": {
+    "skipToContent": "Skip to content",
     "connectWallet": "Connect Wallet",
     "connecting": "Connecting...",
     "installWallet": "Install {{name}}",
-    "retry": "Retry"
+    "retry": "Retry",
+    "cancel": "Cancel"
   },
 
   "admin": {
@@ -98,6 +171,9 @@
     "switchWallet": "Switch Wallet",
     "connected": "Connected",
     "readError": "Failed to verify admin status.",
+    "signIn": "Sign in as admin",
+    "signing": "Waiting for wallet signature...",
+    "walletCannotSign": "This wallet cannot sign an admin login message. Use Freighter.",
     "loading": "Loading...",
     "keeperHealth": {
       "title": "Keeper Health",
@@ -111,6 +187,30 @@
       "overdueBy": "Overdue by {{duration}}",
       "loadError": "Couldn't load keeper health."
     },
+    "treasury": {
+      "title": "Treasury Fees",
+      "treasury": "Treasury address",
+      "balance": "Treasury mUSDC balance",
+      "feeTotal": "Fees (USDC)",
+      "sharesTotal": "Treasury shares (mUSDC)",
+      "loadError": "Couldn't load treasury fees.",
+      "empty": "No performance fee events in this range.",
+      "loadMore": "Load more events",
+      "exporting": "Preparing CSV...",
+      "exportFailed": "Couldn't load every fee row, so no CSV was downloaded. Try again.",
+      "downloadCsv": "Download CSV",
+      "mismatchWarning_one": "{{count}} fee event was paid to an address that is not the current treasury.",
+      "mismatchWarning_other": "{{count}} fee events were paid to an address that is not the current treasury.",
+      "mismatchBadge": "Not current treasury",
+      "columns": {
+        "ledger": "Ledger",
+        "tx": "Transaction",
+        "caller": "Caller",
+        "treasury": "Treasury",
+        "fee": "Fee",
+        "shares": "Shares"
+      }
+    },
     "vaultState": {
       "title": "Vault State",
       "adapter": "Adapter",
@@ -119,7 +219,18 @@
       "status": "Status",
       "active": "Active",
       "paused": "Paused",
-      "loadError": "Couldn't load vault state."
+      "loadError": "Couldn't load vault state.",
+      "pause": "Pause vault",
+      "unpause": "Unpause vault",
+      "confirmPausePrompt": "Pausing stops new deposits until the vault is unpaused.",
+      "confirmUnpausePrompt": "Unpausing lets deposits resume.",
+      "typeToConfirm": "Type {{text}} to confirm.",
+      "buildingTx": "Preparing the transaction...",
+      "signingTx": "Waiting for your wallet to sign...",
+      "success": "The vault state was updated.",
+      "viewTx": "View transaction",
+      "close": "Close",
+      "pauseFailed": "The pause transaction failed. Try again."
     }
   },
 
@@ -148,20 +259,53 @@
     }
   },
 
+  "errors": {
+    "depositsPaused": "Deposits are paused. Please try again later.",
+    "insufficientShares": "You don't have enough shares for this withdrawal.",
+    "withdrawalSlippage": "Withdrawal returned less than your minimum. Adjust slippage tolerance and retry.",
+    "maxSharesExceeded": "That USDC amount needs more shares than the maximum allows. Try a smaller amount or try again.",
+    "depositCapExceeded": "This deposit would exceed the vault's deposit cap. Try a smaller amount.",
+    "adapterLiquidityInsufficient": "The underlying yield protocol doesn't have enough available liquidity for this withdrawal right now. Try a smaller amount or check back shortly.",
+    "slippageExceeded": "Slippage tolerance exceeded. Adjust slippage tolerance and retry.",
+    "missingUsdcTrustline": "Your wallet is missing the USDC trustline. Add it and try again.",
+    "missingTrustline": "Your wallet is missing one or more required trustlines. Add them and try again.",
+    "trustlinesAlreadyExist": "All required trustlines are already in your wallet.",
+    "depositBuildFailed": "Could not prepare the deposit. Please try again.",
+    "withdrawBuildFailed": "Could not prepare the withdrawal. Please try again.",
+    "trustlineBuildFailed": "Could not prepare the trustline transaction. Please try again.",
+    "submitFailed": "Transaction submission failed. Please try again.",
+    "transactionPending": "Transaction {{hash}} was accepted and is still pending confirmation. Check its status before retrying.",
+    "transactionOutcomeUnknown": "Confirmation timed out for transaction {{hash}}. Check its status before retrying.",
+    "walletDisconnected": "Your wallet disconnected. Reconnect and try again.",
+    "walletDeclined": "You declined the request. Try again when ready.",
+    "unknown": "Something went wrong. Please try again.",
+    "unknownWithRef": "Something went wrong (ref: {{ref}}). Please try again.",
+    "fallbackWithRef": "{{action}} (ref: {{ref}}). Please try again.",
+    "walletTimeout": "The wallet didn't respond in time. Its window may be behind your browser — check for it, then retry.",
+    "walletCancelled": "Request cancelled."
+  },
+
   "errorBoundary": {
     "title": "Something went wrong. Please reload the page.",
-    "reload": "Reload"
+    "reload": "Reload",
+    "retry": "Retry",
+    "home": "Home"
   },
 
   "status": {
+    "stale": "Stale",
+    "lastUpdated": "Updated",
+    "offlineBanner": "You are offline. Some data may be out of date.",
     "title": "Contract Status",
     "subtitle": "Verify what's actually deployed and in control of this vault, without reading source or querying RPC directly.",
     "network": "Network",
     "addresses": {
       "title": "Contract Addresses",
       "vault": "Vault",
+      "vaultForAsset": "{{asset}} Vault",
       "adapter": "Adapter",
       "musdc": "mUSDC",
+      "shareTokenForAsset": "m{{asset}}",
       "usdc": "USDC",
       "eurc": "EURC",
       "notDeployed": "Not yet deployed",
@@ -176,6 +320,31 @@
     "audit": {
       "title": "Security Audit",
       "notYetAvailable": "No independent security audit has been completed yet. A report will be linked here once one exists."
+    }
+  },
+
+  "activity": {
+    "title": "Local Activity",
+    "receipt": "Transaction receipt",
+    "dismiss": "Dismiss receipt",
+    "viewTx": "View tx",
+    "actions": {
+      "deposit": "Deposited",
+      "withdraw": "Withdrew"
+    },
+    "status": {
+      "pending": "Pending",
+      "confirmed": "Confirmed",
+      "failed": "Failed"
+    }
+  },
+
+  "a11y": {
+    "titles": {
+      "dashboard": "Dashboard — Meridian",
+      "status": "Protocol Status — Meridian",
+      "admin": "Admin Dashboard — Meridian",
+      "notFound": "Page not found — Meridian"
     }
   }
 }

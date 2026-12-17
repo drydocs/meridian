@@ -3,6 +3,8 @@ import {
   decodeScVal,
   summarizeAction,
   getAdminActionHistory,
+  getAdminActionHistoryPage,
+  InvalidAdminHistoryCursorError,
   getRpcAdminHistory,
 } from "./admin-history";
 import { Address, rpc, xdr } from "@stellar/stellar-sdk";
@@ -463,7 +465,14 @@ describe("getAdminActionHistory", () => {
   it("sends an abort signal on every page when scanTimeoutMs is set", async () => {
     vi.mocked(fetch).mockResolvedValue(
       operationsPage(
-        [],
+        [
+          {
+            id: "op-other",
+            transaction_hash: "HASH",
+            created_at: "2026-08-27T20:00:00Z",
+            source_account: "GADMIN",
+          },
+        ],
         "https://horizon-testnet.stellar.org/operations?cursor=NEXT"
       ) as never
     );
@@ -506,6 +515,130 @@ describe("getAdminActionHistory", () => {
   });
 });
 
+describe("getAdminActionHistoryPage cursors", () => {
+  const adminRecord = (n: number) => ({
+    id: `op${n}`,
+    paging_token: `${1000 + n}`,
+    transaction_hash: `HASH${n}`,
+    created_at: "2026-08-27T20:00:00Z",
+    source_account: "GADMIN",
+    parameters: [
+      { type: "Address", value: VAULT_ADDRESS_B64 },
+      { type: "Sym", value: SET_PAUSED_SYM_B64 },
+    ],
+  });
+  const unrelatedRecord = (n: number) => ({
+    ...adminRecord(n),
+    parameters: [{ type: "Address", value: OTHER_CONTRACT_B64 }],
+  });
+  const cursorOf = (token: string) =>
+    Buffer.from(JSON.stringify({ p: token }), "utf8").toString("base64url");
+
+  beforeEach(() => {
+    vi.stubGlobal("fetch", vi.fn());
+  });
+
+  it("returns a cursor at the last examined operation when the limit lands mid-page", async () => {
+    vi.mocked(fetch).mockResolvedValueOnce(
+      operationsPage([
+        adminRecord(1),
+        unrelatedRecord(2),
+        adminRecord(3),
+        adminRecord(4),
+      ]) as never
+    );
+
+    const page = await getAdminActionHistoryPage(network, VAULT_ID, {
+      limit: 2,
+    });
+
+    expect(page.actions.map((a) => a.id)).toEqual(["op1", "op3"]);
+    expect(page.nextCursor).toBe(cursorOf("1003"));
+  });
+
+  it("continues after the cursor without repeating or skipping an action", async () => {
+    vi.mocked(fetch)
+      .mockResolvedValueOnce(
+        operationsPage([
+          adminRecord(1),
+          adminRecord(2),
+          adminRecord(3),
+        ]) as never
+      )
+      .mockResolvedValueOnce(
+        operationsPage([adminRecord(3), adminRecord(4)]) as never
+      );
+
+    const first = await getAdminActionHistoryPage(network, VAULT_ID, {
+      limit: 2,
+    });
+    const second = await getAdminActionHistoryPage(network, VAULT_ID, {
+      limit: 2,
+      cursor: first.nextCursor,
+    });
+
+    const requested = new URL(vi.mocked(fetch).mock.calls[1]![0] as string);
+    expect(requested.searchParams.get("cursor")).toBe("1002");
+    expect(first.actions.map((a) => a.id)).toEqual(["op1", "op2"]);
+    expect(second.actions.map((a) => a.id)).toEqual(["op3", "op4"]);
+  });
+
+  it("returns a cursor when the page budget runs out before the limit", async () => {
+    vi.mocked(fetch).mockResolvedValueOnce(
+      operationsPage(
+        [unrelatedRecord(1), unrelatedRecord(2)],
+        "https://horizon-testnet.stellar.org/operations?cursor=NEXT"
+      ) as never
+    );
+
+    const page = await getAdminActionHistoryPage(network, VAULT_ID, {
+      maxPages: 1,
+    });
+
+    expect(page.actions).toEqual([]);
+    expect(page.nextCursor).toBe(cursorOf("1002"));
+  });
+
+  it("returns no cursor once Horizon runs out of operations", async () => {
+    vi.mocked(fetch)
+      .mockResolvedValueOnce(
+        operationsPage(
+          [adminRecord(1)],
+          "https://horizon-testnet.stellar.org/operations?cursor=NEXT"
+        ) as never
+      )
+      .mockResolvedValueOnce(operationsPage([]) as never);
+
+    const page = await getAdminActionHistoryPage(network, VAULT_ID);
+
+    expect(page.actions).toHaveLength(1);
+    expect(page.nextCursor).toBeNull();
+  });
+
+  it("returns no cursor when the last page has no next link", async () => {
+    vi.mocked(fetch).mockResolvedValueOnce(
+      operationsPage([adminRecord(1)]) as never
+    );
+
+    const page = await getAdminActionHistoryPage(network, VAULT_ID);
+
+    expect(page.nextCursor).toBeNull();
+  });
+
+  it.each([
+    "not base64 json",
+    Buffer.from("[]").toString("base64url"),
+    Buffer.from("null").toString("base64url"),
+    Buffer.from(JSON.stringify({ p: 12 })).toString("base64url"),
+    Buffer.from(JSON.stringify({ p: "../etc" })).toString("base64url"),
+  ])("rejects the malformed cursor %s before any request", async (cursor) => {
+    await expect(
+      getAdminActionHistoryPage(network, VAULT_ID, { cursor })
+    ).rejects.toBeInstanceOf(InvalidAdminHistoryCursorError);
+    expect(fetch).not.toHaveBeenCalled();
+  });
+});
+
 describe("getRpcAdminHistory", () => {
   const NEW_ADMIN = "GC7MCAT5QBXWXOUDN57SFAM3T353J7KMNVDRK4J5ZSILUJVRL7M3OUIN";
   const OLD_ADAPTER =
@@ -516,7 +649,8 @@ describe("getRpcAdminHistory", () => {
   function adminEvent(
     action: string,
     value: xdr.ScVal,
-    ledgerClosedAt = "2026-08-27T20:00:00Z"
+    ledgerClosedAt = "2026-08-27T20:00:00Z",
+    schemaVersion: number | null = 1
   ): rpc.Api.EventResponse {
     return {
       type: "contract",
@@ -524,7 +658,11 @@ describe("getRpcAdminHistory", () => {
       ledgerClosedAt,
       id: "0000000100000000-0000000001",
       pagingToken: "0000000100000000-0000000001",
-      topic: [xdr.ScVal.scvSymbol("admin"), xdr.ScVal.scvSymbol(action)],
+      topic: [
+        xdr.ScVal.scvSymbol("admin"),
+        xdr.ScVal.scvSymbol(action),
+        ...(schemaVersion === null ? [] : [xdr.ScVal.scvU32(schemaVersion)]),
+      ],
       value,
       inSuccessfulContractCall: true,
       txHash: "HASH",
@@ -535,12 +673,11 @@ describe("getRpcAdminHistory", () => {
     vi.restoreAllMocks();
   });
 
-  it("filters on a two-segment admin topic, not a one-segment one", async () => {
+  it("filters on both legacy and versioned admin topic shapes", async () => {
     // Soroban RPC's getEvents topic filter matches an event's topic array by
-    // exact segment count. The vault's admin events all carry two segments —
-    // (admin, <action>) — so a filter missing the wildcarded second position
-    // would match zero real events, passing every other test here only
-    // because they mock getEvents directly instead of exercising this.
+    // exact segment count, so both shapes need their own filter. A filter
+    // missing the final wildcard would match zero real events, passing every
+    // other test here only because they mock getEvents directly.
     const getEventsSpy = vi
       .spyOn(rpc.Server.prototype, "getEvents")
       .mockResolvedValueOnce({
@@ -551,10 +688,75 @@ describe("getRpcAdminHistory", () => {
     await getRpcAdminHistory(network.rpcUrl, VAULT_ID);
 
     const [request] = getEventsSpy.mock.calls[0]!;
-    const filter = (request as { filters: rpc.Api.EventFilter[] }).filters[0]!;
-    expect(filter.topics).toHaveLength(1);
-    expect(filter.topics![0]).toHaveLength(2);
-    expect(filter.topics![0]![1]).toBe("*");
+    const filters = (request as { filters: rpc.Api.EventFilter[] }).filters;
+    expect(filters).toHaveLength(2);
+    expect(filters[0]!.topics![0]).toHaveLength(2);
+    expect(filters[0]!.topics![0]![1]).toBe("*");
+    expect(filters[1]!.topics![0]).toHaveLength(3);
+    expect(filters[1]!.topics![0]![1]).toBe("*");
+    expect(filters[1]!.topics![0]![2]).toBe("*");
+  });
+
+  it("parses a legacy unversioned admin event", async () => {
+    vi.spyOn(rpc.Server.prototype, "getEvents").mockResolvedValueOnce({
+      events: [
+        adminEvent(
+          "paused",
+          xdr.ScVal.scvBool(true),
+          "2026-08-27T20:00:00Z",
+          null
+        ),
+      ],
+      latestLedger: 100,
+    } as never);
+
+    const { actions } = await getRpcAdminHistory(network.rpcUrl, VAULT_ID);
+
+    expect(actions[0]).toMatchObject({
+      action: "paused",
+      payload: { paused: true },
+    });
+  });
+
+  it("skips unknown schema versions and warns with each version and count", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    vi.spyOn(rpc.Server.prototype, "getEvents").mockResolvedValueOnce({
+      events: [
+        adminEvent(
+          "paused",
+          xdr.ScVal.scvBool(true),
+          "2026-08-27T20:00:00Z",
+          2
+        ),
+        adminEvent(
+          "paused",
+          xdr.ScVal.scvBool(true),
+          "2026-08-27T20:00:00Z",
+          2
+        ),
+        adminEvent(
+          "paused",
+          xdr.ScVal.scvBool(true),
+          "2026-08-27T20:00:00Z",
+          3
+        ),
+        adminEvent("paused", xdr.ScVal.scvBool(false)),
+      ],
+      latestLedger: 100,
+    } as never);
+
+    const { actions } = await getRpcAdminHistory(network.rpcUrl, VAULT_ID);
+
+    expect(actions).toHaveLength(1);
+    expect(warn).toHaveBeenCalledTimes(2);
+    expect(warn).toHaveBeenCalledWith(
+      expect.stringContaining("schema version 2"),
+      { version: 2, count: 2 }
+    );
+    expect(warn).toHaveBeenCalledWith(
+      expect.stringContaining("schema version 3"),
+      { version: 3, count: 1 }
+    );
   });
 
   it("parses a paused event", async () => {

@@ -1,5 +1,9 @@
 import { Address, Contract, nativeToScVal, xdr } from "@stellar/stellar-sdk";
-import { prepareSorobanTx, simulateView } from "./tx";
+import {
+  prepareSorobanTx,
+  prepareSorobanTxWithResult,
+  simulateView,
+} from "./tx";
 import { getRpcServer, toBigInt } from "./internal";
 import type { StellarNetwork } from "./types";
 import { computePosition, type PositionInfo } from "./positions";
@@ -27,11 +31,11 @@ export async function buildCoordinatorDepositTx(
   walletAddress: string,
   amount: bigint,
   minSharesOut: bigint = 0n
-): Promise<{ xdr: string; fee: string }> {
+): Promise<{ xdr: string; fee: string; simulationResult: string }> {
   if (amount <= 0n) throw new Error("amount must be positive");
   if (minSharesOut < 0n) throw new Error("minSharesOut must be non-negative");
   const contract = new Contract(config.contractId);
-  return prepareSorobanTx(
+  return prepareSorobanTxWithResult(
     config.network,
     walletAddress,
     contract.call(
@@ -40,6 +44,24 @@ export async function buildCoordinatorDepositTx(
       i128(amount),
       i128(minSharesOut)
     )
+  );
+}
+
+/**
+ * Build an unsigned transaction that calls the coordinator vault's
+ * `set_paused(paused)` function. The contract requires the vault admin's
+ * authorization, so the transaction must be signed by the admin account.
+ */
+export async function buildCoordinatorSetPausedTx(
+  config: CoordinatorConfig,
+  adminAddress: string,
+  paused: boolean
+): Promise<{ xdr: string; fee: string }> {
+  const contract = new Contract(config.contractId);
+  return prepareSorobanTx(
+    config.network,
+    adminAddress,
+    contract.call("set_paused", nativeToScVal(paused, { type: "bool" }))
   );
 }
 
@@ -57,11 +79,11 @@ export async function buildCoordinatorWithdrawTx(
   walletAddress: string,
   shares: bigint,
   minUsdcOut: bigint = 0n
-): Promise<{ xdr: string; fee: string }> {
+): Promise<{ xdr: string; fee: string; simulationResult: string }> {
   if (shares <= 0n) throw new Error("shares must be positive");
   if (minUsdcOut < 0n) throw new Error("minUsdcOut must be non-negative");
   const contract = new Contract(config.contractId);
-  return prepareSorobanTx(
+  return prepareSorobanTxWithResult(
     config.network,
     walletAddress,
     contract.call(
@@ -69,6 +91,36 @@ export async function buildCoordinatorWithdrawTx(
       Address.fromString(walletAddress).toScVal(),
       i128(shares),
       i128(minUsdcOut)
+    )
+  );
+}
+
+/**
+ * Build an unsigned withdrawal transaction that calls the coordinator vault's
+ * `withdraw_assets(caller, assets, max_shares_in)` function. The vault burns
+ * whatever mUSDC shares pay out exactly `assets` of USDC (net of the
+ * performance fee, and within 1 stroop of rounding).
+ *
+ * `maxSharesIn` is the slippage guard: the contract rejects the transaction
+ * with `MaxSharesExceeded` if more shares than this would be burned.
+ */
+export async function buildCoordinatorWithdrawAssetsTx(
+  config: CoordinatorConfig,
+  walletAddress: string,
+  assets: bigint,
+  maxSharesIn: bigint
+): Promise<{ xdr: string; fee: string; simulationResult: string }> {
+  if (assets <= 0n) throw new Error("assets must be positive");
+  if (maxSharesIn < 0n) throw new Error("maxSharesIn must be non-negative");
+  const contract = new Contract(config.contractId);
+  return prepareSorobanTxWithResult(
+    config.network,
+    walletAddress,
+    contract.call(
+      "withdraw_assets",
+      Address.fromString(walletAddress).toScVal(),
+      i128(assets),
+      i128(maxSharesIn)
     )
   );
 }

@@ -7,12 +7,14 @@ import { useAdminHistory, type AdminAction } from "../../hooks/useAdminHistory";
 vi.mock("../../lib/api", () => ({
   api: {
     getAdminHistory: vi.fn(),
+    getPublicAdminHistory: vi.fn(),
   },
 }));
 
 import { api } from "../../lib/api";
 
 const getAdminHistory = vi.mocked(api.getAdminHistory);
+const getPublicAdminHistory = vi.mocked(api.getPublicAdminHistory);
 
 const ACTION: AdminAction = {
   id: "a1",
@@ -45,6 +47,7 @@ function makeWrapper() {
 
 beforeEach(() => {
   getAdminHistory.mockReset();
+  getPublicAdminHistory.mockReset();
 });
 
 describe("useAdminHistory", () => {
@@ -129,7 +132,38 @@ describe("useAdminHistory", () => {
     expect(second.result.current.data?.actions).toEqual([
       { ...ACTION, id: "vault-2" },
     ]);
-    expect(client.getQueryData(["adminHistory", "vault-1"])).toBeDefined();
-    expect(client.getQueryData(["adminHistory", "vault-2"])).toBeDefined();
+    expect(
+      client.getQueryData(["adminHistory", "admin", "vault-1"])
+    ).toBeDefined();
+    expect(
+      client.getQueryData(["adminHistory", "admin", "vault-2"])
+    ).toBeDefined();
+  });
+});
+
+describe("useAdminHistory source", () => {
+  it("reads the public route when the source is public", async () => {
+    getPublicAdminHistory.mockResolvedValue(RESPONSE);
+    const { wrapper } = makeWrapper();
+
+    const { result } = renderHook(() => useAdminHistory("vault-1", "public"), {
+      wrapper,
+    });
+
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(getPublicAdminHistory).toHaveBeenCalledWith("vault-1");
+    expect(getAdminHistory).not.toHaveBeenCalled();
+  });
+
+  it("reads the admin route by default", async () => {
+    getAdminHistory.mockResolvedValue(RESPONSE);
+    const { wrapper } = makeWrapper();
+
+    const { result } = renderHook(() => useAdminHistory("vault-1"), {
+      wrapper,
+    });
+
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(getPublicAdminHistory).not.toHaveBeenCalled();
   });
 });

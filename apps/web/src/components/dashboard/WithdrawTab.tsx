@@ -1,71 +1,170 @@
 import { useTranslation } from "react-i18next";
 import { AmountInput } from "../ui/AmountInput";
 import type { ApiPosition, ApiVault } from "../../lib/api";
+import {
+  formatMoneyInput,
+  formatNumber,
+  parseMoneyInput,
+} from "../../lib/format";
+
+/** What the amount box means: USDC to receive, or mUSDC shares to burn. */
+export type WithdrawMode = "usdc" | "shares";
 
 interface WithdrawTabProps {
   amount: string;
+  // Defaults to receiving an exact USDC amount.
+  mode?: WithdrawMode;
+  onModeChange?: (mode: WithdrawMode) => void;
   onAmountChange: (value: string) => void;
   onAmountKeyDown: (e: React.KeyboardEvent<HTMLInputElement>) => void;
-  bestVault: ApiVault | undefined;
+  // The vault this position belongs to. Undefined when the vault list does
+  // not include it, in which case the withdraw is disabled.
+  vault: ApiVault | undefined;
+  // Distinguishes the controls when several positions render at once.
+  idSuffix?: string;
   position: ApiPosition | undefined;
   hasPosition: boolean;
   isWithdrawing: boolean;
+  isNetworkBlocked?: boolean;
+  // True only while the wallet signature is pending; gates the cancel control.
+  isSigning?: boolean;
+  onCancel?: () => void;
   onSubmit: () => void;
 }
 
 export function WithdrawTab({
   amount,
+  mode = "usdc",
+  onModeChange,
   onAmountChange,
   onAmountKeyDown,
-  bestVault,
+  vault,
+  idSuffix,
   position,
   hasPosition,
   isWithdrawing,
+  isNetworkBlocked = false,
+  isSigning,
+  onCancel,
   onSubmit,
 }: WithdrawTabProps) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const isUsdcMode = mode === "usdc";
+  // The most the box accepts: the position's USDC value, or its share count.
+  const limit = isUsdcMode
+    ? (position?.deposited ?? 0)
+    : (position?.shares ?? 0);
+  const canonicalAmount = parseMoneyInput(amount, i18n.language);
+  const numericAmount = canonicalAmount ? Number(canonicalAmount) : NaN;
+  const amountError =
+    amount === ""
+      ? null
+      : canonicalAmount === null || !Number.isFinite(numericAmount)
+        ? "invalid"
+        : numericAmount <= 0
+          ? "nonPositive"
+          : numericAmount > limit
+            ? "exceedsPosition"
+            : null;
+  const showError = amountError !== null;
+  const suffix = idSuffix ? `-${idSuffix}` : "";
+  const errorId = `withdraw-amount-error${suffix}`;
+  const modes: WithdrawMode[] = ["usdc", "shares"];
 
   return (
     <div className="space-y-4">
       {!hasPosition ? (
-        <p className="text-sm text-gray-500 py-2">{t("vaultPanel.position")}</p>
+        <p className="text-sm text-gray-400 py-2">{t("vaultPanel.position")}</p>
       ) : (
         <>
+          <div
+            role="group"
+            aria-label={t("vaultPanel.withdrawMode.label")}
+            className="grid grid-cols-2 gap-1 rounded-full border border-gray-700 bg-night/60 p-1"
+          >
+            {modes.map((option) => (
+              <button
+                key={option}
+                type="button"
+                data-testid={`vault-withdraw-mode-${option}${suffix}`}
+                aria-pressed={mode === option}
+                onClick={() => {
+                  if (mode !== option) onModeChange?.(option);
+                }}
+                className={`min-h-11 rounded-full px-3 text-xs font-medium transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-emerald-400 focus-visible:outline-none ${
+                  mode === option
+                    ? "bg-settled text-night"
+                    : "text-gray-400 hover:text-paper"
+                }`}
+              >
+                {t(`vaultPanel.withdrawMode.${option}`)}
+              </button>
+            ))}
+          </div>
           <div>
-            <div className="flex items-center justify-between mb-2">
-              <span className="text-xs font-medium text-gray-500">
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+              <span className="text-xs font-medium text-gray-400">
                 {t("vaultPanel.amount")}
               </span>
               <button
-                data-testid="vault-withdraw-max"
-                onClick={() => onAmountChange(position!.shares.toFixed(7))}
-                className="text-xs text-settled hover:text-emerald-400 transition-colors duration-150"
+                data-testid={`vault-withdraw-max${suffix}`}
+                onClick={() =>
+                  onAmountChange(
+                    formatMoneyInput(limit.toFixed(7), i18n.language)
+                  )
+                }
+                className="inline-flex min-h-11 min-w-11 items-center justify-center rounded px-2 text-xs text-settled hover:text-emerald-400 transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-emerald-400 focus-visible:outline-none"
               >
-                {t("vaultPanel.max")}: {position!.shares.toFixed(2)}
+                {t("vaultPanel.max")}:{" "}
+                {formatNumber(limit, i18n.language, {
+                  minimumFractionDigits: 2,
+                  maximumFractionDigits: 2,
+                })}
               </button>
             </div>
             <AmountInput
-              currency="mUSDC"
+              currency={isUsdcMode ? "USDC" : "mUSDC"}
               value={amount}
               onChange={onAmountChange}
               onKeyDown={onAmountKeyDown}
+              invalid={showError}
+              describedBy={showError ? errorId : undefined}
             />
+            {showError && (
+              <p
+                id={errorId}
+                data-testid={errorId}
+                role="alert"
+                className="mt-2 text-xs text-red-400"
+              >
+                {t(`vaultPanel.validation.${amountError}`)}
+              </p>
+            )}
           </div>
           <button
-            data-testid="vault-withdraw-submit"
+            data-testid={`vault-withdraw-submit${suffix}`}
             onClick={onSubmit}
             disabled={
               !amount ||
-              !bestVault ||
+              !vault ||
               isWithdrawing ||
-              parseFloat(amount) <= 0 ||
-              Number.isNaN(parseFloat(amount)) ||
-              parseFloat(amount) > (position?.shares ?? 0)
+              amountError !== null ||
+              isNetworkBlocked
             }
-            className="w-full rounded-xl bg-emerald-600 hover:bg-settled disabled:bg-gray-800 disabled:text-gray-600 text-white text-sm font-semibold py-3.5 transition-all duration-150 disabled:cursor-not-allowed"
+            className="w-full rounded-full bg-settled hover:bg-emerald-400 disabled:bg-gray-800 disabled:text-gray-500 text-night text-base font-semibold min-h-14 transition-colors duration-150 disabled:cursor-not-allowed focus-visible:ring-2 focus-visible:ring-paper focus-visible:outline-none"
           >
             {isWithdrawing ? t("vaultPanel.waiting") : t("vaultPanel.withdraw")}
           </button>
+          {isSigning && onCancel && (
+            <button
+              type="button"
+              data-testid={`vault-withdraw-cancel${suffix}`}
+              onClick={onCancel}
+              className="w-full rounded-full border border-gray-600/70 bg-paper/[0.07] text-paper hover:bg-paper/10 text-sm font-medium min-h-11 py-2.5 transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-settled focus-visible:outline-none"
+            >
+              {t("common.cancel")}
+            </button>
+          )}
         </>
       )}
     </div>

@@ -64,10 +64,12 @@ test.describe("withdraw", () => {
     await expect(page.getByTestId("vault-tab-deposit")).toBeVisible();
 
     await page.getByTestId("vault-tab-withdraw").click();
-    await expect(page.getByTestId("vault-withdraw-submit")).toBeVisible();
+    await expect(
+      page.getByTestId("vault-withdraw-submit-meridian-usdc")
+    ).toBeVisible();
 
     await page.getByPlaceholder("0.00").fill("10");
-    await page.getByTestId("vault-withdraw-submit").click();
+    await page.getByTestId("vault-withdraw-submit-meridian-usdc").click();
 
     // The API now checks the wallet's USDC trustline before it builds the
     // withdraw tx, so TEST_ADDRESS most often fails there with an actionable
@@ -79,14 +81,86 @@ test.describe("withdraw", () => {
     // generic build error instead. All of these exercise the real tx-build
     // path end to end, so accept each rather than depending on the live
     // wallet state and testnet availability.
+    // All raw server strings are now mapped through mapError/en.json, so this
+    // regex matches the localized equivalents instead of the raw server text.
     await expect(
       page.getByText(
         new RegExp(
-          `Missing USDC trustline|Simulation failed: HostError|Failed to build withdraw transaction|${USER_FIXABLE_TX_ERRORS}`
+          `Your wallet is missing the USDC trustline|Something went wrong|You declined the request|Could not prepare the withdrawal|Withdrawal failed|${USER_FIXABLE_TX_ERRORS}`
         )
       )
     ).toBeVisible({ timeout: 20_000 });
 
+    expect(await getSignedXdrs(page)).toHaveLength(0);
+  });
+
+  test("withdraws an exact USDC amount and reviews the shares to burn", async ({
+    page,
+    mockWallet,
+  }) => {
+    await page.route(`**/api/v1/positions/${TEST_ADDRESS}`, (route) =>
+      route.fulfill({ json: { positions: [FAKE_POSITION] } })
+    );
+    // The quote and the build are stubbed so the spec pins the contract
+    // between the withdraw box and the new route without needing a funded
+    // testnet position.
+    const requests: { quote?: unknown; build?: unknown } = {};
+    await page.route("**/api/v1/tx/quote", (route) => {
+      requests.quote = route.request().postDataJSON();
+      return route.fulfill({
+        json: {
+          action: "withdraw_assets",
+          expectedShares: "9.6",
+          expectedAssets: "10",
+          fee: "0",
+          recommendedMinimum: "9.9999999",
+          recommendedMaximum: "9.648",
+          slippageBps: 50,
+          ledger: 1,
+        },
+      });
+    });
+    await page.route("**/api/v1/tx/withdraw-assets", (route) => {
+      requests.build = route.request().postDataJSON();
+      return route.fulfill({
+        json: { xdr: "AAAA", fee: "125000", simulationResult: "100000000" },
+      });
+    });
+
+    await mockWallet();
+    await page.goto("./");
+    await page
+      .locator("main")
+      .getByRole("button", { name: "Connect Wallet" })
+      .click();
+    await acknowledgeRiskDisclosure(page);
+    await page.getByTestId("vault-tab-withdraw").click();
+
+    // Receiving a USDC amount is the default mode.
+    await expect(
+      page.getByTestId("vault-withdraw-mode-usdc-meridian-usdc")
+    ).toHaveAttribute("aria-pressed", "true");
+    await page.getByPlaceholder("0.00").fill("10");
+    await page.getByTestId("vault-withdraw-submit-meridian-usdc").click();
+
+    const dialog = page.getByTestId("transaction-simulation-dialog");
+    await expect(dialog).toContainText("Shares to burn");
+    await expect(dialog).toContainText("9.6 mUSDC");
+    await expect(dialog).toContainText("10 USDC");
+
+    expect(requests.quote).toMatchObject({
+      action: "withdraw_assets",
+      vaultId: "meridian-usdc",
+      assets: "10",
+    });
+    expect(requests.build).toMatchObject({
+      vaultId: "meridian-usdc",
+      assets: "10",
+      max_shares_in: "9.648",
+    });
+
+    // Dismissing the review never reaches the wallet.
+    await page.getByTestId("simulation-cancel").click();
     expect(await getSignedXdrs(page)).toHaveLength(0);
   });
 
@@ -108,7 +182,9 @@ test.describe("withdraw", () => {
     await page.getByTestId("vault-tab-withdraw").click();
 
     await expect(page.getByText("No position in this vault.")).toBeVisible();
-    await expect(page.getByTestId("vault-withdraw-submit")).toHaveCount(0);
+    await expect(
+      page.locator("[data-testid^=vault-withdraw-submit]")
+    ).toHaveCount(0);
   });
 
   test("Max button fills the full position balance", async ({
@@ -128,7 +204,7 @@ test.describe("withdraw", () => {
     await acknowledgeRiskDisclosure(page);
     await page.getByTestId("vault-tab-withdraw").click();
 
-    await page.getByTestId("vault-withdraw-max").click();
+    await page.getByTestId("vault-withdraw-max-meridian-usdc").click();
     await expect(page.getByPlaceholder("0.00")).toHaveValue("42.0000000");
   });
 });

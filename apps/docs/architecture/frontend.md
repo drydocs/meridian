@@ -15,7 +15,7 @@
 
 The public UI is intentionally minimal: one page, one panel. A second, admin-only page (`/admin`) was added for [#615](https://github.com/drydocs/meridian/issues/615), but there is no router. `App.tsx` picks between the pages by checking `window.location.pathname` directly, since a full router is a heavier change than a small static path split needs (see its comment). The previous `/app/admin` path permanently redirects to `/admin` on Vercel.
 
-```
+```text
 App
 ├── Header
 │   └── WalletConnect        # Connect / disconnect + wallet picker (#611)
@@ -37,11 +37,11 @@ AdminDashboard (/admin)
 - `usePositions(publicKey)`: fetches `GET /api/v1/positions/:key`, enabled only when connected.
 - `useVaultActions()`: orchestrates the build → sign → submit cycle.
 
-`KeeperHealthPanel` and `VaultStatePanel` pull from `useKeeperHealth()` (`GET /api/v1/keepers/health`) and `useVaultState()` (`GET /api/v1/admin/vault-state`) respectively. Both are public, read-only endpoints with a 30s stale time.
+`KeeperHealthPanel` and `VaultStatePanel` pull from `useKeeperHealth()` (`GET /api/v1/keepers/health`) and `useVaultState()` (`GET /api/v1/vaults?view=state`) respectively. Both are public, read-only endpoints with a 30s stale time. The admin dashboard reads its own copy of the vault state and the action history through `/api/v1/admin/*` with the session token from the sign-in flow, and the status page reads the public history at `/api/v1/vaults?view=history`.
 
 ## Data flow
 
-```
+```text
 useVaults
   └─► api.getVaults() → GET /api/v1/vaults
         └─► returns ApiVault[]
