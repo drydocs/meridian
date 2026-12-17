@@ -9,7 +9,8 @@ pub mod storage;
 
 pub use errors::ContractError;
 pub use storage::{
-    clear_position_records, DataKey, MigrationSnapshot, PositionSummary, ADAPTER, ADMIN, ADPT_SH,
+    clear_position_records, DataKey, MigrationSnapshot, PendingAdmin, PositionSummary, ADAPTER,
+    ADMIN, ADMIN_HANDOVER_DELAY_LEDGERS, ADMIN_NOMINATION_TTL_LEDGERS, ADPT_SH,
     DEPOSIT_VALUE_TOLERANCE_BPS, DEPOSIT_VALUE_TOLERANCE_STROOPS, DEP_CAP, LOCKED,
     MAX_ADMIN_SLIPPAGE_BPS, MIG_ACTIVE, MIG_SNAP, MIN_LEDGER_GAP, MUSDC, OFFSET, PAUSED, PEND_ADM,
     TOTAL_SH, TREASURY, USDC,
@@ -37,6 +38,8 @@ const PAUSED_EVT: (Symbol, Symbol, u32) =
     (ADMIN_EVT, symbol_short!("paused"), EVENT_SCHEMA_VERSION);
 const TRANSFER_EVT: (Symbol, Symbol, u32) =
     (ADMIN_EVT, symbol_short!("transfer"), EVENT_SCHEMA_VERSION);
+const TRANSFER_CANCEL_EVT: (Symbol, Symbol, u32) =
+    (ADMIN_EVT, symbol_short!("cancel"), EVENT_SCHEMA_VERSION);
 const ACCEPT_EVT: (Symbol, Symbol, u32) =
     (ADMIN_EVT, symbol_short!("accept"), EVENT_SCHEMA_VERSION);
 const ADAPTER_EVT: (Symbol, Symbol, u32) =
@@ -1540,41 +1543,80 @@ impl MeridianVault {
 
     /// Admin-only: nominate `new_admin` as the next admin. Requires the
     /// current admin's `require_auth()`. Does not itself change who the
-    /// admin is — that only happens once the nominee calls `accept_admin`
-    /// with their own signature, so a typo'd or unreachable address can
-    /// never brick admin: the old admin stays in control until a working
-    /// key on the other end proves it can sign. Overwrites any prior,
-    /// not-yet-accepted nomination.
+    /// admin is — that only happens once `ADMIN_HANDOVER_DELAY_LEDGERS`
+    /// has elapsed and the nominee calls `accept_admin` with their own
+    /// signature before `ADMIN_NOMINATION_TTL_LEDGERS` expires. Overwrites
+    /// any prior, not-yet-accepted nomination and restarts the delay.
     pub fn transfer_admin(env: Env, new_admin: Address) -> Result<(), ContractError> {
         Self::require_admin(&env)?;
         Self::extend_instance(&env);
-        env.storage().instance().set(&PEND_ADM, &new_admin);
-        env.events().publish(TRANSFER_EVT, new_admin.clone());
+        let pending = PendingAdmin {
+            admin: new_admin.clone(),
+            nominated_ledger: env.ledger().sequence(),
+        };
+        env.storage().instance().set(&PEND_ADM, &pending);
+        env.events().publish(TRANSFER_EVT, new_admin);
+        Ok(())
+    }
+
+    /// Admin-only: cancel a pending admin nomination. Fails with
+    /// `NoPendingAdmin` when no nomination is outstanding.
+    pub fn cancel_admin_transfer(env: Env) -> Result<(), ContractError> {
+        Self::require_admin(&env)?;
+        Self::extend_instance(&env);
+        let pending: PendingAdmin = env
+            .storage()
+            .instance()
+            .get(&PEND_ADM)
+            .ok_or(ContractError::NoPendingAdmin)?;
+        env.storage().instance().remove(&PEND_ADM);
+        env.events().publish(TRANSFER_CANCEL_EVT, pending.admin);
         Ok(())
     }
 
     /// Completes a pending admin handover. Requires the nominee's own
     /// `require_auth()`, not the current admin's, so the transfer can only
     /// complete once the new address has demonstrably proven it controls a
-    /// working signing key. Fails with `NoPendingAdmin` if no
-    /// `transfer_admin` nomination is outstanding.
+    /// working signing key.
+    ///
+    /// Fails with:
+    /// - `NoPendingAdmin` if no `transfer_admin` nomination is outstanding.
+    /// - `AdminTransferNotReady` if fewer than `ADMIN_HANDOVER_DELAY_LEDGERS`
+    ///   have elapsed since `transfer_admin`.
+    /// - `AdminTransferExpired` if more than `ADMIN_NOMINATION_TTL_LEDGERS`
+    ///   have elapsed since `transfer_admin`.
+    ///
+    /// Clears any in-flight migration (`MIG_ACTIVE` and `MIG_SNAP`) so the
+    /// new admin must call `begin_migration` and observe the full cooldown.
     pub fn accept_admin(env: Env) -> Result<(), ContractError> {
-        let pending: Address = env
+        let pending: PendingAdmin = env
             .storage()
             .instance()
             .get(&PEND_ADM)
             .ok_or(ContractError::NoPendingAdmin)?;
-        pending.require_auth();
+        pending.admin.require_auth();
+        let elapsed = env.ledger().sequence().saturating_sub(pending.nominated_ledger);
+        if elapsed < ADMIN_HANDOVER_DELAY_LEDGERS {
+            return Err(ContractError::AdminTransferNotReady);
+        }
+        if elapsed > ADMIN_NOMINATION_TTL_LEDGERS {
+            return Err(ContractError::AdminTransferExpired);
+        }
         Self::extend_instance(&env);
-        env.storage().instance().set(&ADMIN, &pending);
+        env.storage().instance().set(&ADMIN, &pending.admin);
         env.storage().instance().remove(&PEND_ADM);
-        env.events().publish(ACCEPT_EVT, pending.clone());
+        env.storage().instance().remove(&MIG_SNAP);
+        env.storage().instance().remove(&MIG_ACTIVE);
+        env.events().publish(ACCEPT_EVT, pending.admin);
         Ok(())
     }
 
     /// Returns the pending admin nominee, if any.
     pub fn get_pending_admin(env: Env) -> Option<Address> {
-        env.storage().instance().get(&PEND_ADM)
+        env.storage()
+            .instance()
+            .get::<_, PendingAdmin>(&PEND_ADM)
+            .map(|p| p.admin)
     }
 
     /// Returns the current admin address.
@@ -3735,6 +3777,8 @@ mod tests {
         assert_eq!(vault.get_admin(), admin);
         assert_eq!(vault.get_pending_admin(), Some(new_admin.clone()));
 
+        env.ledger()
+            .with_mut(|li| li.sequence_number += ADMIN_HANDOVER_DELAY_LEDGERS);
         vault.accept_admin();
         assert_eq!(vault.get_admin(), new_admin);
         // The pending nomination is cleared once accepted.
@@ -3758,11 +3802,161 @@ mod tests {
         vault.transfer_admin(&second_nominee);
         assert_eq!(vault.get_pending_admin(), Some(second_nominee.clone()));
 
+        env.ledger()
+            .with_mut(|li| li.sequence_number += ADMIN_HANDOVER_DELAY_LEDGERS);
         vault.accept_admin();
         assert_eq!(vault.get_admin(), second_nominee);
         // The admin is still the original one until the accepted nominee's
         // call above, so first_nominee never gained control.
         assert_ne!(admin, second_nominee);
+    }
+
+    #[test]
+    fn accept_admin_before_delay_fails_with_not_ready() {
+        let (env, admin, _user, _usdc, _musdc, _adapter, vault) = setup();
+        let new_admin = Address::generate(&env);
+        vault.transfer_admin(&new_admin);
+
+        // Same ledger fails.
+        assert_eq!(
+            vault.try_accept_admin(),
+            Err(Ok(ContractError::AdminTransferNotReady))
+        );
+
+        // One ledger short of the delay still fails.
+        env.ledger()
+            .with_mut(|li| li.sequence_number += ADMIN_HANDOVER_DELAY_LEDGERS - 1);
+        assert_eq!(
+            vault.try_accept_admin(),
+            Err(Ok(ContractError::AdminTransferNotReady))
+        );
+        assert_eq!(vault.get_admin(), admin);
+        assert_eq!(vault.get_pending_admin(), Some(new_admin.clone()));
+
+        // Exactly at the delay succeeds.
+        env.ledger().with_mut(|li| li.sequence_number += 1);
+        vault.accept_admin();
+        assert_eq!(vault.get_admin(), new_admin);
+        assert_eq!(vault.get_pending_admin(), None);
+    }
+
+    #[test]
+    fn transfer_admin_restarts_delay_on_renomination() {
+        let (env, _admin, _user, _usdc, _musdc, _adapter, vault) = setup();
+        let first_nominee = Address::generate(&env);
+        let second_nominee = Address::generate(&env);
+
+        vault.transfer_admin(&first_nominee);
+        env.ledger()
+            .with_mut(|li| li.sequence_number += ADMIN_HANDOVER_DELAY_LEDGERS - 10);
+
+        // Re-nominating restarts the full delay from the current ledger.
+        vault.transfer_admin(&second_nominee);
+        env.ledger().with_mut(|li| li.sequence_number += 10);
+        assert_eq!(
+            vault.try_accept_admin(),
+            Err(Ok(ContractError::AdminTransferNotReady))
+        );
+
+        env.ledger()
+            .with_mut(|li| li.sequence_number += ADMIN_HANDOVER_DELAY_LEDGERS - 10);
+        vault.accept_admin();
+        assert_eq!(vault.get_admin(), second_nominee);
+    }
+
+    #[test]
+    fn accept_admin_after_ttl_fails_with_expired() {
+        let (env, admin, _user, _usdc, _musdc, _adapter, vault) = setup();
+        let new_admin = Address::generate(&env);
+        vault.transfer_admin(&new_admin);
+
+        env.ledger()
+            .with_mut(|li| li.sequence_number += ADMIN_NOMINATION_TTL_LEDGERS + 1);
+        assert_eq!(
+            vault.try_accept_admin(),
+            Err(Ok(ContractError::AdminTransferExpired))
+        );
+        assert_eq!(vault.get_admin(), admin);
+    }
+
+    #[test]
+    fn cancel_admin_transfer_clears_nomination_and_emits_event() {
+        let (env, admin, _user, _usdc, _musdc, _adapter, vault) = setup();
+        let new_admin = Address::generate(&env);
+        vault.transfer_admin(&new_admin);
+        assert_eq!(vault.get_pending_admin(), Some(new_admin.clone()));
+
+        vault.cancel_admin_transfer();
+
+        let event = find_admin_event(&env, &vault.address, symbol_short!("cancel"))
+            .expect("cancel event not found");
+        let data: Address = soroban_sdk::TryIntoVal::try_into_val(&event.2, &env).unwrap();
+        assert_eq!(data, new_admin);
+
+        assert_eq!(vault.get_pending_admin(), None);
+        assert_eq!(vault.get_admin(), admin);
+
+        // Cancelled nomination cannot be accepted even after the delay.
+        env.ledger()
+            .with_mut(|li| li.sequence_number += ADMIN_HANDOVER_DELAY_LEDGERS);
+        assert_eq!(
+            vault.try_accept_admin(),
+            Err(Ok(ContractError::NoPendingAdmin))
+        );
+    }
+
+    #[test]
+    fn cancel_admin_transfer_fails_with_no_pending_admin() {
+        let (_env, _admin, _user, _usdc, _musdc, _adapter, vault) = setup();
+        assert_eq!(
+            vault.try_cancel_admin_transfer(),
+            Err(Ok(ContractError::NoPendingAdmin))
+        );
+    }
+
+    #[test]
+    fn cancel_admin_transfer_rejects_missing_authorization() {
+        let (env, _admin, _user, _usdc, _musdc, _adapter, vault) = setup();
+        let new_admin = Address::generate(&env);
+        vault.transfer_admin(&new_admin);
+
+        env.set_auths(&[]);
+        assert!(vault.try_cancel_admin_transfer().is_err());
+        assert_eq!(vault.get_pending_admin(), Some(new_admin));
+    }
+
+    #[test]
+    fn accept_admin_clears_in_flight_migration() {
+        let (env, _admin, user, usdc, _musdc, _adapter, vault) = setup();
+        vault.deposit(&user, &100_0000000_i128, &0_i128);
+
+        let new_adapter = env.register(MockAdapter, ());
+        MockAdapterClient::new(&env, &new_adapter).initialize(&usdc);
+        vault.begin_migration(&new_adapter);
+        assert!(vault.try_get_migration_snapshot().is_ok());
+
+        let new_admin = Address::generate(&env);
+        vault.transfer_admin(&new_admin);
+        env.ledger()
+            .with_mut(|li| li.sequence_number += ADMIN_HANDOVER_DELAY_LEDGERS);
+        vault.accept_admin();
+
+        // In-flight migration state must be cleared on admin handover.
+        assert_eq!(
+            vault.try_get_migration_snapshot(),
+            Err(Ok(ContractError::MigrationNotInitialized))
+        );
+        assert_eq!(
+            vault.try_migrate_adapter(&new_adapter, &0),
+            Err(Ok(ContractError::MigrationNotInitialized))
+        );
+
+        // The new admin can start a fresh migration and complete it after the cooldown.
+        vault.begin_migration(&new_adapter);
+        env.ledger()
+            .with_mut(|li| li.sequence_number += MIN_LEDGER_GAP);
+        vault.migrate_adapter(&new_adapter, &0);
+        assert_eq!(vault.get_adapter(), new_adapter);
     }
 
     // -----------------------------------------------------------------------
@@ -5169,7 +5363,7 @@ mod tests {
 
     #[test]
     fn get_config_reflects_pending_admin() {
-        let (env, admin, _user, _usdc, _musdc, _adapter, vault) = setup();
+        let (env, admin, _user, _usdc, musdc, adapter, vault) = setup();
         let nominee = Address::generate(&env);
 
         assert_eq!(vault.get_config().admin, admin);
@@ -5180,6 +5374,15 @@ mod tests {
         assert_eq!(during_handover.admin, admin);
         assert_eq!(during_handover.pending_admin, Some(nominee.clone()));
 
+        let ttl = ADMIN_HANDOVER_DELAY_LEDGERS + 100;
+        env.as_contract(&musdc, || {
+            env.storage().instance().extend_ttl(ttl, ttl);
+        });
+        env.as_contract(&adapter, || {
+            env.storage().instance().extend_ttl(ttl, ttl);
+        });
+        env.ledger()
+            .with_mut(|li| li.sequence_number += ADMIN_HANDOVER_DELAY_LEDGERS);
         vault.accept_admin();
         let after_handover = vault.get_config();
         assert_eq!(after_handover.admin, nominee);
@@ -5507,6 +5710,8 @@ mod tests {
         let (env, _admin, _user, _usdc, _musdc, _adapter, vault) = setup();
         let new_admin = Address::generate(&env);
         vault.transfer_admin(&new_admin);
+        env.ledger()
+            .with_mut(|li| li.sequence_number += ADMIN_HANDOVER_DELAY_LEDGERS);
         vault.accept_admin();
         report_benchmark(&env, "vault.accept_admin");
     }
@@ -5901,6 +6106,8 @@ mod tests {
         let new_admin = Address::generate(&env);
         vault.transfer_admin(&new_admin);
 
+        env.ledger()
+            .with_mut(|li| li.sequence_number += ADMIN_HANDOVER_DELAY_LEDGERS);
         vault.accept_admin();
 
         let event = find_admin_event(&env, &vault.address, symbol_short!("accept"))
