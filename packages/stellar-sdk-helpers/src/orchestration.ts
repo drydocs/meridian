@@ -169,7 +169,15 @@ export interface TransactionQuote {
   action: "deposit" | "withdraw" | "withdraw_assets";
   expectedShares?: string;
   expectedAssets?: string;
-  fee: string;
+  grossAssets: string | null;
+  performanceFee: string | null;
+  treasuryShares: string | null;
+  availableLiquidity: string | null;
+  depositCapHeadroom: string | null;
+  maxWithdrawable: string | null;
+  isLiquidityExceeded: boolean;
+  /** The quote does not build a transaction, so the network fee is not known yet. */
+  networkFee: string | null;
   ledger: number;
   recommendedMinimum: string;
   /**
@@ -178,6 +186,13 @@ export interface TransactionQuote {
    */
   recommendedMaximum?: string;
   slippageBps: number;
+}
+
+function recordValue(record: unknown, key: string): bigint {
+  if (typeof record !== "object" || record === null || !(key in record)) {
+    throw new Error(`Contract quote did not return ${key}`);
+  }
+  return toBigInt((record as Record<string, unknown>)[key]);
 }
 
 function i128(value: bigint) {
@@ -197,9 +212,9 @@ export async function quoteVaultAction(options: {
   if (
     !Number.isInteger(options.slippageBps) ||
     options.slippageBps < 0 ||
-    options.slippageBps > 10_000
+    options.slippageBps > 500
   ) {
-    throw new Error("slippageBps must be between 0 and 10000");
+    throw new Error("slippageBps must be between 0 and 500");
   }
   const entry = resolveVaultEntry(options.vaultId, options.network);
   const server = getRpcServer(options.network.rpcUrl, 12_000);
@@ -225,15 +240,39 @@ export async function quoteVaultAction(options: {
       i128(amount)
     );
     const expected = toBigInt(result);
+    const cap = toBigInt(
+      await simulateView(
+        server,
+        entry.contractId,
+        options.network.passphrase,
+        "get_total_deposit_cap"
+      )
+    );
+    const totalAssets = toBigInt(
+      await simulateView(
+        server,
+        entry.contractId,
+        options.network.passphrase,
+        "get_total_assets"
+      )
+    );
     const recommended =
       (expected * BigInt(10_000 - options.slippageBps)) / 10_000n;
     const latest = await server.getLatestLedger();
     return {
       action: "deposit",
       expectedShares: formatStroops(expected),
+      grossAssets: formatStroops(amount),
+      performanceFee: "0",
+      treasuryShares: "0",
+      availableLiquidity: null,
+      depositCapHeadroom:
+        cap === 0n ? null : formatStroops(cap > totalAssets ? cap - totalAssets : 0n),
+      maxWithdrawable: null,
+      isLiquidityExceeded: false,
+      networkFee: null,
       recommendedMinimum: formatStroops(recommended),
       slippageBps: options.slippageBps,
-      fee: "0",
       ledger: latest.sequence,
     };
   }
@@ -252,6 +291,40 @@ export async function quoteVaultAction(options: {
         holder
       )
     );
+    const positionPreview = await simulateView(
+      server,
+      entry.contractId,
+      options.network.passphrase,
+      "preview_withdraw",
+      holder,
+      i128(balance)
+    );
+    const positionLiquidity = recordValue(
+      positionPreview,
+      "available_liquidity"
+    );
+    const positionValue = recordValue(positionPreview, "gross_assets");
+    const maxWithdrawable =
+      positionValue < positionLiquidity ? positionValue : positionLiquidity;
+    if (assets > positionLiquidity) {
+      const latest = await server.getLatestLedger();
+      return {
+        action: "withdraw_assets",
+        expectedAssets: undefined,
+        grossAssets: null,
+        performanceFee: null,
+        treasuryShares: null,
+        availableLiquidity: formatStroops(positionLiquidity),
+        depositCapHeadroom: null,
+        maxWithdrawable: formatStroops(maxWithdrawable),
+        isLiquidityExceeded: true,
+        networkFee: null,
+        recommendedMinimum: formatStroops(assets > 0n ? assets - 1n : 0n),
+        recommendedMaximum: formatStroops(balance),
+        slippageBps: options.slippageBps,
+        ledger: latest.sequence,
+      };
+    }
     // Cap the simulation at the holder's whole balance so the contract reports
     // the shares it needs instead of rejecting on a tighter cap. Asking for
     // more than the position is worth fails with MaxSharesExceeded.
@@ -273,6 +346,15 @@ export async function quoteVaultAction(options: {
       throw new Error("Quote simulation did not report the shares to burn");
     }
     const paid = toBigInt(value);
+    const preview = await simulateView(
+      server,
+      entry.contractId,
+      options.network.passphrase,
+      "preview_withdraw",
+      holder,
+      i128(burned)
+    );
+    const availableLiquidity = recordValue(preview, "available_liquidity");
     const padded =
       (burned * BigInt(10_000 + options.slippageBps) + 9_999n) / 10_000n;
     const latest = await server.getLatestLedger();
@@ -280,7 +362,16 @@ export async function quoteVaultAction(options: {
       action: "withdraw_assets",
       expectedShares: formatStroops(burned),
       expectedAssets: formatStroops(paid),
-      fee: "0",
+      grossAssets: formatStroops(recordValue(preview, "gross_assets")),
+      performanceFee: formatStroops(recordValue(preview, "fee")),
+      treasuryShares: formatStroops(recordValue(preview, "treasury_shares")),
+      availableLiquidity: formatStroops(availableLiquidity),
+      depositCapHeadroom: null,
+      maxWithdrawable: formatStroops(
+        positionValue < availableLiquidity ? positionValue : availableLiquidity
+      ),
+      isLiquidityExceeded: false,
+      networkFee: null,
       // The contract itself accepts a payout up to 1 stroop under `assets`.
       recommendedMinimum: formatStroops(assets > 0n ? assets - 1n : 0n),
       recommendedMaximum: formatStroops(padded < balance ? padded : balance),
@@ -300,15 +391,45 @@ export async function quoteVaultAction(options: {
     Address.fromString(options.walletAddress).toScVal(),
     i128(shares)
   )) as Record<string, unknown>;
-  const assetsOut = toBigInt(result.assets_out);
-  const performanceFee = toBigInt(result.fee);
+  const assetsOut = recordValue(result, "assets_out");
+  const grossAssets = recordValue(result, "gross_assets");
+  const performanceFee = recordValue(result, "fee");
+  const treasuryShares = recordValue(result, "treasury_shares");
+  const availableLiquidity = recordValue(result, "available_liquidity");
+  const balance = toBigInt(
+    await simulateView(
+      server,
+      entry.contractId,
+      options.network.passphrase,
+      "get_position",
+      Address.fromString(options.walletAddress).toScVal()
+    )
+  );
+  const positionPreview = await simulateView(
+    server,
+    entry.contractId,
+    options.network.passphrase,
+    "preview_withdraw",
+    Address.fromString(options.walletAddress).toScVal(),
+    i128(balance)
+  );
+  const positionValue = recordValue(positionPreview, "gross_assets");
   const recommended =
     (assetsOut * BigInt(10_000 - options.slippageBps)) / 10_000n;
   const latest = await server.getLatestLedger();
   return {
     action: "withdraw",
     expectedAssets: formatStroops(assetsOut),
-    fee: formatStroops(performanceFee),
+    grossAssets: formatStroops(grossAssets),
+    performanceFee: formatStroops(performanceFee),
+    treasuryShares: formatStroops(treasuryShares),
+    availableLiquidity: formatStroops(availableLiquidity),
+    depositCapHeadroom: null,
+    maxWithdrawable: formatStroops(
+      positionValue < availableLiquidity ? positionValue : availableLiquidity
+    ),
+    isLiquidityExceeded: grossAssets > availableLiquidity,
+    networkFee: null,
     recommendedMinimum: formatStroops(recommended),
     slippageBps: options.slippageBps,
     ledger: latest.sequence,

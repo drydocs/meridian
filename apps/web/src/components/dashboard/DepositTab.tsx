@@ -2,7 +2,13 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AmountInput } from "../ui/AmountInput";
 import type { ApiPosition, ApiVault } from "../../lib/api";
-import { formatUsd, parseMoneyInput } from "../../lib/format";
+import {
+  formatUsd,
+  moneyToStroops,
+  parseMoneyInput,
+} from "../../lib/format";
+import { useTransactionQuote } from "../../hooks/useTransactionQuote";
+import { useWalletStore } from "../../store/wallet";
 
 type DepositAmountError =
   "required" | "invalid" | "nonPositive" | "exceedsBalance";
@@ -18,11 +24,13 @@ function validateDepositAmount(
   if (amount.trim().startsWith("-")) return "nonPositive";
   const canonical = parseMoneyInput(amount, locale);
   if (canonical === null || canonical === "") return "invalid";
-  const value = Number(canonical);
-  if (!Number.isFinite(value)) return "invalid";
-  if (value <= 0) return "nonPositive";
-  if (availableBalance !== undefined && value > availableBalance) {
-    return "exceedsBalance";
+  const value = moneyToStroops(canonical);
+  if (value <= 0n) return "nonPositive";
+  if (availableBalance !== undefined) {
+    if (!Number.isFinite(availableBalance)) return "invalid";
+    if (value > moneyToStroops(availableBalance.toFixed(7))) {
+      return "exceedsBalance";
+    }
   }
   return null;
 }
@@ -65,12 +73,28 @@ export function DepositTab({
   const [clearedByUser, setClearedByUser] = useState(false);
   const error = validateDepositAmount(amount, availableBalance, i18n.language);
   const showError = error !== null && (amount !== "" || clearedByUser);
+  const publicKey = useWalletStore((state) => state.publicKey);
+  const canonicalAmount = parseMoneyInput(amount, i18n.language);
+  const quoteRequest =
+    bestVault &&
+    publicKey &&
+    canonicalAmount !== null &&
+    canonicalAmount !== "" &&
+    error === null
+      ? {
+          action: "deposit" as const,
+          walletAddress: publicKey,
+          vaultId: bestVault.id,
+          amount: canonicalAmount,
+        }
+      : null;
+  const quoteQuery = useTransactionQuote(quoteRequest);
 
   function handleMax() {
     if (availableBalance === undefined) return;
-    const maxAmount = Number.isInteger(availableBalance)
-      ? availableBalance.toString()
-      : parseFloat(availableBalance.toFixed(7)).toString();
+    const [whole, fraction = ""] = availableBalance.toFixed(7).split(".");
+    const trimmedFraction = fraction.replace(/0+$/, "");
+    const maxAmount = trimmedFraction ? `${whole}.${trimmedFraction}` : whole;
     setClearedByUser(false);
     onAmountChange(maxAmount);
   }
@@ -138,12 +162,27 @@ export function DepositTab({
             {t(`vaultPanel.validation.${error}`)}
           </p>
         )}
+        {quoteQuery.data ? (
+          <p
+            data-testid="deposit-cap-headroom"
+            className="mt-2 text-xs text-gray-400"
+          >
+            {t("vaultPanel.simulation.depositCapHeadroom")}:{" "}
+            {quoteQuery.data.depositCapHeadroom === null
+              ? t("vaultPanel.simulation.uncapped")
+              : `${quoteQuery.data.depositCapHeadroom} USDC`}
+          </p>
+        ) : null}
       </div>
       <button
         data-testid="vault-deposit-submit"
         onClick={onSubmit}
         disabled={
-          error !== null || !bestVault || isDepositing || isNetworkBlocked
+          error !== null ||
+          !bestVault ||
+          isDepositing ||
+          isNetworkBlocked ||
+          (quoteRequest !== null && quoteQuery.isFetching)
         }
         className="w-full rounded-full bg-settled hover:bg-emerald-400 disabled:bg-gray-800 disabled:text-gray-500 text-night text-base font-semibold min-h-14 transition-colors duration-150 disabled:cursor-not-allowed focus-visible:ring-2 focus-visible:ring-paper focus-visible:outline-none"
       >

@@ -1,4 +1,8 @@
 import { create } from "zustand";
+import type {
+  TransactionQuote,
+  TransactionQuoteRequest,
+} from "../lib/api";
 
 /** What the user is about to sign, shown while the transaction is simulated. */
 export interface TransactionReviewRequest {
@@ -10,11 +14,10 @@ export interface TransactionReviewRequest {
   amount: string;
   /** Underlying asset symbol. */
   asset: string;
-  /**
-   * Slippage floor as a decimal string, in the unit of the expected result.
-   * Undefined when no floor could be priced.
-   */
-  minimumReceived: string | undefined;
+  /** Slippage floor as a decimal string, in the unit of the expected result. */
+  minimumReceived: string;
+  slippageBps: number;
+  quoteRequest: TransactionQuoteRequest;
 }
 
 /** The built and simulated transaction the review is for. */
@@ -30,16 +33,34 @@ export interface BuiltTransaction {
   maxSharesIn?: string;
 }
 
+export type ReviewPreparation =
+  | {
+      status: "ready";
+      quote: TransactionQuote;
+      built: BuiltTransaction;
+    }
+  | {
+      status: "blocked";
+      quote: TransactionQuote;
+      blockedReason: string;
+    };
+
 /** How a review ended: confirmed with an XDR, or dismissed. */
 export type TransactionReviewOutcome =
   { xdr: string } | { xdr: null; error: string | null };
 
-export type TransactionReviewStatus = "preparing" | "ready" | "failed";
+export type TransactionReviewStatus =
+  | "preparing"
+  | "ready"
+  | "blocked"
+  | "failed";
 
 interface TransactionReviewStore {
   request: TransactionReviewRequest | null;
   status: TransactionReviewStatus;
   built: BuiltTransaction | null;
+  quote: TransactionQuote | null;
+  blockedReason: string | null;
   error: string | null;
   /**
    * Opens the review, builds the transaction through `prepare`, and resolves
@@ -49,10 +70,11 @@ interface TransactionReviewStore {
    */
   review: (
     request: TransactionReviewRequest,
-    prepare: () => Promise<BuiltTransaction>,
+    prepare: (slippageBps: number) => Promise<ReviewPreparation>,
     describeError: (err: unknown) => string
   ) => Promise<TransactionReviewOutcome>;
   retry: () => void;
+  setSlippageBps: (slippageBps: number) => void;
   confirm: () => void;
   cancel: () => void;
 }
@@ -60,7 +82,7 @@ interface TransactionReviewStore {
 // The pending promise and its callbacks are imperative handles, not rendered
 // state, so they live outside the store, like the toast timers.
 interface Session {
-  prepare: () => Promise<BuiltTransaction>;
+  prepare: (slippageBps: number) => Promise<ReviewPreparation>;
   describeError: (err: unknown) => string;
   settle: (outcome: TransactionReviewOutcome) => void;
   attempt: number;
@@ -72,18 +94,51 @@ const closed = {
   request: null,
   status: "preparing" as TransactionReviewStatus,
   built: null,
+  quote: null,
+  blockedReason: null,
   error: null,
 };
 
 export const useTransactionReviewStore = create<TransactionReviewStore>(
   (set, get) => {
-    async function run(active: Session) {
+    async function run(active: Session, slippageBps: number) {
       const attempt = ++active.attempt;
-      set({ status: "preparing", built: null, error: null });
+      set({
+        status: "preparing",
+        built: null,
+        quote: null,
+        blockedReason: null,
+        error: null,
+      });
       try {
-        const built = await active.prepare();
+        const prepared = await active.prepare(slippageBps);
         if (session !== active || active.attempt !== attempt) return;
-        set({ status: "ready", built });
+        const request = get().request;
+        if (prepared.status === "blocked") {
+          set({
+            status: "blocked",
+            quote: prepared.quote,
+            blockedReason: prepared.blockedReason,
+            request: request
+              ? {
+                  ...request,
+                  minimumReceived: prepared.quote.recommendedMinimum,
+                }
+              : null,
+          });
+        } else {
+          set({
+            status: "ready",
+            built: prepared.built,
+            quote: prepared.quote,
+            request: request
+              ? {
+                  ...request,
+                  minimumReceived: prepared.quote.recommendedMinimum,
+                }
+              : null,
+          });
+        }
       } catch (err) {
         if (session !== active || active.attempt !== attempt) return;
         set({ status: "failed", error: active.describeError(err) });
@@ -109,11 +164,26 @@ export const useTransactionReviewStore = create<TransactionReviewStore>(
           };
           session = active;
           set({ ...closed, request });
-          void run(active);
+          void run(active, request.slippageBps);
         });
       },
       retry() {
-        if (session && get().status === "failed") void run(session);
+        if (session && get().status === "failed") {
+          void run(session, get().request?.slippageBps ?? 50);
+        }
+      },
+      setSlippageBps(slippageBps) {
+        const request = get().request;
+        if (
+          !session ||
+          !request ||
+          ![10, 50, 100].includes(slippageBps) ||
+          request.slippageBps === slippageBps
+        ) {
+          return;
+        }
+        set({ request: { ...request, slippageBps } });
+        void run(session, slippageBps);
       },
       confirm() {
         const { built, status } = get();

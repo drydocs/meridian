@@ -10,6 +10,9 @@ const mockLocale = vi.hoisted(() => ({ value: "en" }));
 const invalidateQueries = vi.fn();
 const setQueryData = vi.fn();
 const getQueryData = vi.fn<(key: unknown[]) => unknown>(() => undefined);
+const fetchQuery = vi.fn(
+  (options: { queryFn: () => Promise<unknown> }) => options.queryFn()
+);
 vi.mock("@tanstack/react-query", async () => {
   const { useEffect, useRef, useState } = await import("react");
 
@@ -63,7 +66,12 @@ vi.mock("@tanstack/react-query", async () => {
   }
 
   return {
-    useQueryClient: () => ({ invalidateQueries, setQueryData, getQueryData }),
+    useQueryClient: () => ({
+      invalidateQueries,
+      setQueryData,
+      getQueryData,
+      fetchQuery,
+    }),
     useQuery,
   };
 });
@@ -84,13 +92,44 @@ vi.mock("../../lib/api", () => ({
     addTrustline: vi.fn(async () => ({ xdr: "TRUSTLINE_XDR" })),
     buildDeposit: vi.fn(async () => ({ xdr: "DEPOSIT_XDR" })),
     buildWithdraw: vi.fn(async () => ({ xdr: "WITHDRAW_XDR" })),
-    quoteWithdrawAssets: vi.fn(async () => ({
-      action: "withdraw_assets",
-      expectedShares: "2.4",
-      expectedAssets: "5",
-      recommendedMinimum: "4.9999999",
+    quote: vi.fn(async (request: {
+      action: "deposit" | "withdraw" | "withdraw_assets";
+      amount?: string;
+      shares?: string;
+      assets?: string;
+      slippageBps?: number;
+    }) => ({
+      action: request.action,
+      expectedShares: request.action === "withdraw_assets" ? "2.4" : "9.5",
+      expectedAssets: request.action === "withdraw_assets" ? "5" : "4.75",
+      grossAssets:
+        request.action === "withdraw_assets"
+          ? "5.1"
+          : request.shares === "10"
+            ? "20"
+            : "10",
+      performanceFee: "0.1",
+      treasuryShares: "0.05",
+      availableLiquidity: "1000",
+      depositCapHeadroom: request.action === "deposit" ? "100" : null,
+      maxWithdrawable: "100",
+      isLiquidityExceeded: false,
+      networkFee: null,
+      recommendedMinimum:
+        request.action === "deposit"
+          ? request.amount === "25"
+            ? "12.4375000"
+            : request.slippageBps === 100
+              ? "4.9500000"
+              : "4.9750000"
+          : request.action === "withdraw_assets"
+            ? "4.9999999"
+            : request.shares === "10"
+              ? "17.9100000"
+              : "8.9550000",
       recommendedMaximum: "2.412",
-      slippageBps: 50,
+      slippageBps: request.slippageBps ?? 50,
+      ledger: 123,
     })),
     buildWithdrawAssets: vi.fn(async () => ({
       xdr: "WITHDRAW_ASSETS_XDR",
@@ -117,12 +156,17 @@ vi.mock("react-i18next", () => {
     "vaultActions.withdrew": "Withdrew",
     "vaultActions.depositFailed": "Deposit failed",
     "vaultActions.withdrawalFailed": "Withdrawal failed",
-    "vaultActions.vaultStateUnavailable": "Vault state unavailable",
+    "vaultActions.onlyWithdrawable": "Only {{amount}} USDC is withdrawable right now.",
   };
 
   return {
     useTranslation: () => ({
-      t: (key: string) => translations[key] ?? key,
+      t: (key: string, values?: Record<string, unknown>) =>
+        Object.entries(values ?? {}).reduce(
+          (translated, [name, value]) =>
+            translated.split(`{{${name}}}`).join(String(value)),
+          translations[key] ?? key
+        ),
       i18n: {
         get language() {
           return mockLocale.value;
@@ -224,7 +268,6 @@ describe("useVaultActions — deposit", () => {
         "10",
         "blend-usdc-fixed",
         "USDC",
-        undefined,
         true
       );
     });
@@ -250,7 +293,25 @@ describe("useVaultActions — deposit", () => {
     expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: ["vaults"] });
   });
 
-  it("passes minSharesOut when specified", async () => {
+  it("sends the server's quoted minimum exactly to the deposit build route", async () => {
+    const quoted = async (request: Parameters<typeof api.quote>[0]) => ({
+      action: request.action,
+      expectedShares: "9.55",
+      grossAssets: "10",
+      performanceFee: "0",
+      treasuryShares: "0",
+      availableLiquidity: null,
+      depositCapHeadroom: "100",
+      maxWithdrawable: null,
+      isLiquidityExceeded: false,
+      networkFee: null,
+      recommendedMinimum: "9.5000001",
+      slippageBps: 50,
+      ledger: 123,
+    });
+    vi.mocked(api.quote)
+      .mockImplementationOnce(quoted)
+      .mockImplementationOnce(quoted);
     const { result } = renderHook(() => useVaultActions());
 
     let ok: boolean | undefined;
@@ -259,7 +320,6 @@ describe("useVaultActions — deposit", () => {
         "10",
         "blend-usdc-fixed",
         "USDC",
-        "9.5",
         true
       );
     });
@@ -269,9 +329,12 @@ describe("useVaultActions — deposit", () => {
       walletAddress: KEY,
       vaultId: "blend-usdc-fixed",
       amount: "10",
-      min_shares_out: "9.5",
+      min_shares_out: "9.5000001",
       riskAcknowledged: true,
     });
+    expect(api.quote).toHaveBeenCalledWith(
+      expect.objectContaining({ action: "deposit", amount: "10" })
+    );
   });
 
   it("canonicalizes French input before building the API request", async () => {
@@ -283,7 +346,6 @@ describe("useVaultActions — deposit", () => {
         "1 234,56",
         "blend-usdc-fixed",
         "USDC",
-        "9.5",
         true
       );
     });
@@ -336,7 +398,6 @@ describe("useVaultActions — deposit", () => {
         "10",
         "blend-usdc-fixed",
         "USDC",
-        undefined,
         true
       );
     });
@@ -369,7 +430,6 @@ describe("useVaultActions — deposit", () => {
         "10",
         "blend-usdc-fixed",
         "USDC",
-        undefined,
         true
       );
     });
@@ -391,7 +451,6 @@ describe("useVaultActions — deposit", () => {
         "10",
         "blend-usdc-fixed",
         "USDC",
-        undefined,
         true
       );
     });
@@ -424,7 +483,7 @@ describe("useVaultActions — withdraw", () => {
     expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: ["vaults"] });
   });
 
-  it("passes minUsdcOut when specified", async () => {
+  it("uses the server's quoted withdrawal minimum", async () => {
     const { result } = renderHook(() => useVaultActions());
 
     let ok: boolean | undefined;
@@ -433,7 +492,7 @@ describe("useVaultActions — withdraw", () => {
         "5",
         "blend-usdc-fixed",
         "USDC",
-        "4.8"
+        undefined
       );
     });
 
@@ -442,7 +501,7 @@ describe("useVaultActions — withdraw", () => {
       walletAddress: KEY,
       vaultId: "blend-usdc-fixed",
       shares: "5",
-      min_usdc_out: "4.8",
+      min_usdc_out: "8.9550000",
     });
   });
 
@@ -480,17 +539,19 @@ describe("useVaultActions — withdraw an exact USDC amount", () => {
         "5",
         "blend-usdc-fixed",
         "USDC",
-        undefined,
         "usdc"
       );
     });
 
     expect(ok).toBe(true);
-    expect(api.quoteWithdrawAssets).toHaveBeenCalledWith({
-      walletAddress: KEY,
-      vaultId: "blend-usdc-fixed",
-      assets: "5",
-    });
+    expect(api.quote).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: "withdraw_assets",
+        walletAddress: KEY,
+        vaultId: "blend-usdc-fixed",
+        assets: "5",
+      })
+    );
     expect(api.buildWithdrawAssets).toHaveBeenCalledWith({
       walletAddress: KEY,
       vaultId: "blend-usdc-fixed",
@@ -516,7 +577,6 @@ describe("useVaultActions — withdraw an exact USDC amount", () => {
         "5",
         "blend-usdc-fixed",
         "USDC",
-        undefined,
         "usdc"
       );
     });
@@ -528,10 +588,13 @@ describe("useVaultActions — withdraw an exact USDC amount", () => {
       amount: "5",
       asset: "USDC",
     });
-    await expect(prepare()).resolves.toMatchObject({
-      simulationResult: "50000000",
-      sharesToBurn: "2.4",
-      maxSharesIn: "2.412",
+    await expect(prepare(50)).resolves.toMatchObject({
+      quote: { recommendedMinimum: "4.9999999" },
+      built: {
+        simulationResult: "50000000",
+        sharesToBurn: "2.4",
+        maxSharesIn: "2.412",
+      },
     });
   });
 
@@ -546,7 +609,6 @@ describe("useVaultActions — withdraw an exact USDC amount", () => {
         "5",
         "blend-usdc-fixed",
         "USDC",
-        undefined,
         "usdc"
       );
     });
@@ -559,7 +621,7 @@ describe("useVaultActions — withdraw an exact USDC amount", () => {
   });
 
   it("returns false without a wallet prompt when the quote is rejected", async () => {
-    vi.mocked(api.quoteWithdrawAssets).mockRejectedValueOnce(
+    vi.mocked(api.quote).mockRejectedValueOnce(
       new Error("That USDC amount needs more shares")
     );
     const { result } = renderHook(() => useVaultActions());
@@ -570,7 +632,6 @@ describe("useVaultActions — withdraw an exact USDC amount", () => {
         "500",
         "blend-usdc-fixed",
         "USDC",
-        undefined,
         "usdc"
       );
     });
@@ -592,7 +653,6 @@ describe("useVaultActions — withdraw an exact USDC amount", () => {
         "5",
         "blend-usdc-fixed",
         "USDC",
-        undefined,
         "usdc"
       );
     });
@@ -602,190 +662,64 @@ describe("useVaultActions — withdraw an exact USDC amount", () => {
   });
 });
 
-describe("useVaultActions — fresh vault state slippage", () => {
-  it("computes min_shares_out from live totalAssets/totalShares when omitted", async () => {
+describe("useVaultActions — server quotes", () => {
+  it("uses the contract quote instead of client-side vault totals", async () => {
     const { result } = renderHook(() => useVaultActions());
 
-    let ok: boolean | undefined;
     await act(async () => {
-      ok = await result.current.deposit(
-        "25",
+      await result.current.withdraw("10", "blend-usdc-fixed", "USDC");
+    });
+
+    expect(api.quote).toHaveBeenCalledWith(
+      expect.objectContaining({ action: "withdraw", shares: "10" })
+    );
+    expect(api.buildWithdraw).toHaveBeenCalledWith(
+      expect.objectContaining({ min_usdc_out: "17.9100000" })
+    );
+    expect(api.getPublicVaultState).not.toHaveBeenCalled();
+  });
+
+  it("blocks a withdrawal above current liquidity before building or signing", async () => {
+    const quoted = async (request: Parameters<typeof api.quote>[0]) => ({
+      action: request.action,
+      grossAssets: null,
+      performanceFee: null,
+      treasuryShares: null,
+      availableLiquidity: "5",
+      depositCapHeadroom: null,
+      maxWithdrawable: "5",
+      isLiquidityExceeded: true,
+      networkFee: null,
+      recommendedMinimum: "4.9",
+      slippageBps: 50,
+      ledger: 123,
+    });
+    vi.mocked(api.quote)
+      .mockImplementationOnce(quoted)
+      .mockImplementationOnce(quoted);
+    stopReviewResponder();
+    const { result } = renderHook(() => useVaultActions());
+
+    let outcome!: Promise<boolean>;
+    await act(async () => {
+      outcome = result.current.withdraw(
+        "5",
         "blend-usdc-fixed",
         "USDC",
-        undefined,
-        true
+        "usdc"
       );
+      await vi.waitFor(() => expect(useTransactionReviewStore.getState().status).toBe("blocked"));
     });
 
-    expect(ok).toBe(true);
-    expect(api.getPublicVaultState).toHaveBeenCalled();
-    // 25 * (50/100) * 0.995 = 12.4375
-    expect(api.buildDeposit).toHaveBeenCalledWith({
-      walletAddress: KEY,
-      vaultId: "blend-usdc-fixed",
-      amount: "25",
-      min_shares_out: "12.4375000",
-      riskAcknowledged: true,
-    });
-  });
-
-  it("computes min_usdc_out from live vault state when omitted", async () => {
-    const { result } = renderHook(() => useVaultActions());
-
-    let ok: boolean | undefined;
-    await act(async () => {
-      ok = await result.current.withdraw("10", "blend-usdc-fixed", "USDC");
-    });
-
-    expect(ok).toBe(true);
-    expect(api.getPublicVaultState).toHaveBeenCalled();
-    // 10 * (100/50) = 20 gross. No cached position, so the whole payout is
-    // priced as gain: 20 - 10% fee = 18, then the 0.5% haircut -> 17.91.
-    expect(api.buildWithdraw).toHaveBeenCalledWith({
-      walletAddress: KEY,
-      vaultId: "blend-usdc-fixed",
-      shares: "10",
-      min_usdc_out: "17.9100000",
-    });
-  });
-
-  it("does not price a withdrawal against another vault's cached position", async () => {
-    getQueryData.mockImplementation((key: unknown[]) =>
-      key[0] === "positions"
-        ? [{ vaultId: "other-vault", shares: 99, deposited: 1, earned: 0 }]
-        : undefined
+    expect(api.buildWithdraw).not.toHaveBeenCalled();
+    expect(api.buildWithdrawAssets).not.toHaveBeenCalled();
+    expect(wallet.sign).not.toHaveBeenCalled();
+    expect(useTransactionReviewStore.getState().blockedReason).toBe(
+      "Only 5 USDC is withdrawable right now."
     );
-    const { result } = renderHook(() => useVaultActions());
-
-    let ok: boolean | undefined;
     await act(async () => {
-      ok = await result.current.withdraw("10", "blend-usdc-fixed", "USDC");
-    });
-
-    expect(ok).toBe(true);
-    expect(api.buildWithdraw).toHaveBeenCalledWith({
-      walletAddress: KEY,
-      vaultId: "blend-usdc-fixed",
-      shares: "10",
-      min_usdc_out: "17.9100000",
-    });
-  });
-
-  it("keeps an explicit minSharesOut override without re-fetching price math", async () => {
-    const { result } = renderHook(() => useVaultActions());
-
-    await act(async () => {
-      await result.current.deposit(
-        "10",
-        "blend-usdc-fixed",
-        "USDC",
-        "9.5",
-        true
-      );
-    });
-
-    expect(api.buildDeposit).toHaveBeenCalledWith({
-      walletAddress: KEY,
-      vaultId: "blend-usdc-fixed",
-      amount: "10",
-      min_shares_out: "9.5",
-      riskAcknowledged: true,
-    });
-  });
-
-  it("prices min_usdc_out net of the performance fee using the position basis", async () => {
-    // deposited is the position's current value and earned the yield above its
-    // cost basis, so the basis is 40 - 6 = 34 over the position's 20 shares.
-    getQueryData.mockImplementation((key: unknown[]) =>
-      key[0] === "positions"
-        ? [
-            {
-              vaultId: "blend-usdc-fixed",
-              shares: 20,
-              deposited: 40,
-              earned: 6,
-              entryTime: 0,
-            },
-          ]
-        : undefined
-    );
-    const { result } = renderHook(() => useVaultActions());
-
-    let ok: boolean | undefined;
-    await act(async () => {
-      ok = await result.current.withdraw("10", "blend-usdc-fixed", "USDC");
-    });
-
-    expect(ok).toBe(true);
-    // 20 gross, 34 * 10/20 = 17 basis, 3 gain, 0.3 fee, 19.7 * 0.995 = 19.6015.
-    expect(api.buildWithdraw).toHaveBeenCalledWith({
-      walletAddress: KEY,
-      vaultId: "blend-usdc-fixed",
-      shares: "10",
-      min_usdc_out: "19.6015000",
-    });
-  });
-
-  it("falls back to the cached vault state when the fresh read fails", async () => {
-    vi.mocked(api.getPublicVaultState).mockRejectedValueOnce(
-      new Error("rate limited")
-    );
-    getQueryData.mockImplementation((key: unknown[]) =>
-      key[0] === "vault-state"
-        ? {
-            protocol: "blend",
-            adapterId: "adapter",
-            totalShares: 50,
-            totalAssets: 100,
-            paused: false,
-          }
-        : undefined
-    );
-    const { result } = renderHook(() => useVaultActions());
-
-    let ok: boolean | undefined;
-    await act(async () => {
-      ok = await result.current.deposit(
-        "25",
-        "blend-usdc-fixed",
-        "USDC",
-        undefined,
-        true
-      );
-    });
-
-    expect(ok).toBe(true);
-    expect(api.buildDeposit).toHaveBeenCalledWith({
-      walletAddress: KEY,
-      vaultId: "blend-usdc-fixed",
-      amount: "25",
-      min_shares_out: "12.4375000",
-      riskAcknowledged: true,
-    });
-  });
-
-  it("refuses to submit unprotected when no vault state is available at all", async () => {
-    vi.mocked(api.getPublicVaultState).mockRejectedValueOnce(
-      new Error("rpc down")
-    );
-    const { result } = renderHook(() => useVaultActions());
-
-    let ok: boolean | undefined;
-    await act(async () => {
-      ok = await result.current.deposit(
-        "10",
-        "blend-usdc-fixed",
-        "USDC",
-        undefined,
-        true
-      );
-    });
-
-    expect(ok).toBe(false);
-    expect(api.buildDeposit).not.toHaveBeenCalled();
-    expect(useToastStore.getState().toasts[0]).toMatchObject({
-      kind: "error",
-      message: "Vault state unavailable",
+      useTransactionReviewStore.getState().cancel();
+      await outcome;
     });
   });
 });
@@ -803,6 +737,43 @@ describe("useVaultActions — transaction review before signing", () => {
     } as never);
   });
 
+  it("re-quotes and rebuilds with the selected slippage floor", async () => {
+    stopReviewResponder();
+    const { result } = renderHook(() => useVaultActions());
+    let outcome!: Promise<boolean>;
+
+    await act(async () => {
+      outcome = result.current.deposit(
+        "10",
+        "blend-usdc-fixed",
+        "USDC",
+        true
+      );
+      await vi.waitFor(() => expect(review().status).toBe("ready"));
+    });
+
+    await act(async () => {
+      review().setSlippageBps(100);
+      await vi.waitFor(
+        () =>
+          expect(review().status === "ready" && review().request?.slippageBps)
+            .toBe(100)
+      );
+    });
+
+    expect(api.quote).toHaveBeenCalledWith(
+      expect.objectContaining({ action: "deposit", slippageBps: 100 })
+    );
+    expect(api.buildDeposit).toHaveBeenLastCalledWith(
+      expect.objectContaining({ min_shares_out: "4.9500000" })
+    );
+
+    await act(async () => {
+      review().cancel();
+      await outcome;
+    });
+  });
+
   it("holds the wallet prompt until the user confirms the simulated result", async () => {
     const { result } = renderHook(() => useVaultActions());
 
@@ -812,7 +783,6 @@ describe("useVaultActions — transaction review before signing", () => {
         "10",
         "blend-usdc-fixed",
         "USDC",
-        undefined,
         true
       );
       await vi.waitFor(() => expect(review().status).toBe("ready"));
@@ -847,7 +817,6 @@ describe("useVaultActions — transaction review before signing", () => {
         "10",
         "blend-usdc-fixed",
         "USDC",
-        undefined,
         true
       );
       await vi.waitFor(() => expect(review().status).toBe("ready"));
@@ -873,7 +842,6 @@ describe("useVaultActions — transaction review before signing", () => {
         "10",
         "blend-usdc-fixed",
         "USDC",
-        undefined,
         true
       );
       await vi.waitFor(() => expect(review().status).toBe("failed"));
