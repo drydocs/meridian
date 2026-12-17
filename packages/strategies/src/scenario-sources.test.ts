@@ -119,7 +119,9 @@ describe("scenario-sources resolver (#1025)", () => {
 
     expect(resolved.prices).toBeDefined();
     expect(resolved.accrual).toBeDefined();
-    expect(resolved.accrual?.cashRateAnnual).toBeDefined();
+    expect(resolved.accrual?.cashRateSeries).toBeDefined();
+    expect(resolved.accrual?.cashRateSeries?.length).toBeGreaterThan(1);
+    expect(resolved.accrual?.cashRateAnnual).toBeUndefined();
     expect(resolved.accrual?.cashRatePerSecond).toBeUndefined();
     // Blend and DeFindex are lending/vault rate sources that accrue cash interest,
     // not perpetual funding rates, so fundingRate is omitted.
@@ -267,8 +269,16 @@ describe("scenario-sources resolver (#1025)", () => {
     expect(resolved1.prices.getSpotPrice("USDC", endTs).toStroops()).toBe(
       resolved2.prices.getSpotPrice("USDC", endTs).toStroops()
     );
-    expect(resolved1.accrual?.cashRateAnnual?.toStroops()).toBe(
-      resolved2.accrual?.cashRateAnnual?.toStroops()
+    expect(
+      resolved1.accrual?.cashRateSeries?.map((p) => ({
+        timestamp: p.timestamp,
+        stroops: p.annualRate.toStroops(),
+      }))
+    ).toEqual(
+      resolved2.accrual?.cashRateSeries?.map((p) => ({
+        timestamp: p.timestamp,
+        stroops: p.annualRate.toStroops(),
+      }))
     );
   });
 
@@ -309,6 +319,114 @@ describe("scenario-sources resolver (#1025)", () => {
     // Since blend is a cash yield source rather than a perpetual funding source,
     // runner totalFunding is zero
     expect(result.totalFunding.toStroops()).toBe(0n);
+  });
+
+  it("uses the varying rate series with LOCF and produces different interest than a flat first-point run", async () => {
+    const scenario = parseScenario({
+      ...BASE_SCENARIO_INPUT,
+      assets: ["USDC"],
+      source: { price: "horizon", rate: "blend" },
+    });
+    const startMs = Date.parse(scenario.window.start);
+    const stepMs = 3_600_000;
+
+    // Price rows covering all 5 ticks (0h..4h)
+    const priceRows = makeHistoricalRows().filter(
+      (r) => r.kind === "price" && r.asset === "USDC"
+    );
+
+    // Rate series that jumps from 5% at t=0h to 20% at t=2h (carried forward through t=4h)
+    const varyingRateRows: HistoricalInputRow[] = [
+      {
+        source: "blend",
+        asset: "USDC",
+        timestamp: startMs,
+        rate: "0.05",
+        kind: "rate",
+      },
+      {
+        source: "blend",
+        asset: "USDC",
+        timestamp: startMs + 2 * stepMs,
+        rate: "0.20",
+        kind: "rate",
+      },
+      {
+        source: "blend",
+        asset: "USDC",
+        timestamp: startMs + 4 * stepMs,
+        rate: "0.20",
+        kind: "rate",
+      },
+    ];
+
+    const resolved = await resolveScenarioSources(scenario, {
+      historicalData: [...priceRows, ...varyingRateRows],
+    });
+
+    // All rate observations are preserved as a timestamped series
+    expect(resolved.accrual?.cashRateSeries).toHaveLength(3);
+    expect(resolved.accrual?.cashRateSeries?.[0]?.annualRate.toString()).toBe(
+      "0.05"
+    );
+    expect(resolved.accrual?.cashRateSeries?.[1]?.annualRate.toString()).toBe(
+      "0.2"
+    );
+
+    const idleStrategy = {
+      name: "idle-cash",
+      init: () => undefined,
+      step: () => undefined,
+      rebalance: () => [],
+      close: () => [],
+    };
+
+    const varyingResult = runBacktest({
+      clock: scenarioClock(scenario),
+      assets: ["USDC"] as AssetSymbol[],
+      prices: resolved.prices,
+      strategy: idleStrategy,
+      strategyConfig: null,
+      initialCash: FixedPointDecimal.fromString(scenario.startingCapital),
+      accrual: resolved.accrual,
+    });
+
+    // Compare against a flat first-point run (direct cashRateAnnual = 0.05)
+    const flatFirstPointResult = runBacktest({
+      clock: scenarioClock(scenario),
+      assets: ["USDC"] as AssetSymbol[],
+      prices: resolved.prices,
+      strategy: idleStrategy,
+      strategyConfig: null,
+      initialCash: FixedPointDecimal.fromString(scenario.startingCapital),
+      accrual: { cashRateAnnual: FixedPointDecimal.fromString("0.05") },
+    });
+
+    expect(varyingResult.totalInterest.toStroops()).toBeGreaterThan(
+      flatFirstPointResult.totalInterest.toStroops()
+    );
+
+    // Direct caller with flat cashRateAnnual matches a constant-rate series
+    const constantSeriesResult = runBacktest({
+      clock: scenarioClock(scenario),
+      assets: ["USDC"] as AssetSymbol[],
+      prices: resolved.prices,
+      strategy: idleStrategy,
+      strategyConfig: null,
+      initialCash: FixedPointDecimal.fromString(scenario.startingCapital),
+      accrual: {
+        cashRateSeries: [
+          {
+            timestamp: startMs,
+            annualRate: FixedPointDecimal.fromString("0.05"),
+          },
+        ],
+      },
+    });
+
+    expect(constantSeriesResult.totalInterest.toStroops()).toBe(
+      flatFirstPointResult.totalInterest.toStroops()
+    );
   });
 
   it("fails loudly when declared price source has no data for an asset in window", async () => {
