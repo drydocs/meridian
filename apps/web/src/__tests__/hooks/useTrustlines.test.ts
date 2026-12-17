@@ -110,7 +110,7 @@ afterEach(() => {
 
 describe("useTrustlines", () => {
   it("reports both trustlines present when both already exist", async () => {
-    const result = await hasRequiredTrustlines(KEY, "testnet");
+    const result = await hasRequiredTrustlines(KEY, "testnet", "USDC");
     expect(result).toBe(true);
   });
 
@@ -119,7 +119,7 @@ describe("useTrustlines", () => {
       "fetch",
       vi.fn(async () => missingMusdcTrustlineHorizonResponse())
     );
-    const result = await hasRequiredTrustlines(KEY, "testnet");
+    const result = await hasRequiredTrustlines(KEY, "testnet", "USDC");
     expect(result).toBe(true);
   });
 
@@ -128,7 +128,7 @@ describe("useTrustlines", () => {
       "fetch",
       vi.fn(async () => missingUsdcTrustlineHorizonResponse())
     );
-    const result = await hasRequiredTrustlines(KEY, "testnet");
+    const result = await hasRequiredTrustlines(KEY, "testnet", "USDC");
     expect(result).toBe(false);
   });
 

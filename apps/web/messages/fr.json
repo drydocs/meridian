@@ -44,6 +44,9 @@
       "withdraw": "Retirer",
       "actions": "Actions du coffre"
     },
+    "assetSwitch": {
+      "label": "Sélectionner l'actif"
+    },
     "network": "Réseau",
     "apy": "Rendement annuel",
     "tvl": "TVL",
@@ -59,7 +62,7 @@
     "recommended": "Recommandé",
     "depositTarget": "Dépôt vers",
     "earned": "Gains",
-    "connectUSDC": "Connectez votre portefeuille pour déposer des USDC et commencer à générer du rendement automatiquement.",
+    "connectAsset": "Connectez votre portefeuille pour déposer des {{asset}} et commencer à générer du rendement automatiquement.",
     "amount": "Montant",
     "amountAriaLabel": "Montant en {{currency}}",
     "balance": "Solde",
@@ -148,7 +151,7 @@
     "syncDelayed": "Mise à jour de votre solde en cours...",
     "reviewCancelled": "Revue de la transaction annulée.",
     "vaultStateUnavailable": "Impossible de lire le prix actuel du coffre. Veuillez réessayer.",
-    "fundingWallet": "Financement du portefeuille testnet avec des USDC de test Blend...",
+    "fundingWallet": "Financement du portefeuille testnet avec des {{asset}} de test Blend...",
     "walletFunded": "Portefeuille testnet financé",
     "faucetFailed": "Échec du financement du portefeuille testnet",
     "faucetTimeout": "La demande au robinet a expiré"
@@ -267,7 +270,7 @@
     "depositCapExceeded": "Ce dépôt dépasserait le plafond de dépôt du coffre. Essayez un montant plus petit.",
     "adapterLiquidityInsufficient": "Le protocole de rendement sous-jacent ne dispose pas d'assez de liquidités disponibles pour ce retrait actuellement. Essayez un montant plus petit ou réessayez plus tard.",
     "slippageExceeded": "Tolérance de glissement dépassée. Ajustez la tolérance et réessayez.",
-    "missingUsdcTrustline": "Votre portefeuille ne dispose pas de la ligne de confiance USDC. Ajoutez-la et réessayez.",
+    "missingTrustline": "Votre portefeuille ne dispose pas de la ligne de confiance {{asset}}. Ajoutez-la et réessayez.",
     "missingTrustline": "Votre portefeuille n'a pas une ou plusieurs lignes de confiance requises. Ajoutez-les et réessayez.",
     "trustlinesAlreadyExist": "Toutes les lignes de confiance requises sont déjà dans votre portefeuille.",
     "depositBuildFailed": "Impossible de préparer le dépôt. Veuillez réessayer.",

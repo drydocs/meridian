@@ -8,6 +8,7 @@ interface HistoryViewProps {
   readonly onOpenRun: (record: RunRecord) => void;
   readonly onDeleteRun: (id: string) => void;
   readonly onClearHistory: () => void;
+  readonly onRerun: (record: RunRecord) => void;
   readonly onToggleComparison: (id: string) => void;
 }
 
@@ -18,6 +19,7 @@ export function HistoryView({
   onOpenRun,
   onDeleteRun,
   onClearHistory,
+  onRerun,
   onToggleComparison,
 }: HistoryViewProps) {
   return (
@@ -123,6 +125,14 @@ export function HistoryView({
                       data-testid={`open-run-${record.id}`}
                     >
                       Open run
+                    </button>
+                    <button
+                      type="button"
+                      className="button button--secondary"
+                      onClick={() => onRerun(record)}
+                      data-testid={`rerun-${record.id}`}
+                    >
+                      Rerun
                     </button>
                     <label className="history-run__select">
                       <input

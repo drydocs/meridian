@@ -148,7 +148,7 @@ describe("VaultPanel — disconnected", () => {
     useWalletStore.setState({ publicKey: null, connected: false });
     render(<VaultPanel />);
 
-    expect(screen.getByText("vaultPanel.connectUSDC")).toBeDefined();
+    expect(screen.getByText("vaultPanel.connectAsset")).toBeDefined();
     expect(screen.queryByText("vaultPanel.deposit")).toBeNull();
   });
 
