@@ -1,7 +1,8 @@
 import { useTranslation } from "react-i18next";
 import { VAULT_PERFORMANCE_FEE_BPS } from "@meridian/shared";
 import type { ApiPosition } from "../../lib/api";
-import { formatUsd } from "../../lib/format";
+import { formatAmount } from "../../lib/format";
+import type { SupportedStablecoin } from "@meridian/shared";
 
 export interface PositionPnlBreakdown {
   principal: number;
@@ -44,10 +45,10 @@ export function computePositionPnl(
   };
 }
 
-function formatSignedUsd(value: number, locale: string): string {
-  if (value > 0) return `+${formatUsd(value, locale)}`;
-  if (value < 0) return `-${formatUsd(Math.abs(value), locale)}`;
-  return formatUsd(0, locale);
+function formatSignedAmount(value: number, locale: string, asset: SupportedStablecoin): string {
+  if (value > 0) return `+${formatAmount(value, locale, asset)}`;
+  if (value < 0) return `-${formatAmount(Math.abs(value), locale, asset)}`;
+  return formatAmount(0, locale, asset);
 }
 
 function yieldColorClass(value: number): string {
@@ -58,6 +59,7 @@ function yieldColorClass(value: number): string {
 
 export interface PositionPnlCardProps {
   position?: ApiPosition;
+  asset: SupportedStablecoin;
   isError?: boolean;
   onRetry?: () => void;
   performanceFeeBps?: number;
@@ -65,6 +67,7 @@ export interface PositionPnlCardProps {
 
 export function PositionPnlCard({
   position,
+  asset,
   isError = false,
   onRetry,
   performanceFeeBps = VAULT_PERFORMANCE_FEE_BPS,
@@ -116,7 +119,7 @@ export function PositionPnlCard({
             data-testid="pnl-principal"
             className="font-medium text-paper tabular-nums"
           >
-            {formatUsd(breakdown.principal, i18n.language)}
+            {formatAmount(breakdown.principal, i18n.language, asset)}
           </dd>
         </div>
 
@@ -126,7 +129,7 @@ export function PositionPnlCard({
             data-testid="pnl-gross-yield"
             className={`font-medium tabular-nums ${yieldColorClass(breakdown.grossYield)}`}
           >
-            {formatSignedUsd(breakdown.grossYield, i18n.language)}
+            {formatSignedAmount(breakdown.grossYield, i18n.language, asset)}
           </dd>
         </div>
 
@@ -139,8 +142,8 @@ export function PositionPnlCard({
             className="font-medium text-gray-300 tabular-nums"
           >
             {breakdown.performanceFee > 0
-              ? `-${formatUsd(breakdown.performanceFee, i18n.language)}`
-              : formatUsd(0, i18n.language)}
+              ? `-${formatAmount(breakdown.performanceFee, i18n.language, asset)}`
+              : formatAmount(0, i18n.language, asset)}
           </dd>
         </div>
 
@@ -150,7 +153,7 @@ export function PositionPnlCard({
             data-testid="pnl-net-yield"
             className={`font-semibold tabular-nums ${yieldColorClass(breakdown.netYield)}`}
           >
-            {formatSignedUsd(breakdown.netYield, i18n.language)}
+            {formatSignedAmount(breakdown.netYield, i18n.language, asset)}
           </dd>
         </div>
 
@@ -162,7 +165,7 @@ export function PositionPnlCard({
             data-testid="pnl-current-value"
             className="font-bold text-paper tabular-nums"
           >
-            {formatUsd(breakdown.currentValue, i18n.language)}
+            {formatAmount(breakdown.currentValue, i18n.language, asset)}
           </dd>
         </div>
       </dl>

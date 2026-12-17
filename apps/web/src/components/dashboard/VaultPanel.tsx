@@ -396,10 +396,11 @@ export function VaultPanel() {
               </div>
               <PositionSummary
                 position={held}
+                asset={heldVault?.asset ?? "USDC"}
                 lastUpdated={positionsUpdatedAt}
                 isStale={positionsStale}
               />
-              <PositionPnlCard position={held} />
+              <PositionPnlCard position={held} asset={heldVault?.asset ?? "USDC"} />
             </section>
           );
         })}
@@ -411,7 +412,7 @@ export function VaultPanel() {
             <div className="mx-4 my-5 h-48 rounded-xl border border-gray-800 bg-gray-900/50 animate-pulse sm:mx-7" />
           }
         >
-          <YieldHistoryChart publicKey={publicKey} />
+          <YieldHistoryChart publicKey={publicKey} asset={effectiveActiveAsset} />
         </Suspense>
       )}
 
@@ -479,7 +480,7 @@ export function VaultPanel() {
               />
             )}
             <p className="text-sm text-gray-400 leading-relaxed">
-              {t("vaultPanel.connectUSDC")}
+              {t("vaultPanel.connectAsset", { asset: effectiveActiveAsset })}
             </p>
             {connectStatus === "no-extension" ? (
               <a
@@ -581,6 +582,7 @@ export function VaultPanel() {
                   availableBalance={availableBalance}
                   isBalanceError={balanceError}
                   onRetryBalance={refetchBalance}
+                  asset={effectiveActiveAsset}
                 />
               </>
             ) : activeAssetPositions.length === 0 ? (

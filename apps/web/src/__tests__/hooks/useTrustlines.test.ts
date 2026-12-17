@@ -137,7 +137,7 @@ describe("useTrustlines", () => {
 
     let ok: boolean | undefined;
     await act(async () => {
-      ok = await result.current.addTrustline("USDC");
+      ok = await result.current.addTrustline();
     });
 
     expect(ok).toBe(true);

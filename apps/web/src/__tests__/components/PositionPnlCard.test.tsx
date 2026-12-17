@@ -24,6 +24,7 @@ describe("PositionPnlCard", () => {
           principal: 100,
           entryTime: 1_700_000_000,
         }}
+        asset="USDC"
       />
     );
 
@@ -46,6 +47,7 @@ describe("PositionPnlCard", () => {
           principal: 100,
           entryTime: 1_700_000_000,
         }}
+        asset="USDC"
       />
     );
 
@@ -69,6 +71,7 @@ describe("PositionPnlCard", () => {
           principal: 100,
           entryTime: 1_700_000_000,
         }}
+        asset="USDC"
       />
     );
 
@@ -87,7 +90,7 @@ describe("PositionPnlCard", () => {
 
   it("shows an unavailable state when a read fails and triggers retry", () => {
     const onRetry = vi.fn();
-    render(<PositionPnlCard isError onRetry={onRetry} />);
+    render(<PositionPnlCard isError onRetry={onRetry} asset="USDC" />);
 
     expect(screen.getByTestId("position-pnl-unavailable")).toBeDefined();
     expect(screen.getByText("positionPnl.unavailable")).toBeDefined();
