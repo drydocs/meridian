@@ -3,6 +3,7 @@ import {
   handleGetAdminHistory,
   handleGetPublicVaultState,
   handleGetVaults,
+  handleGetVaultEvents,
 } from "@meridian/api-core";
 import { defineReadHandler } from "../../_lib/handler.js";
 import { createStrongETag, ifNoneMatchMatches } from "../../_lib/etag.js";
@@ -40,6 +41,68 @@ async function handleVaults(
       res.setHeader("Cache-Control", HISTORY_CACHE_CONTROL);
     }
     sendResponse(req, res, history.status, history.body);
+    return;
+  }
+
+  // Vault events view — returns stored events newest first with cursor pagination
+  // and optional fromLedger/account/type filters.
+  if (view === "events") {
+    const rawVaultId = req.query["vaultId"];
+    const vaultId = typeof rawVaultId === "string" ? rawVaultId : undefined;
+    if (!vaultId) {
+      sendResponse(req, res, 400, { error: "vaultId is required" });
+      return;
+    }
+    const rawFromLedger = req.query["fromLedger"];
+    if (Array.isArray(rawFromLedger)) {
+      sendResponse(req, res, 400, { error: "Invalid fromLedger", vaultId });
+      return;
+    }
+    const fromLedger = rawFromLedger
+      ? parseInt(rawFromLedger, 10)
+      : undefined;
+    if (fromLedger !== undefined && (!Number.isSafeInteger(fromLedger) || fromLedger < 0)) {
+      sendResponse(req, res, 400, { error: "fromLedger must be a non-negative integer", vaultId });
+      return;
+    }
+    const rawLimit = req.query["limit"];
+    if (Array.isArray(rawLimit)) {
+      sendResponse(req, res, 400, { error: "Invalid limit", vaultId });
+      return;
+    }
+    const limit = rawLimit ? parseInt(rawLimit, 10) : undefined;
+    const rawAccount = req.query["account"];
+    if (Array.isArray(rawAccount)) {
+      sendResponse(req, res, 400, { error: "Invalid account", vaultId });
+      return;
+    }
+    const account = rawAccount ?? undefined;
+    const rawType = req.query["type"];
+    if (Array.isArray(rawType)) {
+      sendResponse(req, res, 400, { error: "Invalid type", vaultId });
+      return;
+    }
+    const type = rawType ?? undefined;
+    const rawCursor = req.query["cursor"];
+    if (Array.isArray(rawCursor)) {
+      sendResponse(req, res, 400, { error: "Invalid cursor", vaultId });
+      return;
+    }
+    const cursor = rawCursor ?? undefined;
+
+    const events = await handleGetVaultEvents({
+      vaultId,
+      fromLedger,
+      limit,
+      account,
+      type,
+      cursor,
+    });
+    if (events.error) logError("vaults.events_failed", req, events.error);
+    if (events.status === 200) {
+      res.setHeader("Cache-Control", "public, s-maxage=30, stale-while-revalidate=120");
+    }
+    sendResponse(req, res, events.status, events.body);
     return;
   }
 

@@ -6,6 +6,7 @@ import {
   handleGetPublicVaultState,
   handleGetVaults,
   handleGetVaultById,
+  handleGetVaultEvents,
   vaultReadCacheControl,
 } from "@meridian/api-core";
 
@@ -22,6 +23,10 @@ export const vaultsRoute: FastifyPluginAsync = async (app) => {
       view?: string;
       vaultId?: string;
       cursor?: string | string[];
+      fromLedger?: string | string[];
+      limit?: string | string[];
+      account?: string | string[];
+      type?: string | string[];
     };
     if (query.view === "history") {
       if (!query.vaultId) {
@@ -40,6 +45,64 @@ export const vaultsRoute: FastifyPluginAsync = async (app) => {
         reply.header("Cache-Control", HISTORY_CACHE_CONTROL);
       }
       return reply.code(history.status).send(history.body);
+    }
+    if (query.view === "events") {
+      if (!query.vaultId) {
+        return reply.code(400).send({ error: "vaultId is required" });
+      }
+      if (Array.isArray(query.cursor)) {
+        return reply
+          .code(400)
+          .send({ error: "Invalid cursor", vaultId: query.vaultId });
+      }
+      if (Array.isArray(query.fromLedger)) {
+        return reply
+          .code(400)
+          .send({ error: "Invalid fromLedger", vaultId: query.vaultId });
+      }
+      const fromLedger = query.fromLedger
+        ? parseInt(query.fromLedger, 10)
+        : undefined;
+      if (fromLedger !== undefined && (!Number.isSafeInteger(fromLedger) || fromLedger < 0)) {
+        return reply
+          .code(400)
+          .send({ error: "fromLedger must be a non-negative integer", vaultId: query.vaultId });
+      }
+      if (Array.isArray(query.limit)) {
+        return reply
+          .code(400)
+          .send({ error: "Invalid limit", vaultId: query.vaultId });
+      }
+      const limit = query.limit ? parseInt(query.limit, 10) : undefined;
+      if (Array.isArray(query.account)) {
+        return reply
+          .code(400)
+          .send({ error: "Invalid account", vaultId: query.vaultId });
+      }
+      const account = query.account ?? undefined;
+      if (Array.isArray(query.type)) {
+        return reply
+          .code(400)
+          .send({ error: "Invalid type", vaultId: query.vaultId });
+      }
+      const type = query.type ?? undefined;
+      const cursor = query.cursor ?? undefined;
+
+      const events = await handleGetVaultEvents({
+        vaultId: query.vaultId,
+        fromLedger,
+        limit,
+        account,
+        type,
+        cursor,
+      });
+      if (events.error) {
+        req.log.error(events.error, "[vaults] failed to fetch vault events");
+      }
+      if (events.status === 200) {
+        reply.header("Cache-Control", "public, s-maxage=30, stale-while-revalidate=120");
+      }
+      return reply.code(events.status).send(events.body);
     }
     const result =
       query.view === "state"

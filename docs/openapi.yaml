@@ -51,7 +51,7 @@ paths:
         - Vaults
       responses:
         "200":
-          description: The vault list, or the state or history view
+          description: The vault list, or the state, history, or events view
           content:
             application/json:
               schema:
@@ -59,6 +59,7 @@ paths:
                   - $ref: "#/components/schemas/VaultListResponse"
                   - $ref: "#/components/schemas/VaultStateResponse"
                   - $ref: "#/components/schemas/AdminHistoryResponse"
+                  - $ref: "#/components/schemas/VaultEventsResponse"
         "304":
           description: Not modified (matching If-None-Match)
         "400":
@@ -74,8 +75,9 @@ paths:
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
       description: >-
-        Returns the vault list. `view=state` returns the coordinator vault's operational state and
-        `view=history` returns its admin action history; both are public on-chain data.
+        Returns the vault list. `view=state` returns the coordinator vault's operational state,
+        `view=history` returns its admin action history, and `view=events` returns stored vault
+        events newest first with cursor pagination; all are public on-chain data.
       parameters:
         - name: view
           in: query
@@ -86,18 +88,58 @@ paths:
             enum:
               - state
               - history
+              - events
         - name: vaultId
           in: query
           required: false
-          description: Required when view is history.
+          description: Required when view is history or events.
           schema:
             type: string
         - name: cursor
           in: query
           required: false
-          description: With view=history, the previous response's nextCursor.
+          description: With view=history or view=events, the previous response's nextCursor.
           schema:
             type: string
+        - name: fromLedger
+          in: query
+          required: false
+          description: With view=events, return only events with ledger greater than this value (exclusive).
+          schema:
+            type: integer
+            minimum: 0
+        - name: limit
+          in: query
+          required: false
+          description: With view=events, maximum number of events to return (default 100, max 1000).
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 1000
+            default: 100
+        - name: account
+          in: query
+          required: false
+          description: With view=events, filter events by caller account (for deposit/withdraw events).
+          schema:
+            type: string
+        - name: type
+          in: query
+          required: false
+          description: With view=events, filter events by type (deposit, withdraw, performance_fee, paused, admin_transfer, admin_accept, adapter_changed, migration_started, migration_completed, unknown).
+          schema:
+            type: string
+            enum:
+              - deposit
+              - withdraw
+              - performance_fee
+              - paused
+              - admin_transfer
+              - admin_accept
+              - adapter_changed
+              - migration_started
+              - migration_completed
+              - unknown
   /api/v1/vaults/{vaultId}:
     get:
       operationId: getVaultById
@@ -1527,6 +1569,212 @@ components:
             - string
             - "null"
           description: Opaque cursor for the next page, or null when the scan is exhausted.
+    VaultEventsResponse:
+      type: object
+      required:
+        - events
+        - updatedAt
+      properties:
+        events:
+          type: array
+          items:
+            type: object
+            oneOf:
+              - $ref: "#/components/schemas/VaultEventDeposit"
+              - $ref: "#/components/schemas/VaultEventWithdraw"
+              - $ref: "#/components/schemas/VaultEventPerformanceFee"
+              - $ref: "#/components/schemas/VaultEventPaused"
+              - $ref: "#/components/schemas/VaultEventAdminTransfer"
+              - $ref: "#/components/schemas/VaultEventAdminAccept"
+              - $ref: "#/components/schemas/VaultEventAdapterChanged"
+              - $ref: "#/components/schemas/VaultEventMigrationStarted"
+              - $ref: "#/components/schemas/VaultEventMigrationCompleted"
+              - $ref: "#/components/schemas/VaultEventUnknown"
+        nextCursor:
+          type:
+            - string
+            - "null"
+          description: Opaque cursor for the next page, or null when the scan is exhausted.
+        updatedAt:
+          type: string
+          format: date-time
+    VaultEventBase:
+      type: object
+      required:
+        - id
+        - ledgerSequence
+        - transactionHash
+        - type
+      properties:
+        id:
+          type: string
+        ledgerSequence:
+          type: integer
+        transactionHash:
+          type: string
+        timestamp:
+          type: string
+          format: date-time
+    VaultEventDeposit:
+      allOf:
+        - $ref: "#/components/schemas/VaultEventBase"
+        - type: object
+          required:
+            - type
+            - caller
+            - amount
+            - adapterSharesCredited
+            - sharesMinted
+          properties:
+            type:
+              type: string
+              enum: [deposit]
+            caller:
+              type: string
+            amount:
+              type: string
+            adapterSharesCredited:
+              type: string
+            sharesMinted:
+              type: string
+    VaultEventWithdraw:
+      allOf:
+        - $ref: "#/components/schemas/VaultEventBase"
+        - type: object
+          required:
+            - type
+            - caller
+            - shares
+            - usdcOut
+          properties:
+            type:
+              type: string
+              enum: [withdraw]
+            caller:
+              type: string
+            shares:
+              type: string
+            usdcOut:
+              type: string
+    VaultEventPerformanceFee:
+      allOf:
+        - $ref: "#/components/schemas/VaultEventBase"
+        - type: object
+          required:
+            - type
+            - caller
+            - treasury
+            - fee
+            - treasuryShares
+          properties:
+            type:
+              type: string
+              enum: [performance_fee]
+            caller:
+              type: string
+            treasury:
+              type: string
+            fee:
+              type: string
+            treasuryShares:
+              type: string
+    VaultEventPaused:
+      allOf:
+        - $ref: "#/components/schemas/VaultEventBase"
+        - type: object
+          required:
+            - type
+            - paused
+          properties:
+            type:
+              type: string
+              enum: [paused]
+            paused:
+              type: boolean
+    VaultEventAdminTransfer:
+      allOf:
+        - $ref: "#/components/schemas/VaultEventBase"
+        - type: object
+          required:
+            - type
+            - newAdmin
+          properties:
+            type:
+              type: string
+              enum: [admin_transfer]
+            newAdmin:
+              type: string
+    VaultEventAdminAccept:
+      allOf:
+        - $ref: "#/components/schemas/VaultEventBase"
+        - type: object
+          required:
+            - type
+            - newAdmin
+          properties:
+            type:
+              type: string
+              enum: [admin_accept]
+            newAdmin:
+              type: string
+    VaultEventAdapterChanged:
+      allOf:
+        - $ref: "#/components/schemas/VaultEventBase"
+        - type: object
+          required:
+            - type
+            - newAdapter
+          properties:
+            type:
+              type: string
+              enum: [adapter_changed]
+            newAdapter:
+              type: string
+    VaultEventMigrationStarted:
+      allOf:
+        - $ref: "#/components/schemas/VaultEventBase"
+        - type: object
+          required:
+            - type
+            - newAdapter
+            - earliestLedger
+          properties:
+            type:
+              type: string
+              enum: [migration_started]
+            newAdapter:
+              type: string
+            earliestLedger:
+              type: integer
+    VaultEventMigrationCompleted:
+      allOf:
+        - $ref: "#/components/schemas/VaultEventBase"
+        - type: object
+          required:
+            - type
+            - oldAdapter
+            - newAdapter
+          properties:
+            type:
+              type: string
+              enum: [migration_completed]
+            oldAdapter:
+              type: string
+            newAdapter:
+              type: string
+    VaultEventUnknown:
+      allOf:
+        - $ref: "#/components/schemas/VaultEventBase"
+        - type: object
+          required:
+            - type
+            - raw
+          properties:
+            type:
+              type: string
+              enum: [unknown]
+            raw:
+              type: object
     HealthResponse:
       type: object
       required:

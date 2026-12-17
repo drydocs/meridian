@@ -2,6 +2,7 @@ import type {
   ApiVault,
   PositionInfo,
   TreasurySummary,
+  VaultEvent,
 } from "@meridian/stellar-sdk-helpers";
 import {
   reportError,
@@ -15,6 +16,7 @@ export type ApiPosition = PositionInfo;
 export type {
   TreasuryFeeRow,
   TreasurySummary,
+  VaultEvent,
 } from "@meridian/stellar-sdk-helpers";
 
 export interface KeeperHealthEntry {
@@ -325,4 +327,23 @@ export const api = {
       }>;
       updatedAt: string;
     }>(`/api/v1/vaults?view=history&vaultId=${encodeURIComponent(vaultId)}`),
+  getVaultEvents: (vaultId: string, options?: {
+    fromLedger?: number;
+    limit?: number;
+    account?: string;
+    type?: string;
+    cursor?: string;
+  }) => {
+    const params = new URLSearchParams({ view: "events", vaultId });
+    if (options?.fromLedger !== undefined) params.set("fromLedger", String(options.fromLedger));
+    if (options?.limit !== undefined) params.set("limit", String(options.limit));
+    if (options?.account) params.set("account", options.account);
+    if (options?.type) params.set("type", options.type);
+    if (options?.cursor) params.set("cursor", options.cursor);
+    return apiFetch<{
+      events: VaultEvent[];
+      nextCursor?: string | null;
+      updatedAt: string;
+    }>(`/api/v1/vaults?${params.toString()}`);
+  },
 };
