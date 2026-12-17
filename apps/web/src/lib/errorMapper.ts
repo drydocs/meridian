@@ -61,9 +61,13 @@ const SERVER_MESSAGE_TO_KEY: Record<string, string> = {
   "Insufficient liquidity in the underlying yield protocol for this withdrawal. Try a smaller amount or retry later.":
     "errors.adapterLiquidityInsufficient",
 
-  // MissingTrustlineError — single asset
+  // MissingTrustlineError — single asset (USDC) — kept for older servers
   "Missing USDC trustline. Add the trustline via POST /api/v1/tx/add-trustline before depositing or withdrawing.":
     "errors.missingUsdcTrustline",
+
+  // MissingTrustlineError — single asset (EURC) — new dynamic message format
+  "Missing EURC trustline. Add the trustline via POST /api/v1/tx/add-trustline before depositing or withdrawing.":
+    "errors.missingAssetTrustline",
 
   // MissingTrustlineError — multiple assets (USDC + mUSDC)
   "Missing MUSDC trustline. Add the trustline via POST /api/v1/tx/add-trustline before depositing or withdrawing.":
@@ -72,7 +76,7 @@ const SERVER_MESSAGE_TO_KEY: Record<string, string> = {
   "Missing required trustlines: USDC, MUSDC. Add them via POST /api/v1/tx/add-trustline before depositing or withdrawing.":
     "errors.missingTrustline",
 
-  // CALLER_FACING_TX_ERRORS passthrough
+  // CALLER_FACING_TX_ERRORS passthrough (kept for older servers)
   "USDC trustline missing": "errors.missingUsdcTrustline",
   "All required trustlines already exist": "errors.trustlinesAlreadyExist",
 
@@ -115,6 +119,25 @@ function isMissingTrustlineMessage(message: string): boolean {
     message.includes("trustline") &&
     message.includes("add-trustline")
   );
+}
+
+/**
+ * Extract the asset code from a MissingTrustlineError message.
+ * Expected formats:
+ *   "Missing USDC trustline. Add the trustline via POST /api/v1/tx/add-trustline before depositing or withdrawing."
+ *   "Missing EURC trustline. Add the trustline via POST /api/v1/tx/add-trustline before depositing or withdrawing."
+ *   "Missing required trustlines: USDC, MUSDC. Add them via POST /api/v1/tx/add-trustline before depositing or withdrawing."
+ */
+function extractMissingAsset(message: string): string | undefined {
+  // Single asset format: "Missing {ASSET} trustline..."
+  const singleMatch = message.match(/^Missing (USDC|EURC) trustline/);
+  if (singleMatch) return singleMatch[1];
+
+  // Multiple assets format: "Missing required trustlines: USDC, MUSDC..."
+  const multiMatch = message.match(/^Missing required trustlines: ([^.]+)/);
+  if (multiMatch) return multiMatch[1].trim();
+
+  return undefined;
 }
 
 /**
@@ -208,6 +231,10 @@ export function mapError(
 
   // 2. MissingTrustlineError — dynamic asset list in message.
   if (isMissingTrustlineMessage(raw)) {
+    const asset = extractMissingAsset(raw);
+    if (asset) {
+      return { message: t("errors.missingAssetTrustline", { asset }) };
+    }
     return { message: t("errors.missingTrustline") };
   }
 

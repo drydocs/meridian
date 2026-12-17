@@ -6,6 +6,8 @@ import { useTranslation } from "react-i18next";
 import { mapError } from "../lib/errorMapper";
 import { WalletCancelledError } from "../lib/wallet";
 
+export type SupportedAsset = "USDC" | "EURC";
+
 // Configurable so the faucet can be rotated or disabled without a code
 // deploy; falls back to Blend's public testnet faucet.
 const BLEND_FAUCET_URL =
@@ -13,6 +15,11 @@ const BLEND_FAUCET_URL =
   "https://ewqw4hx7oa.execute-api.us-east-1.amazonaws.com/getAssets";
 
 const BLEND_FAUCET_TIMEOUT_MS = 15_000;
+
+/** Returns true only for USDC on testnet — the only asset/network the Blend faucet supports. */
+export function faucetAvailableFor(asset: SupportedAsset, network: string): boolean {
+  return asset === "USDC" && network === "testnet";
+}
 
 export async function hasBlendUsdcBalance(
   publicKey: string,

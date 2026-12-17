@@ -7,7 +7,7 @@ import { useTransactionReviewStore } from "../../store/transactionReview";
 import { APP_NETWORK } from "@meridian/shared";
 import { useWalletConnect } from "../../hooks/useWalletConnect";
 import { useRiskDisclosure } from "../../hooks/useRiskDisclosure";
-import { useUsdcBalance } from "../../hooks/useUsdcBalance";
+import { useAssetBalance, type SupportedAsset } from "../../hooks/useAssetBalance";
 import { getWalletMeta, hasAcceptedRiskDisclosure } from "../../lib/wallet";
 import { PositionSummary } from "./PositionSummary";
 import { PositionPnlCard } from "./PositionPnlCard";
@@ -63,11 +63,17 @@ export function VaultPanel() {
     connected &&
     walletNetwork !== null &&
     walletNetwork !== APP_NETWORK.network;
+
+  // Determine the asset for the recommended vault (used for balance fetching).
+  // Falls back to USDC when no vault is selected yet.
+  const bestVault = vaults?.find((v) => v.id === data?.recommendedVaultId);
+  const vaultAsset = (bestVault?.asset as "USDC" | "EURC") ?? "USDC";
+
   const {
     balance: availableBalance,
     isError: balanceError,
     refetch: refetchBalance,
-  } = useUsdcBalance();
+  } = useAssetBalance(vaultAsset);
   const {
     handleConnect,
     cancelConnect,
@@ -133,7 +139,6 @@ export function VaultPanel() {
 
   // Route to the server's recommendation: the highest-APY vault Meridian can
   // actually deposit into (excludes display-only protocols and risky pools).
-  const bestVault = vaults?.find((v) => v.id === data?.recommendedVaultId);
   // Deposits target the recommended vault.
   const position = bestVault
     ? positions.find((p) => p.vaultId === bestVault.id)
@@ -163,7 +168,7 @@ export function VaultPanel() {
     const ok = await deposit(
       amount,
       vault.id,
-      vault.asset,
+      vault.asset as SupportedAsset,
       undefined,
       hasAcceptedRiskDisclosure()
     );
@@ -197,7 +202,7 @@ export function VaultPanel() {
       ? await withdraw(
           held.shares.toFixed(7),
           vault.id,
-          vault.asset,
+          vault.asset as SupportedAsset,
           undefined,
           "shares"
         )
@@ -205,11 +210,11 @@ export function VaultPanel() {
         ? await withdraw(
             canonicalAmount,
             vault.id,
-            vault.asset,
+            vault.asset as SupportedAsset,
             undefined,
             "usdc"
           )
-        : await withdraw(canonicalAmount, vault.id, vault.asset, undefined);
+        : await withdraw(canonicalAmount, vault.id, vault.asset as SupportedAsset, undefined);
     if (ok) {
       setWithdrawAmounts((prev) => ({ ...prev, [held.vaultId]: "" }));
       refetchBalance();
@@ -227,7 +232,7 @@ export function VaultPanel() {
       await deposit(
         activity.amount,
         activity.vaultId,
-        activity.asset,
+        activity.asset as SupportedAsset,
         undefined,
         hasAcceptedRiskDisclosure()
       );
@@ -235,12 +240,12 @@ export function VaultPanel() {
       // A share-count withdrawal is recorded against mUSDC; anything else was
       // an exact USDC amount.
       if (activity.asset === "mUSDC") {
-        await withdraw(activity.amount, activity.vaultId, activity.asset);
+        await withdraw(activity.amount, activity.vaultId, "USDC" as SupportedAsset);
       } else {
         await withdraw(
           activity.amount,
           activity.vaultId,
-          activity.asset,
+          activity.asset as SupportedAsset,
           undefined,
           "usdc"
         );
@@ -413,7 +418,7 @@ export function VaultPanel() {
               />
             )}
             <p className="text-sm text-gray-400 leading-relaxed">
-              {t("vaultPanel.connectUSDC")}
+              {t("vaultPanel.connectWallet")}
             </p>
             {connectStatus === "no-extension" ? (
               <a
