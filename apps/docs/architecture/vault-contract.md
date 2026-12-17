@@ -199,13 +199,25 @@ Returns the current total deposit cap in USDC stroops, or `0` if deposits are un
 
 ### `transfer_admin(new_admin)` (admin only)
 
-Nominates `new_admin` as the next admin. Requires the current admin's `require_auth()`. Records the nominee in a pending slot but does **not** change who the admin is. `get_admin()` still returns the current admin until the nominee itself calls `accept_admin()`. Calling this again before that happens overwrites the pending nominee; only the most recent nomination is live.
+Nominates `new_admin` as the next admin. Requires the current admin's `require_auth()`. Records the nominee and the current ledger sequence in `PEND_ADM` (`PendingAdmin`) but does **not** change who the admin is. `get_admin()` still returns the current admin until `ADMIN_HANDOVER_DELAY_LEDGERS` (`MIN_LEDGER_GAP`, ~1 day) has elapsed and the nominee calls `accept_admin()`. Calling `transfer_admin` again before acceptance overwrites the pending nomination and restarts the delay. Publishes an admin `transfer` event carrying `new_admin`.
 
-This two-step handover exists so a typo'd, unreachable, or otherwise-uncontrolled address can never brick admin: the old admin stays fully in control until the new address proves, by successfully calling `accept_admin()`, that it holds a working signing key.
+This delayed, cancellable two-step handover exists so a typo'd, unreachable, or compromised nomination can never immediately take over or brick admin: the outgoing admin retains control during the review window and can cancel via `cancel_admin_transfer()`, while the new address must prove it holds a working signing key by calling `accept_admin()` before `ADMIN_NOMINATION_TTL_LEDGERS` (`7 * MIN_LEDGER_GAP`, ~7 days) expires.
+
+> **Breaking change:** Changing `PEND_ADM` from a bare `Address` to `PendingAdmin` and adding `cancel_admin_transfer` changes the vault ABI and storage layout, so upgrading requires a contract redeploy and coordinated cutover.
+
+### `cancel_admin_transfer() -> Result<(), ContractError>` (admin only)
+
+Cancels a pending admin nomination during or after its delay. Requires the current admin's `require_auth()`. Removes `PEND_ADM` and publishes an admin `cancel` event carrying the cancelled nominee address. Fails with `NoPendingAdmin` when no nomination is outstanding.
 
 ### `accept_admin() -> Result<(), ContractError>` (pending nominee only)
 
-Completes a handover previously started with `transfer_admin`. Requires the pending nominee's own `require_auth()`, not the current admin's. This is the step that proves the new key actually works. On success, `ADMIN` becomes the nominee and the pending slot is cleared. Fails with `NoPendingAdmin` if no `transfer_admin` nomination is outstanding.
+Completes a handover previously started with `transfer_admin`. Requires the pending nominee's own `require_auth()`, not the current admin's. Fails with:
+
+- `NoPendingAdmin` if no `transfer_admin` nomination is outstanding (or it was cancelled).
+- `AdminTransferNotReady` if fewer than `ADMIN_HANDOVER_DELAY_LEDGERS` (`17_280` ledgers, ~1 day) have elapsed since `transfer_admin`.
+- `AdminTransferExpired` if more than `ADMIN_NOMINATION_TTL_LEDGERS` (`7 * 17_280` ledgers, ~7 days) have elapsed since `transfer_admin`.
+
+On success, `ADMIN` becomes the nominee, `PEND_ADM` is cleared, any in-flight migration state (`MIG_ACTIVE` and `MIG_SNAP`) is cleared so the new admin must call `begin_migration` again, and an admin `accept` event carrying the new admin is published.
 
 ### `get_pending_admin() -> Option<Address>`
 
@@ -243,6 +255,7 @@ All topic segments are `Symbol` values unless shown as `u32(1)`. Soroban encodes
 | `withdraw`  | `(withdraw, u32(1))`         | `(caller: Address, shares_burned: i128, usdc_out: i128)`                              |
 | `paused`    | `(admin, paused, u32(1))`    | `paused: bool`                                                                        |
 | `transfer`  | `(admin, transfer, u32(1))`  | `new_admin: Address`                                                                  |
+| `cancel`    | `(admin, cancel, u32(1))`    | `cancelled_admin: Address`                                                            |
 | `accept`    | `(admin, accept, u32(1))`    | `new_admin: Address`                                                                  |
 | `adapter`   | `(admin, adapter, u32(1))`   | `new_adapter: Address`                                                                |
 | `mig_begin` | `(admin, mig_begin, u32(1))` | `(new_adapter: Address, earliest_ledger: u32)`                                        |
@@ -385,7 +398,7 @@ Deposits, but never withdrawals, can be paused via `set_paused(true)`. This is d
 | `NoAdapterPosition`              | 13   | `migrate_adapter` was called while the current adapter has no position (`ADPT_SH <= 0`).                                                                                                          |
 | `InvalidSlippageBps`             | 14   | `migrate_adapter` was called with `max_slippage_bps > MAX_ADMIN_SLIPPAGE_BPS` (500 bps, as of [#557](https://github.com/drydocs/meridian/issues/557); previously 10,000).                         |
 | `MinAmountOutNotMet`             | 15   | `withdraw` was called with a `min_usdc_out` guard and the redeemed USDC fell below it. Protects callers from unexpected slippage or a price move between simulation and execution.                |
-| `NoPendingAdmin`                 | 16   | `accept_admin` was called with no `transfer_admin` nomination outstanding.                                                                                                                        |
+| `NoPendingAdmin`                 | 16   | `accept_admin` or `cancel_admin_transfer` was called with no `transfer_admin` nomination outstanding.                                                                                             |
 | `AdapterReportedNoAssets`        | 17   | The adapter reported zero or negative total assets while the vault still has shares outstanding.                                                                                                  |
 | `SlippageExceeded`               | 18   | `deposit` output fell below caller-specified minimum bound (`min_shares_out`).                                                                                                                    |
 | `MigrationNotInitialized`        | 19   | `migrate_adapter` was called without a matching `begin_migration` snapshot for the target adapter.                                                                                                |
@@ -412,13 +425,15 @@ Deposits, but never withdrawals, can be paused via `set_paused(true)`. This is d
 | `DepositCapExceeded`             | 40   | `deposit` would take the vault's total assets above the cap set with `set_total_deposit_cap`.                                                                                                     |
 | `AdapterLiquidityInsufficient`   | 41   | The active adapter's available USDC liquidity is below the gross USDC needed for the requested withdrawal. Distinct from `WithdrawalTooSmall`.                                                    |
 | `NoPendingMigration`             | 42   | `cancel_migration` was called while no migration is pending.                                                                                                                                      |
+| `AdminTransferNotReady`          | 43   | `accept_admin` was called before `ADMIN_HANDOVER_DELAY_LEDGERS` had elapsed since `transfer_admin`.                                                                                               |
+| `AdminTransferExpired`           | 44   | `accept_admin` was called after `ADMIN_NOMINATION_TTL_LEDGERS` had elapsed since `transfer_admin`.                                                                                                |
 
 ## Contract storage
 
 | Key                  | Storage type | Value                                                                                                                                                                            |
 | -------------------- | ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `ADMIN`              | Instance     | Admin `Address`                                                                                                                                                                  |
-| `PEND_ADM`           | Instance     | Pending admin nominee `Address`, set by `transfer_admin` and cleared once `accept_admin` completes                                                                               |
+| `PEND_ADM`           | Instance     | Pending admin nomination (`PendingAdmin { admin, nominated_ledger }`), set by `transfer_admin` and cleared by `accept_admin` or `cancel_admin_transfer`                          |
 | `USDC`               | Instance     | USDC contract `Address`                                                                                                                                                          |
 | `MUSDC`              | Instance     | mUSDC contract `Address`                                                                                                                                                         |
 | `ADAPTER`            | Instance     | Active adapter contract `Address`                                                                                                                                                |
