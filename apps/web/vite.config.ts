@@ -1,4 +1,4 @@
-import { readFileSync } from "fs";
+import { copyFileSync, mkdirSync, readFileSync } from "fs";
 import { resolve } from "path";
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
@@ -21,6 +21,83 @@ const sentryUploadConfig = [
   process.env.SENTRY_ORG,
   process.env.SENTRY_PROJECT,
 ].some(Boolean);
+
+const brandPackageDir = resolve(__dirname, "../../packages/brand");
+const brandAssetsDir = resolve(brandPackageDir, "assets");
+const brandSrcDir = resolve(brandPackageDir, "src");
+
+const brandRoutes: Record<string, { file: string; contentType: string }> = {
+  "/brand/tokens.css": {
+    file: resolve(brandSrcDir, "tokens.css"),
+    contentType: "text/css; charset=utf-8",
+  },
+  "/brand/typography.css": {
+    file: resolve(brandSrcDir, "typography.css"),
+    contentType: "text/css; charset=utf-8",
+  },
+  "/brand/logo-mark.svg": {
+    file: resolve(brandAssetsDir, "logo-mark.svg"),
+    contentType: "image/svg+xml",
+  },
+  "/brand/logo-mark-solid.svg": {
+    file: resolve(brandAssetsDir, "logo-mark-solid.svg"),
+    contentType: "image/svg+xml",
+  },
+  "/logo-mark.svg": {
+    file: resolve(brandAssetsDir, "logo-mark.svg"),
+    contentType: "image/svg+xml",
+  },
+  "/favicon-16x16.png": {
+    file: resolve(brandAssetsDir, "favicon-16x16.png"),
+    contentType: "image/png",
+  },
+  "/favicon-32x32.png": {
+    file: resolve(brandAssetsDir, "favicon-32x32.png"),
+    contentType: "image/png",
+  },
+  "/favicon-180x180.png": {
+    file: resolve(brandAssetsDir, "favicon-180x180.png"),
+    contentType: "image/png",
+  },
+};
+
+const serveBrandAssets = {
+  name: "serve-brand-assets",
+  configureServer(server: import("vite").ViteDevServer) {
+    server.middlewares.use((req, res, next) => {
+      const pathname = (req.url ?? "").split("?")[0];
+      const normalized = pathname.startsWith("/app/")
+        ? pathname.slice("/app".length)
+        : pathname;
+      const asset = brandRoutes[normalized];
+      if (asset) {
+        res.setHeader("Content-Type", asset.contentType);
+        res.end(readFileSync(asset.file));
+        return;
+      }
+      next();
+    });
+  },
+  writeBundle(options: { dir?: string }) {
+    const outDir = options.dir ?? resolve(__dirname, "dist");
+    mkdirSync(resolve(outDir, "brand"), { recursive: true });
+    copyFileSync(
+      resolve(brandAssetsDir, "logo-mark.svg"),
+      resolve(outDir, "brand/logo-mark.svg")
+    );
+    copyFileSync(
+      resolve(brandAssetsDir, "logo-mark-solid.svg"),
+      resolve(outDir, "brand/logo-mark-solid.svg")
+    );
+    for (const file of [
+      "favicon-16x16.png",
+      "favicon-32x32.png",
+      "favicon-180x180.png",
+    ]) {
+      copyFileSync(resolve(brandAssetsDir, file), resolve(outDir, file));
+    }
+  },
+};
 
 const serveLanding = {
   name: "serve-landing",
@@ -71,6 +148,7 @@ export default defineConfig(({ command }) => {
             }),
           ]
         : []),
+      serveBrandAssets,
       serveLanding,
     ],
     base: "/app/",

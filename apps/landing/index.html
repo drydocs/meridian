@@ -39,6 +39,8 @@
       sizes="32x32"
     />
     <link rel="apple-touch-icon" href="./favicon-180x180.png" sizes="180x180" />
+    <link rel="stylesheet" href="./brand/tokens.css" />
+    <link rel="stylesheet" href="./brand/typography.css" />
     <style>
       *,
       *::before,
@@ -49,17 +51,17 @@
       }
 
       :root {
-        --bg: #070d19;
-        --bg-2: #0d1e35;
+        --bg: var(--brand-night);
+        --bg-2: var(--brand-deep);
         --surface: rgba(255, 255, 255, 0.03);
         --surface-2: rgba(255, 255, 255, 0.06);
         --border: rgba(255, 255, 255, 0.08);
         --border-strong: rgba(255, 255, 255, 0.16);
-        --text: #f0f4ff;
+        --text: var(--brand-paper);
         --muted: rgba(240, 244, 255, 0.52);
         --dim: rgba(240, 244, 255, 0.26);
-        --blue: #3b82f6;
-        --green: #10b981;
+        --blue: var(--brand-entry);
+        --green: var(--brand-settled);
         --green-glow: rgba(16, 185, 129, 0.12);
       }
 
@@ -68,12 +70,7 @@
       }
 
       body {
-        font-family:
-          "Inter",
-          -apple-system,
-          BlinkMacSystemFont,
-          "Segoe UI",
-          sans-serif;
+        font-family: var(--brand-font-sans);
         background-color: var(--bg);
         color: var(--text);
         -webkit-font-smoothing: antialiased;
@@ -209,7 +206,7 @@
 
       .grad {
         color: var(--green);
-        font-family: "Fraunces", serif;
+        font-family: var(--brand-font-display);
         font-style: italic;
       }
 

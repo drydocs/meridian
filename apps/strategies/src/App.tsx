@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { BRAND_COLORS } from "@meridian/brand";
 import { STRATEGY_ENGINE } from "@meridian/strategies";
 import { SingleRunView } from "./views/SingleRunView";
 import type { ScenarioRun } from "./lib/scenario-run";
@@ -91,8 +92,8 @@ export default function App() {
                   y2="17"
                   gradientUnits="userSpaceOnUse"
                 >
-                  <stop offset="0%" stopColor="#3b82f6" />
-                  <stop offset="100%" stopColor="#10b981" />
+                  <stop offset="0%" stopColor={BRAND_COLORS.entry} />
+                  <stop offset="100%" stopColor={BRAND_COLORS.settled} />
                 </linearGradient>
               </defs>
               <path
