@@ -409,6 +409,41 @@ Coordinator vault state for the admin dashboard's Vault State card ([#615](https
 
 Returns 401 or 403 when the session check fails, 404 if no Meridian coordinator vault is configured for the current network, or 503 if the on-chain read fails.
 
+### `GET /api/v1/admin/treasury`
+
+The treasury fee ledger for the admin dashboard, behind the admin session and never cached. It returns the vault's current `get_treasury` address, that address's mUSDC balance, and one page of decoded `perf_fee` events with the totals of that page. Amounts are integer stroops as strings.
+
+| Query         | Meaning                                                                                      |
+| ------------- | -------------------------------------------------------------------------------------------- |
+| `startLedger` | Opens a range at this ledger. Without it or `cursor`, the last 17,280 ledgers (about a day). |
+| `cursor`      | Continues a previous page. Cannot be combined with `startLedger`.                            |
+
+**Response**
+
+```json
+{
+  "treasury": "G...",
+  "treasuryShareBalance": "123456789",
+  "events": [
+    {
+      "id": "0000000005157004288000-0000000001",
+      "ledger": 1200,
+      "txHash": "...",
+      "eventIndex": 1,
+      "caller": "G...",
+      "treasury": "G...",
+      "fee": "10000000",
+      "treasuryShares": "9900000",
+      "treasuryMismatch": false
+    }
+  ],
+  "totals": { "feeStroops": "10000000", "treasurySharesStroops": "9900000" },
+  "nextCursor": "..."
+}
+```
+
+`treasuryMismatch` is true when the event's treasury is not the current `get_treasury`. `nextCursor` is present only when more events remain. Returns 400 for an invalid query, 401 or 403 when the session check fails, 404 if no Meridian coordinator vault is configured, or 503 if the on-chain read fails.
+
 ### `GET /api/v1/admin/history`
 
 The same page as `GET /api/v1/vaults?view=history` (same `vaultId` and `cursor` parameters), behind the admin session and never cached. Returns 401 or 403 when the session check fails.

@@ -8,6 +8,9 @@ vi.mock("../../components/admin/KeeperHealthPanel", () => ({
 vi.mock("../../components/admin/VaultStatePanel", () => ({
   VaultStatePanel: () => <div data-testid="vault-state-panel" />,
 }));
+vi.mock("../../components/admin/TreasuryPanel", () => ({
+  TreasuryPanel: () => <div data-testid="treasury-panel" />,
+}));
 vi.mock("../../components/dashboard/AdminActionHistory", () => ({
   AdminActionHistory: () => <div data-testid="admin-action-history" />,
 }));
@@ -26,11 +29,12 @@ vi.mock("react-i18next", () => ({
 }));
 
 describe("AdminDashboard", () => {
-  it("renders the keeper health, vault state, and admin history panels", () => {
+  it("renders the keeper health, vault state, treasury, and admin history panels", () => {
     render(<AdminDashboard />);
 
     expect(screen.getByTestId("keeper-health-panel")).toBeDefined();
     expect(screen.getByTestId("vault-state-panel")).toBeDefined();
+    expect(screen.getByTestId("treasury-panel")).toBeDefined();
     expect(screen.getByTestId("admin-action-history")).toBeDefined();
   });
 });
