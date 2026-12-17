@@ -5,7 +5,7 @@ import {
   STRATEGY_DEFINITIONS,
   buildRegimeScenario,
 } from "@meridian/strategies";
-import type { MarketRegime } from "@meridian/strategies";
+import type { MarketRegime, Scenario } from "@meridian/strategies";
 import { regimeMarket } from "./scenario-run";
 import type { SyntheticMarket } from "./scenario-run";
 
@@ -207,4 +207,53 @@ export function parseParamLines(text: string): Record<string, string> {
     }
   }
   return params;
+}
+
+/**
+ * Converts a completed run's scenario and market back into form values.
+ * This is the inverse of `toScenarioInput` and `toSyntheticMarket`.
+ * Not every market field is reversible (e.g. GBM parameters), so the
+ * regime's canonical market params are used and only `cashRateAnnual`
+ * is taken from the provided market.
+ */
+export function fromScenario(
+  scenario: Scenario,
+  market: SyntheticMarket
+): ScenarioFormValues {
+  const strategyDef = STRATEGY_DEFINITIONS.find(
+    (d) => d.id === scenario.strategy.id && d.version === scenario.strategy.version
+  );
+  const strategyId = strategyDef?.id ?? scenario.strategy.id;
+  const hasFields = hasParamFields(strategyId);
+
+  return {
+    regime: market.regime,
+    windowStart: scenario.window.start,
+    windowEnd: scenario.window.end,
+    windowStep: scenario.window.step,
+    assets: scenario.assets.join(", "),
+    priceSource: scenario.source.price,
+    rateSource: scenario.source.rate,
+    startingCapital: scenario.startingCapital,
+    seed: scenario.seed,
+    strategyId,
+    strategyVersion: scenario.strategy.version,
+    params: hasFields
+      ? Object.fromEntries(
+          Object.entries(scenario.strategy.params).map(([key, value]) => [
+            key,
+            value.trim(),
+          ])
+        )
+      : {},
+    paramsText: hasFields ? "" : formatParamLines(scenario.strategy.params),
+    cashRateAnnual: market.cashRateAnnual,
+  };
+}
+
+/** Formats params as `key=value` lines for free-form strategies. */
+function formatParamLines(params: Record<string, string>): string {
+  return Object.entries(params)
+    .map(([key, value]) => `${key}=${value}`)
+    .join("\n");
 }

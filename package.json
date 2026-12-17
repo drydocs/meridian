@@ -34,28 +34,33 @@
     "@stellar/stellar-sdk": "^14.6.1"
   },
   "devDependencies": {
-    "@types/node": "^26.6.12",
-    "esbuild": "^0.28.2",
-    "turbo": "^2.11.10",
-    "tsx": "^4.23.15",
-    "typescript": "^6.0.3",
-    "prettier": "^3.10.2",
     "@eslint/js": "^10.0.1",
+    "@testing-library/jest-dom": "",
+    "@types/node": "^26.6.12",
+    "@typescript-eslint/eslint-plugin": "^8.74.0",
+    "@typescript-eslint/parser": "^8.74.0",
+    "esbuild": "^0.28.2",
     "eslint": "^10.13.0",
     "markdownlint-cli2": "^0.24.2",
-    "@typescript-eslint/eslint-plugin": "^8.74.0",
-    "@typescript-eslint/parser": "^8.74.0"
+    "prettier": "^3.10.2",
+    "tsx": "^4.23.15",
+    "turbo": "^2.11.10",
+    "typescript": "^6.0.3"
   },
   "engines": {
     "node": "^22.0.0",
     "pnpm": "^9.0.0"
   },
   "packageManager": "pnpm@9.0.0",
-  "pnpm": {
-    "overrides": {
-      "katex": ">=0.18.2",
-      "cross-spawn": ">=7.1.1",
-      "tar": ">=8.0.0"
-    }
-  }
+  "overrides": {
+    "katex": ">=0.18.2",
+    "cross-spawn": ">=7.1.1",
+    "tar": ">=8.0.0",
+    "fast-uri": "^3.1.2"
+  },
+  "workspaces": [
+    "apps/*",
+    "packages/*",
+    "api"
+  ]
 }
