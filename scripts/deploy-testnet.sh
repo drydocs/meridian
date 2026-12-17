@@ -2,15 +2,18 @@
 set -euo pipefail
 
 # Deploy a full, freshly-wired Meridian coordinator vault stack to Stellar
-# testnet: vault, a BlendAdapter, and the mUSDC share token, initialized and
-# linked together. Use this to stand up a brand new environment. To push new
-# adapter code to an ALREADY-LIVE vault without redeploying the vault itself,
-# use scripts/redeploy-blend-adapter.sh instead.
+# testnet: vault, a BlendAdapter, and the share token (mUSDC or mEURC),
+# initialized and linked together. Use this to stand up a brand new
+# environment. To push new adapter code to an ALREADY-LIVE vault without
+# redeploying the vault itself, use scripts/redeploy-blend-adapter.sh instead.
 #
-# Usage: bash scripts/deploy-testnet.sh
+# Usage:
+#   bash scripts/deploy-testnet.sh              # USDC vault (default)
+#   ASSET=EURC bash scripts/deploy-testnet.sh   # EURC vault
 
 NETWORK="testnet"
 DEPLOYMENT_NETWORK="testnet"
+ASSET="${ASSET:-USDC}"
 
 # DEPLOYER must be set in the environment and funded via friendbot. It only
 # pays fees and signs setup transactions; it does not need to be kept around
@@ -39,15 +42,31 @@ DEPLOYMENT_NETWORK="testnet"
 # If ADMIN_KEY is genuinely not available where the script runs, it falls
 # back to printing the vault's deploy command for the ADMIN key holder to run
 # themselves. Unlike the old two-step deploy-then-initialize() flow, there is
-# no "deployed but claimable" window in that case: blend-adapter and mUSDC
-# get deployed and permanently wired to the vault's precomputed address, but
-# the vault itself simply does not exist on-chain at all until that command
+# no "deployed but claimable" window in that case: blend-adapter and the share
+# token get deployed and permanently wired to the vault's precomputed address,
+# but the vault itself simply does not exist on-chain at all until that command
 # is run, by ADMIN specifically.
 : "${ADMIN_KEY:=}"
 
 # Existing testnet assets/protocol contracts this deployment wires the vault
-# to. Override via env var to point at different addresses.
-USDC_ID="${USDC_ID:-CAQCFVLOBK5GIULPNZRGATJJMIZL5BSP7X5YJVMGCPTUEPFM4AVSRCJU}"
+# to. Override via ASSET_ID (or deprecated USDC_ID) and BLEND_POOL_ID env vars
+# to point at different addresses.
+case "$ASSET" in
+  USDC)
+    DEFAULT_ASSET_ID="CAQCFVLOBK5GIULPNZRGATJJMIZL5BSP7X5YJVMGCPTUEPFM4AVSRCJU"
+    SHARE_SYMBOL="mUSDC"
+    ;;
+  EURC)
+    DEFAULT_ASSET_ID="CCUUDM434BMZMYWYDITHFXHDMIVTGGD6T2I5UKNX5BSLXLW7HVR4MCGZ"
+    SHARE_SYMBOL="mEURC"
+    ;;
+  *)
+    echo "ERROR: ASSET must be USDC or EURC (got: $ASSET)." >&2
+    exit 1
+    ;;
+esac
+
+ASSET_ID="${ASSET_ID:-${USDC_ID:-$DEFAULT_ASSET_ID}}"
 BLEND_POOL_ID="${BLEND_POOL_ID:-CCEBVDYM32YNYCVNRXQKDFFPISJJCV557CDZEIRBEE4NCV4KHPQ44HGF}"
 
 DEPLOYER_ADDRESS=$(stellar keys address "$DEPLOYER")
@@ -83,7 +102,7 @@ if [ -n "$ADMIN_KEY" ]; then
   fi
 elif [ "$ADMIN_ADDRESS" != "$DEPLOYER_ADDRESS" ]; then
   echo "WARNING: ADMIN_KEY not set and ADMIN is separate from DEPLOYER. Blend-adapter"
-  echo "and mUSDC will still deploy, wired to the vault's precomputed address, but"
+  echo "and $SHARE_SYMBOL will still deploy, wired to the vault's precomputed address, but"
   echo "the vault deploy itself will be printed for the ADMIN key holder to run."
 fi
 

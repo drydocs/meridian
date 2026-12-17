@@ -77,7 +77,12 @@ TREASURY_ADDR=$(stellar keys address my-treasury)
 # ADMIN_KEY lets the script source the vault's deploy transaction itself, so
 # the vault is never left undeployed and waiting on a second manual step.
 DEPLOYER=my-deployer ADMIN=$ADMIN_ADDR ADMIN_KEY=my-admin TREASURY=$TREASURY_ADDR bash scripts/deploy-testnet.sh
+
+# To deploy a EURC vault stack (Meridian EURC / mEURC) instead of USDC:
+ASSET=EURC DEPLOYER=my-deployer ADMIN=$ADMIN_ADDR ADMIN_KEY=my-admin TREASURY=$TREASURY_ADDR bash scripts/deploy-testnet.sh
 ```
+
+Set `ASSET` to `USDC` (default) or `EURC` to choose which stablecoin vault stack to deploy. The script derives the share token name and symbol (`Meridian USDC` / `mUSDC` for `USDC`, `Meridian EURC` / `mEURC` for `EURC`), verifies that `BLEND_POOL_ID` lists the asset in `get_reserve_list` before creating any contracts, and records the stack under `contracts.testnet.vaults.<ASSET>` in `packages/shared/deployed-contracts.json`. Override the underlying asset contract address with `ASSET_ID` (deprecated alias: `USDC_ID`).
 
 This builds all four contract crates (`vault`, `blend-adapter`, `defindex-adapter`, `musdc-token`), uploads and deploys the vault, a `BlendAdapter`, and mUSDC, a custom SEP-41 token ([#578](https://github.com/drydocs/meridian/issues/578)) rather than a Stellar Asset Contract, and wires everything together:
 
