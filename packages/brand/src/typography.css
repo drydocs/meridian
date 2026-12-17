@@ -1,0 +1,7 @@
+/* Canonical Meridian landing typography tokens (apps/docs/overview/brand-guidelines.md).
+   Consumed by the landing page only; web and strategies apps keep their current fonts. */
+:root {
+  --brand-font-sans:
+    "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --brand-font-display: "Fraunces", serif;
+}
