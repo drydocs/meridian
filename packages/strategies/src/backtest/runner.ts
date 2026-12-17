@@ -27,6 +27,14 @@ import type {
 } from "../types";
 import { isVenueOrder } from "../venue";
 import type { VenueId, VenuePosition, VenueYieldRate } from "../venue";
+import {
+  LiquidationEngine,
+  type LeveragedPosition,
+  type LiquidationBook,
+  type LiquidationEvent,
+  type MetricsCollector,
+} from "../liquidation";
+import { LiquidationParameterModel } from "../models/liquidation-parameter";
 
 const ZERO = FixedPointDecimal.fromStroops(0n);
 
@@ -63,6 +71,27 @@ export interface AccrualConfig {
   readonly venueRates?: Readonly<Record<VenueId, VenueYieldRate>>;
 }
 
+/**
+ * Configuration for liquidation during a backtest run.
+ *
+ * The runner uses the provided model and position adapter to evaluate
+ * liquidations after each tick's fills. When omitted, no liquidation occurs.
+ */
+export interface LiquidationConfig {
+  /** Liquidation parameters (threshold, penalty, max LTV) shared by all positions. */
+  readonly model: LiquidationParameterModel;
+  /**
+   * Extracts the current leveraged positions from the portfolio.
+   *
+   * Called after fills on each tick. The returned positions are fed to the
+   * `LiquidationEngine` which evaluates health factors and applies liquidations.
+   */
+  readonly getPositions: (
+    portfolio: Portfolio,
+    prices: PriceSet
+  ) => readonly LeveragedPosition[];
+}
+
 export interface BacktestConfig<
   TConfig = unknown,
   TOrder extends EngineOrder = EngineOrder,
@@ -80,6 +109,7 @@ export interface BacktestConfig<
   readonly initialCash: FixedPointDecimal;
   readonly execution?: ExecutionConfig;
   readonly accrual?: AccrualConfig;
+  readonly liquidation?: LiquidationConfig;
   readonly observer?: BacktestObserver;
 }
 
@@ -148,6 +178,14 @@ export interface BacktestResult {
   readonly totalInterest: FixedPointDecimal;
   readonly totalFunding: FixedPointDecimal;
   readonly totalFees: FixedPointDecimal;
+  /**
+   * Liquidation events that occurred during the run, in chronological order.
+   *
+   * Each event records the timestamp, the liquidated position, the penalty
+   * applied, and the portfolio equity immediately after the liquidation.
+   * Empty when `BacktestConfig.liquidation` is not provided.
+   */
+  readonly liquidations: readonly LiquidationEvent[];
 }
 
 /**
@@ -192,6 +230,24 @@ export function runBacktest<
   let totalFunding = ZERO;
   let previous: SimulationTimestamp | null = null;
   let index = 0;
+
+  // Liquidation state (initialized only when config.liquidation is provided).
+  const liquidationConfig = config.liquidation;
+  let liquidationEngine: LiquidationEngine | undefined;
+  let liquidationRealizedLosses = ZERO;
+  const liquidationEvents: LiquidationEvent[] = [];
+
+  if (liquidationConfig !== undefined) {
+    const emittedEvents: LiquidationEvent[] = [];
+    const metrics: MetricsCollector = {
+      emit: (event) => emittedEvents.push(event),
+    };
+    liquidationEngine = new LiquidationEngine(
+      priceFeed,
+      liquidationConfig.model,
+      metrics
+    );
+  }
 
   for (const timestamp of clock.ticks()) {
     const market = marketAt(priceFeed, config.assets, timestamp);
@@ -294,6 +350,68 @@ export function runBacktest<
       executeOrder(portfolio, order, market.prices, execution, config.observer);
     }
 
+    // Evaluate liquidations after fills and before the snapshot.
+    if (liquidationEngine !== undefined && liquidationConfig !== undefined) {
+      const leveragedPositions = liquidationConfig.getPositions(
+        portfolio,
+        market.prices
+      );
+      const book: LiquidationBook = {
+        positions: new Map(
+          leveragedPositions.map((p) => [p.id, p] as const)
+        ),
+        realizedLosses: liquidationRealizedLosses,
+      };
+      const result = liquidationEngine.processTick(book, timestamp);
+      liquidationRealizedLosses = result.book.realizedLosses;
+
+      // Apply each liquidation to the portfolio by selling collateral and
+      // buying back debt at the current tick prices.
+      for (const event of result.liquidations) {
+        const originalPosition = book.positions.get(event.positionId);
+        if (originalPosition === undefined) {
+          throw new RangeError(
+            `Liquidation event for unknown position ${event.positionId}`
+          );
+        }
+        const collateralPriceValue = market.prices.get(
+          originalPosition.collateralAsset
+        );
+        const debtPriceValue = market.prices.get(originalPosition.debtAsset);
+        if (collateralPriceValue === undefined) {
+          throw new RangeError(
+            `Missing price for liquidation collateral: ${originalPosition.collateralAsset}`
+          );
+        }
+        if (debtPriceValue === undefined) {
+          throw new RangeError(
+            `Missing price for liquidation debt: ${originalPosition.debtAsset}`
+          );
+        }
+
+        const memberId = originalPosition.memberId;
+
+        // Sell seized collateral (reduces long position or increases short).
+        portfolio.applyFill({
+          asset: originalPosition.collateralAsset,
+          size: ZERO.sub(event.collateralSeized),
+          price: collateralPriceValue,
+          fee: ZERO,
+          memberId,
+        });
+        // Buy back cleared debt (reduces short position or increases long).
+        portfolio.applyFill({
+          asset: originalPosition.debtAsset,
+          size: event.debtCleared,
+          price: debtPriceValue,
+          fee: ZERO,
+          memberId,
+        });
+
+        liquidationEvents.push(event);
+      }
+    }
+
     snapshots.push({
       index,
       timestamp,
@@ -349,6 +467,7 @@ export function runBacktest<
     totalInterest,
     totalFunding,
     totalFees: portfolio.fees,
+    liquidations: liquidationEvents,
   };
 }
 
