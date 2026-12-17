@@ -4,20 +4,31 @@ import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import {
+  DEPLOYMENT_ASSETS,
   DEPLOYMENT_NETWORKS,
-  deploymentManifestSchema,
-  replaceNetworkDeployment,
+  parseDeploymentManifest,
+  replaceVaultDeployment,
+  type DefindexAdapterDeployment,
+  type DeploymentAsset,
   type DeploymentNetwork,
-  type NetworkDeployment,
+  type VaultDeployment,
 } from "../packages/shared/src/deployment-manifest";
 
 const REPO_ROOT = join(__dirname, "..");
-const MANIFEST_PATH = join(
+const DEFAULT_MANIFEST_PATH = join(
   REPO_ROOT,
   "packages",
   "shared",
   "deployed-contracts.json"
 );
+
+const SHARE_TOKEN_META: Record<
+  DeploymentAsset,
+  { name: string; symbol: string }
+> = {
+  USDC: { name: "Meridian USDC", symbol: "mUSDC" },
+  EURC: { name: "Meridian EURC", symbol: "mEURC" },
+};
 
 const { values } = parseArgs({
   args: process.argv
@@ -25,6 +36,8 @@ const { values } = parseArgs({
     .filter((arg, index) => index !== 0 || arg !== "--"),
   options: {
     network: { type: "string" },
+    asset: { type: "string" },
+    manifest: { type: "string" },
     "vault-address": { type: "string" },
     "vault-hash": { type: "string" },
     "vault-salt": { type: "string" },
@@ -44,6 +57,7 @@ const { values } = parseArgs({
     "musdc-tx": { type: "string" },
     admin: { type: "string" },
     treasury: { type: "string" },
+    "asset-id": { type: "string" },
     usdc: { type: "string" },
     "blend-pool": { type: "string" },
   },
@@ -68,8 +82,8 @@ function git(args: string[]): string {
 function optionalDefindex(
   sourceCommit: string,
   vaultAddress: string,
-  usdc: string
-): NetworkDeployment["defindexAdapter"] {
+  assetId: string
+): DefindexAdapterDeployment | undefined {
   const names = [
     "defindex-address",
     "defindex-hash",
@@ -79,7 +93,7 @@ function optionalDefindex(
   ] as const;
   const present = names.filter((name) => values[name]?.trim());
   if (present.length === 0) {
-    return null;
+    return undefined;
   }
   if (present.length !== names.length) {
     throw new Error(
@@ -97,7 +111,7 @@ function optionalDefindex(
     constructorArgs: {
       vault: vaultAddress,
       defindexVault: required("defindex-vault"),
-      usdc,
+      usdc: assetId,
     },
   };
 }
@@ -108,6 +122,20 @@ function main(): void {
     throw new Error("Unsupported network: " + networkValue);
   }
   const network = networkValue as DeploymentNetwork;
+
+  const assetValue = (values.asset?.trim() || "USDC").toUpperCase();
+  if (!DEPLOYMENT_ASSETS.includes(assetValue as DeploymentAsset)) {
+    throw new Error(
+      "Unsupported asset: " +
+        assetValue +
+        " (expected one of: " +
+        DEPLOYMENT_ASSETS.join(", ") +
+        ")"
+    );
+  }
+  const asset = assetValue as DeploymentAsset;
+  const tokenMeta = SHARE_TOKEN_META[asset];
+  const manifestPath = values.manifest?.trim() || DEFAULT_MANIFEST_PATH;
 
   const dirtyContracts = git([
     "status",
@@ -128,9 +156,12 @@ function main(): void {
   const musdcAddress = required("musdc-address");
   const admin = required("admin");
   const treasury = required("treasury");
-  const usdc = required("usdc");
+  const assetId = values["asset-id"]?.trim() || values.usdc?.trim();
+  if (!assetId) {
+    throw new Error("Missing required --asset-id (or --usdc) value");
+  }
 
-  const deployment: NetworkDeployment = {
+  const deployment: VaultDeployment = {
     vault: {
       address: vaultAddress,
       wasmHash: required("vault-hash"),
@@ -139,7 +170,7 @@ function main(): void {
       sourceCommit,
       constructorArgs: {
         admin,
-        usdc,
+        usdc: assetId,
         musdc: musdcAddress,
         adapter: blendAddress,
         treasury,
@@ -154,10 +185,9 @@ function main(): void {
       constructorArgs: {
         vault: vaultAddress,
         pool: required("blend-pool"),
-        usdc,
+        usdc: assetId,
       },
     },
-    defindexAdapter: optionalDefindex(sourceCommit, vaultAddress, usdc),
     musdc: {
       address: musdcAddress,
       wasmHash: required("musdc-hash"),
@@ -167,31 +197,43 @@ function main(): void {
       constructorArgs: {
         admin: vaultAddress,
         decimals: 7,
-        name: "Meridian USDC",
-        symbol: "mUSDC",
+        name: tokenMeta.name,
+        symbol: tokenMeta.symbol,
       },
     },
     expectedState: {
       admin,
       treasury,
-      usdc,
+      asset: assetId,
       musdc: musdcAddress,
       activeAdapter: blendAddress,
       paused: false,
     },
   };
 
-  const manifest = deploymentManifestSchema.parse(
-    JSON.parse(readFileSync(MANIFEST_PATH, "utf8"))
+  const defindexAdapter = optionalDefindex(sourceCommit, vaultAddress, assetId);
+  const manifest = parseDeploymentManifest(
+    JSON.parse(readFileSync(manifestPath, "utf8"))
   );
-  const updated = replaceNetworkDeployment(manifest, network, deployment);
-  const temporaryPath = MANIFEST_PATH + "." + process.pid + ".tmp";
+  const updated = replaceVaultDeployment(
+    manifest,
+    network,
+    asset,
+    deployment,
+    defindexAdapter
+  );
+  const temporaryPath = manifestPath + "." + process.pid + ".tmp";
   writeFileSync(temporaryPath, JSON.stringify(updated, null, 2) + "\n", {
     mode: 0o644,
   });
-  renameSync(temporaryPath, MANIFEST_PATH);
+  renameSync(temporaryPath, manifestPath);
   console.log(
-    "Updated deployment manifest for " + network + ": " + MANIFEST_PATH
+    "Updated deployment manifest for " +
+      network +
+      " (" +
+      asset +
+      "): " +
+      manifestPath
   );
 }
 

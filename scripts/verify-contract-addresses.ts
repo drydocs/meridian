@@ -2,7 +2,8 @@
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { appendFileSync, existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import {
   Account,
   Contract,
@@ -11,17 +12,20 @@ import {
   scValToNative,
 } from "@stellar/stellar-sdk";
 import {
+  DEPLOYMENT_ASSETS,
   DEPLOYMENT_NETWORKS,
-  deploymentManifestSchema,
   deploymentStateMismatches,
+  manifestVsConstantsMismatches,
+  parseDeploymentManifest,
+  type DefindexAdapterDeployment,
   type DeploymentManifest,
   type DeploymentNetwork,
   type LiveContractSnapshot,
   type LiveDeploymentSnapshot,
   type NetworkDeployment,
+  type VaultDeployment,
 } from "../packages/shared/src/deployment-manifest";
 import {
-  CONTRACT_ADDRESSES,
   STELLAR_NETWORKS,
   VAULT_REGISTRY,
 } from "../packages/shared/src/constants";
@@ -54,7 +58,7 @@ function sha256(filePath: string): string {
 }
 
 function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
+  return new Promise((resolvePromise) => setTimeout(resolvePromise, ms));
 }
 
 async function retry<T>(
@@ -89,7 +93,7 @@ function loadManifest(): DeploymentManifest {
   if (!existsSync(MANIFEST_PATH)) {
     throw new Error("Deployment manifest not found at " + MANIFEST_PATH);
   }
-  return deploymentManifestSchema.parse(
+  return parseDeploymentManifest(
     JSON.parse(readFileSync(MANIFEST_PATH, "utf8"))
   );
 }
@@ -117,18 +121,26 @@ function wasManifestEdited(baseSha: string): boolean {
 
 function readVaultAddressesAt(
   sha: string
-): Record<DeploymentNetwork, string> | null {
+): Record<DeploymentNetwork, Record<string, string>> | null {
   const source = gitOrNull(["show", sha + ":" + MANIFEST_REPO_PATH]);
   if (source === null) {
     return null;
   }
   try {
-    const parsed = JSON.parse(source) as {
-      contracts?: Record<string, { vault?: { address?: string } }>;
+    const parsed = parseDeploymentManifest(JSON.parse(source));
+    const result: Record<DeploymentNetwork, Record<string, string>> = {
+      testnet: {},
+      mainnet: {},
     };
-    const testnet = parsed.contracts?.testnet?.vault?.address;
-    const mainnet = parsed.contracts?.mainnet?.vault?.address;
-    return testnet && mainnet ? { testnet, mainnet } : null;
+    for (const network of DEPLOYMENT_NETWORKS) {
+      for (const asset of DEPLOYMENT_ASSETS) {
+        const entry = parsed.contracts[network].vaults[asset];
+        if (entry) {
+          result[network][asset] = entry.vault.address;
+        }
+      }
+    }
+    return result;
   } catch {
     return null;
   }
@@ -154,37 +166,18 @@ function checkInternalConsistency(): string | null {
   return null;
 }
 
-function manifestVsConstantsMismatches(manifest: DeploymentManifest): string[] {
-  const mismatches: string[] = [];
-  for (const network of DEPLOYMENT_NETWORKS) {
-    const deployment = manifest.contracts[network];
-    const constants = CONTRACT_ADDRESSES[network];
-    const usdcVault = VAULT_REGISTRY[network].USDC;
-    const comparisons = [
-      ["vault", deployment.vault.address, usdcVault?.vault ?? ""],
-      ["USDC", deployment.expectedState.usdc, constants.assets.usdc],
-      ["mUSDC", deployment.expectedState.musdc, usdcVault?.shareToken ?? ""],
-      [
-        "Blend pool",
-        deployment.blendAdapter.constructorArgs.pool,
-        constants.blend.pool,
-      ],
-    ];
-    for (const [label, recorded, configured] of comparisons) {
-      if (recorded !== configured) {
-        mismatches.push(
-          network +
-            " " +
-            label +
-            ": manifest has " +
-            recorded +
-            ", constants have " +
-            configured
-        );
-      }
+function networkVaultAddressesChanged(
+  previous: Record<string, string>,
+  current: NetworkDeployment
+): boolean {
+  for (const asset of DEPLOYMENT_ASSETS) {
+    const prevAddress = previous[asset];
+    const currAddress = current.vaults[asset]?.vault.address;
+    if (prevAddress !== currAddress) {
+      return true;
     }
   }
-  return mismatches;
+  return false;
 }
 
 function decide(manifest: DeploymentManifest): Decision {
@@ -226,7 +219,10 @@ function decide(manifest: DeploymentManifest): Decision {
   const buildNetworks = DEPLOYMENT_NETWORKS.filter(
     (network) =>
       previousVaults === null ||
-      previousVaults[network] !== manifest.contracts[network].vault.address
+      networkVaultAddressesChanged(
+        previousVaults[network],
+        manifest.contracts[network]
+      )
   );
   if (buildNetworks.length === 0) {
     return {
@@ -301,22 +297,28 @@ async function fetchContractSnapshot(
   });
 }
 
-async function fetchLiveDeployment(
-  deployment: NetworkDeployment,
+async function fetchLiveVaultDeployment(
+  deployment: VaultDeployment,
+  defindexAdapter: DefindexAdapterDeployment | null,
   network: DeploymentNetwork
 ): Promise<LiveDeploymentSnapshot> {
   const server = new rpc.Server(STELLAR_NETWORKS[network].rpcUrl, {
     timeout: 20_000,
   });
-  const [vault, blendAdapter, defindexAdapter, musdc] = await Promise.all([
+  const [vault, blendAdapter, liveDefindexAdapter, musdc] = await Promise.all([
     fetchContractSnapshot(server, deployment.vault.address),
     fetchContractSnapshot(server, deployment.blendAdapter.address),
-    deployment.defindexAdapter
-      ? fetchContractSnapshot(server, deployment.defindexAdapter.address)
+    defindexAdapter
+      ? fetchContractSnapshot(server, defindexAdapter.address)
       : Promise.resolve(null),
     fetchContractSnapshot(server, deployment.musdc.address),
   ]);
-  return { vault, blendAdapter, defindexAdapter, musdc };
+  return {
+    vault,
+    blendAdapter,
+    defindexAdapter: liveDefindexAdapter,
+    musdc,
+  };
 }
 
 const SIM_SOURCE_ACCOUNT =
@@ -409,24 +411,35 @@ async function verifyBlendPools(network: DeploymentNetwork): Promise<string[]> {
 async function verifyLiveState(manifest: DeploymentManifest): Promise<void> {
   let failed = false;
   for (const network of DEPLOYMENT_NETWORKS) {
-    console.log("Reading live " + network + " deployment...");
-    const live = await fetchLiveDeployment(
-      manifest.contracts[network],
-      network
-    );
-    const mismatches = deploymentStateMismatches(
-      manifest.contracts[network],
-      live
-    );
-    if (mismatches.length === 0) {
-      console.log(
-        "  OK: bytecode, wiring, admin, treasury, and pause state match."
+    const networkManifest = manifest.contracts[network];
+    for (const asset of DEPLOYMENT_ASSETS) {
+      const vaultDeployment = networkManifest.vaults[asset];
+      if (!vaultDeployment) {
+        continue;
+      }
+      const defindexAdapter =
+        asset === "USDC" ? networkManifest.defindexAdapter : null;
+      console.log(`Reading live ${network} ${asset} deployment...`);
+      const live = await fetchLiveVaultDeployment(
+        vaultDeployment,
+        defindexAdapter,
+        network
       );
-    } else {
-      failed = true;
-      console.error("  " + network + " deployment drift:");
-      for (const mismatch of mismatches) {
-        console.error("    - " + mismatch);
+      const mismatches = deploymentStateMismatches(
+        vaultDeployment,
+        live,
+        defindexAdapter
+      );
+      if (mismatches.length === 0) {
+        console.log(
+          "  OK: bytecode, wiring, admin, treasury, and pause state match."
+        );
+      } else {
+        failed = true;
+        console.error(`  ${network} ${asset} deployment drift:`);
+        for (const mismatch of mismatches) {
+          console.error("    - " + mismatch);
+        }
       }
     }
 
@@ -447,23 +460,34 @@ async function verifyLiveState(manifest: DeploymentManifest): Promise<void> {
 function builtContracts(
   deployment: NetworkDeployment
 ): Array<{ label: string; path: string; expectedHash: string }> {
-  const contracts = [
-    {
-      label: "vault",
-      path: join(BUILD_DIR, "meridian_vault.wasm"),
-      expectedHash: deployment.vault.wasmHash,
-    },
-    {
-      label: "Blend adapter",
-      path: join(BUILD_DIR, "meridian_blend_adapter.wasm"),
-      expectedHash: deployment.blendAdapter.wasmHash,
-    },
-    {
-      label: "mUSDC",
-      path: join(BUILD_DIR, "meridian_musdc_token.wasm"),
-      expectedHash: deployment.musdc.wasmHash,
-    },
-  ];
+  const contracts: Array<{
+    label: string;
+    path: string;
+    expectedHash: string;
+  }> = [];
+  for (const asset of DEPLOYMENT_ASSETS) {
+    const vaultDeployment = deployment.vaults[asset];
+    if (!vaultDeployment) {
+      continue;
+    }
+    contracts.push(
+      {
+        label: `${asset} vault`,
+        path: join(BUILD_DIR, "meridian_vault.wasm"),
+        expectedHash: vaultDeployment.vault.wasmHash,
+      },
+      {
+        label: `${asset} Blend adapter`,
+        path: join(BUILD_DIR, "meridian_blend_adapter.wasm"),
+        expectedHash: vaultDeployment.blendAdapter.wasmHash,
+      },
+      {
+        label: `${asset} share token`,
+        path: join(BUILD_DIR, "meridian_musdc_token.wasm"),
+        expectedHash: vaultDeployment.musdc.wasmHash,
+      }
+    );
+  }
   if (deployment.defindexAdapter) {
     contracts.push({
       label: "DeFindex adapter",
@@ -553,7 +577,13 @@ async function main(): Promise<void> {
   }
 }
 
-main().catch((error) => {
-  console.error(error);
-  process.exit(1);
-});
+const isDirectRun =
+  process.argv[1] !== undefined &&
+  resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+
+if (isDirectRun) {
+  main().catch((error) => {
+    console.error(error);
+    process.exit(1);
+  });
+}
