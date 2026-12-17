@@ -28,32 +28,11 @@ import type { AccrualConfig, ExecutionConfig } from "./backtest/runner";
 import type { DefiLlamaPool } from "@meridian/stellar-sdk-helpers";
 import { isRegimeScenario, scenarioPriceFeed } from "./regime-scenarios";
 
-/**
- * Thrown when a declared price or rate source does not contain data covering
- * the scenario's window for a required asset.
- */
-export class MissingSourceDataError extends Error {
-  readonly asset: string;
-  readonly window: { readonly start: string; readonly end: string };
-  readonly source: string;
-
-  constructor(params: {
-    asset: string;
-    window: { start: string; end: string };
-    source: string;
-    message?: string;
-  }) {
-    const msg =
-      params.message ??
-      `No data available for asset "${params.asset}" across window ${params.window.start} to ${params.window.end} from source "${params.source}"`;
-    super(msg);
-    this.name = "MissingSourceDataError";
-    this.asset = params.asset;
-    this.window = params.window;
-    this.source = params.source;
-    Object.setPrototypeOf(this, MissingSourceDataError.prototype);
-  }
-}
+import { MissingSourceDataError } from "./source-error";
+export { MissingSourceDataError } from "./source-error";
+import { HorizonHistoryClient } from "./history/horizon-history";
+import { DeFiLlamaHistoryClient } from "./history/defillama-history";
+import type { HistoryPoint } from "./history/client";
 
 /**
  * Concrete feeds and configuration resolved from a scenario.
@@ -63,6 +42,8 @@ export interface ResolvedScenarioSources {
   readonly hedgePrices?: PriceFeed;
   readonly accrual?: AccrualConfig;
   readonly execution: ExecutionConfig;
+  /** Prepared snapshots with provider provenance; absent for caller-supplied data. */
+  readonly history?: Readonly<Record<string, readonly HistoryPoint[]>>;
 }
 
 /**
@@ -74,6 +55,11 @@ export interface ResolveScenarioSourcesOptions {
    * Used for "horizon" and "defillama" recorded prices and protocol rate streams.
    */
   readonly historicalData?: HistoricalInput;
+  /** Reuse these instances across resolutions to replay cached provider snapshots. */
+  readonly historyClients?: {
+    readonly horizon?: HorizonHistoryClient;
+    readonly defillama?: DeFiLlamaHistoryClient;
+  };
 
   /**
    * Optional custom loader for DeFiLlama pools.
@@ -121,6 +107,7 @@ export async function resolveScenarioSources(
     isRegimeScenario(scenario) &&
     scenario.source.price === "horizon" &&
     options.historicalData === undefined &&
+    options.historyClients === undefined &&
     options.defiLlamaPools === undefined &&
     options.fetchDeFiLlamaPools === undefined
   ) {
@@ -136,10 +123,67 @@ export async function resolveScenarioSources(
     options.intervalMs ?? durationToMilliseconds(scenario.window.step);
   const scale = options.scale ?? 7;
 
-  // 1. Load any supplied historical input via the #865 loader
+  // Fetch once during preparation; the runner only sees frozen historical data.
+  let historicalData = options.historicalData;
+  const history: Record<string, readonly HistoryPoint[]> = {};
+  if (historicalData === undefined) {
+    const clients = {
+      horizon: options.historyClients?.horizon ?? new HorizonHistoryClient(),
+      defillama:
+        options.historyClients?.defillama ?? new DeFiLlamaHistoryClient(),
+    };
+    const window = {
+      startMs: windowStartMs,
+      endMs: windowEndMs,
+      stepMs,
+      scale,
+    };
+    const streams: Record<
+      string,
+      import("./historical-loader").HistoricalStream
+    > = {};
+    for (const [kind, source] of [
+      ["price", scenario.source.price],
+      ["hedge", scenario.source.hedge],
+    ] as const) {
+      if (source === undefined) continue;
+      if (source !== "horizon" && source !== "defillama")
+        throw new Error(`Unsupported ${kind} source: ${source}`);
+      for (const asset of scenario.assets) {
+        const key =
+          kind === "hedge" ? `price:hedge:${asset}` : `price:${asset}`;
+        const points = await clients[source].getPrices({ ...window, asset });
+        history[key] = points;
+        streams[key] = {
+          asset,
+          kind: "price",
+          points: points.map((p) => ({
+            timestamp: p.timestampMs,
+            value: p.value.toString(),
+          })),
+        };
+      }
+    }
+    const asset = scenario.assets[0]!;
+    const key = `rate:${scenario.source.rate}`;
+    const points = await clients.defillama.getRates(
+      { ...window, asset },
+      scenario.source.rate
+    );
+    history[key] = points;
+    streams[key] = {
+      asset,
+      kind: "rate",
+      points: points.map((p) => ({
+        timestamp: p.timestampMs,
+        value: p.value.toString(),
+      })),
+    };
+    historicalData = { streams };
+  }
   let loadedSeries: Record<string, LoadedStream> = {};
-  if (options.historicalData) {
-    loadedSeries = loadHistoricalSeries(options.historicalData, {
+  if (historicalData !== undefined) {
+    loadedSeries = loadHistoricalSeries(historicalData, {
       intervalMs: stepMs,
       scale,
       onOutOfOrder: "sort",
@@ -148,7 +192,7 @@ export async function resolveScenarioSources(
   }
 
   // 2. Resolve the spot and (optional) hedge price feeds. Both come from
-  // recorded series supplied in `historicalData`, so they share one builder.
+  // prepared historical series, so they share one builder.
   const feedOptions: BacktestPriceFeedOptions | undefined =
     options.strict !== undefined ? { strict: options.strict } : undefined;
 
@@ -209,7 +253,7 @@ export async function resolveScenarioSources(
   const priceSource = scenario.source.price;
 
   if (priceSource === "horizon" || priceSource === "defillama") {
-    // Both horizon and defillama price sources require real price observations (#1025).
+    // Both sources replay prepared price observations.
     // Spot series are named "price:<asset>", "<asset>" or "price:<ASSET>".
     priceFeed = buildFeed("price", priceSource, (asset) => [
       `price:${asset}`,
@@ -223,10 +267,7 @@ export async function resolveScenarioSources(
   // The hedge leg's prices are read from price rows whose `asset` is
   // "hedge:<asset>" in `historicalData` (the loader names that series
   // "price:hedge:<asset>"), one per scenario asset, with the same loader and
-  // the same window coverage rules as the spot series. No loader or synthetic history
-  // produces them yet, so a scenario that declares `source.hedge` must be
-  // given those series by its caller; without them the run fails before it
-  // starts with a MissingSourceDataError.
+  // the same window coverage rules as the spot series.
   let hedgeFeed: PriceFeed | undefined;
   const hedgeSource = scenario.source.hedge;
 
@@ -326,6 +367,9 @@ export async function resolveScenarioSources(
 
   return {
     prices: priceFeed,
+    ...(options.historicalData === undefined
+      ? { history: Object.freeze(history) }
+      : {}),
     ...(hedgeFeed ? { hedgePrices: hedgeFeed } : {}),
     accrual: accrualConfig,
     execution: { costSchedule: scenarioCostSchedule(scenario) },

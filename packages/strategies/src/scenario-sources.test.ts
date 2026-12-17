@@ -438,6 +438,7 @@ describe("scenario-sources resolver (#1025)", () => {
     let caughtError: unknown;
     try {
       await resolveScenarioSources(scenario, {
+        historicalData: [],
         defiLlamaPools: MOCK_LLAMA_POOLS,
       });
     } catch (err) {
