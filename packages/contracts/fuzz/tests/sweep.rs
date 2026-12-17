@@ -8,13 +8,24 @@
 use arbitrary::{Arbitrary, Unstructured};
 use meridian_contracts_fuzz::{run, Entry, Input};
 
-const ENTRIES: [Entry; 6] = [
+const ENTRIES: [Entry; 17] = [
     Entry::Deposit,
     Entry::Withdraw,
+    Entry::WithdrawAssets,
     Entry::OnTransfer,
     Entry::SetAdapter,
     Entry::BeginMigration,
+    Entry::CancelMigration,
     Entry::MigrateAdapter,
+    Entry::RescueToken,
+    Entry::SyncTotalShares,
+    Entry::SetCap,
+    Entry::ExtendTtl,
+    Entry::TokenTransfer,
+    Entry::TokenTransferFrom,
+    Entry::TokenBurn,
+    Entry::TokenApprove,
+    Entry::AdminHandover,
 ];
 
 fn bytes(seed: u64, len: usize) -> Vec<u8> {
