@@ -72,6 +72,7 @@ jobs:
             docs:
               - "**/*.md"
               - "apps/docs/**"
+              - "docs/openapi.yaml"
               - lychee.toml
               - .markdownlint.json
               - .markdownlint-cli2.jsonc
@@ -175,6 +176,8 @@ jobs:
           tool: lychee
       - name: Lint Markdown
         run: pnpm lint:md
+      - name: Generate API reference
+        run: pnpm --filter @meridian/docs generate:api-reference
       - name: Check internal links
         run: pnpm check:links
       - name: Check external links
