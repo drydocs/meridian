@@ -190,8 +190,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         },
         logger: consoleLogger,
       });
-      const status = result.failures.length > 0 ? 500 : 200;
-      return sendResponse(req, res, status, result);
+      // Return 200 even with per-wallet failures (transient RPC hiccups).
+      // The `failures` array in the response distinguishes "keeper ran but some
+      // wallets failed" from a genuine keeper failure (which throws and returns 500).
+      return sendResponse(req, res, 200, result);
     } catch (err) {
       logError("snapshot_keeper.failed", req, err);
       return sendResponse(req, res, 500, { error: redactedErrorMessage(err) });

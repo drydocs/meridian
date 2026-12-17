@@ -56,6 +56,26 @@ const positions = await blend.getPositions(caller);
 const tx = await blend.buildAccrueTx(caller); // unsigned XDR
 ```
 
+## DeFindex adapter
+
+`DefindexAdapterClient` reads a configured Meridian DeFindex adapter. It makes
+the same contract calls as the rate source and keeper, and never signs or
+submits anything.
+
+```ts
+import { DefindexAdapterClient } from "@meridian/sdk";
+
+const defindex = new DefindexAdapterClient({
+  adapterId: adapterContractId,
+  network, // { network, rpcUrl, passphrase }, as for VaultBase
+});
+
+const protocol = await defindex.getProtocol(); // always "defindex"
+const totalAssets = await defindex.total_assets(); // live USDC value
+const totalShares = await defindex.total_shares(); // dfToken share balance
+const liquidity = await defindex.available_liquidity(); // withdrawable USDC
+```
+
 Amounts are in stroops and rates are decimals (`0.05` is 5%) unless the field
 name ends in `Bps`. An adapter that has not been initialized with a pool throws
 `UnsupportedError`; a pool response that doesn't match the expected shape throws

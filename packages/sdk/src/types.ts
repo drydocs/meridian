@@ -119,6 +119,26 @@ export interface TransactionResult {
   ledger: number;
 }
 
+/** On-chain configuration returned by the vault's `get_config` view. */
+export interface vaultConfigOnChain {
+  /** Active yield adapter address. */
+  adapter: string;
+  /** Current admin address. */
+  admin: string;
+  /** Whether deposits are currently paused. */
+  paused: boolean;
+  /** Pending admin nominee from `transfer_admin`, if any. */
+  pending_admin: string | undefined;
+  /** Immutable performance fee compiled into this vault, in basis points. */
+  performance_fee_bps: bigint;
+  /** Total USDC value managed by the vault as reported by the adapter. */
+  total_assets: bigint;
+  /** Total mUSDC shares outstanding. */
+  total_shares: bigint;
+  /** Constructor-fixed address that receives performance-fee mUSDC. */
+  treasury: string;
+}
+
 /** Polling budget for `VaultClient.waitForConfirmation`. */
 export interface WaitForConfirmationOptions {
   /** Maximum time to wait, in milliseconds. Default 60000. */

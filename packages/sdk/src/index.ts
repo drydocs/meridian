@@ -50,6 +50,7 @@ export type { ErrorCodeValue, MeridianErrorOptions } from "./errors.js";
 export { withRetry, retryDelayMs } from "./retry.js";
 export type { RetryPolicy } from "./retry.js";
 export { BlendAdapterClient } from "./blend-adapter.js";
+export { DefindexAdapterClient } from "./defindex-adapter.js";
 export type {
   BlendAdapterConfig,
   BlendAdapterDeps,
