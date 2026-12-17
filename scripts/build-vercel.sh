@@ -42,12 +42,17 @@ cp "$ROOT/apps/landing/favicon-32x32.png" "$OUT/favicon-32x32.png"
 cp "$ROOT/apps/landing/favicon-180x180.png" "$OUT/favicon-180x180.png"
 cp "$ROOT/apps/landing/logo-mark.svg" "$OUT/logo-mark.svg"
 cp "$ROOT/apps/landing/og_image.png" "$OUT/og_image.png"
+cp "$ROOT/apps/landing/robots.txt" "$OUT/robots.txt"
 
 # React SPA build → dist/app/
 cp -r "$ROOT/apps/web/dist/." "$OUT/app/"
 
 # VitePress docs → dist/docs/
 cp -r "$ROOT/apps/docs/.vitepress/dist/." "$OUT/docs/"
+
+node "$ROOT/scripts/generate-sitemap.mjs"
+
+node "$ROOT/scripts/check-built-site.mjs" "$OUT"
 
 echo "✓ dist/ structure:"
 find "$OUT" -maxdepth 3 | sort
