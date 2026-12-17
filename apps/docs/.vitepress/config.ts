@@ -2,6 +2,27 @@ import { createHash } from "node:crypto";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { defineConfig } from "vitepress";
+import fs from "node:fs";
+import path from "node:path";
+
+function firstParagraph(markdown: string): string | undefined {
+  const source = markdown.replace(/^---[\s\S]*?---\s*/, "");
+  const paragraph = source
+    .split(/\n\s*\n/)
+    .map((block) => block.trim())
+    .find(
+      (block) =>
+        block &&
+        !block.startsWith("#") &&
+        !block.startsWith("<") &&
+        !block.startsWith("```")
+    );
+  if (!paragraph) return undefined;
+  return paragraph
+    .replace(/[`*_#[\]()>]/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
 
 // VitePress inlines `window.__VP_HASH_MAP__=...` in every page. The map lists a
 // content hash per docs page, so an inline CSP hash for it would change on any
@@ -15,6 +36,8 @@ export default defineConfig({
   description:
     "Stablecoin yield aggregator on Stellar, built for emerging market savers.",
   base: "/docs/",
+  sitemap: { hostname: "https://usemeridian.vercel.app/docs/" },
+  lastUpdated: true,
   vite: { server: { port: 3002 } },
   transformHtml(code) {
     const match = HASH_MAP_SCRIPT.exec(code);
@@ -41,6 +64,10 @@ export default defineConfig({
     ],
   ],
   themeConfig: {
+    editLink: {
+      pattern: "https://github.com/drydocs/meridian/edit/main/apps/docs/:path",
+      text: "Edit this page on GitHub",
+    },
     // `logo` only accepts a path/src; an inline `{ svg: ... }` key is
     // silently ignored (see vitepress/types/default-theme.d.ts).
     logo: "/logo-mark.svg",
@@ -166,5 +193,26 @@ export default defineConfig({
     search: {
       provider: "local",
     },
+  },
+  async transformPageData(pageData) {
+    const filePath =
+      (pageData as { filePath?: string }).filePath ??
+      path.resolve(process.cwd(), pageData.relativePath);
+    if (!fs.existsSync(filePath)) return;
+
+    const description =
+      firstParagraph(fs.readFileSync(filePath, "utf8")) ??
+      "Meridian documentation";
+    pageData.description = description;
+    const frontmatter = pageData.frontmatter as Record<string, unknown>;
+    pageData.frontmatter = {
+      ...frontmatter,
+      head: [
+        ...((frontmatter.head as unknown[]) ?? []),
+        ["meta", { name: "description", content: description }],
+        ["meta", { property: "og:title", content: pageData.title }],
+        ["meta", { property: "og:description", content: description }],
+      ],
+    };
   },
 });

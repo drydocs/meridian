@@ -185,6 +185,24 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: pnpm check:links:external
 
+  docs-built-site:
+    name: Docs Build & Built-Site Check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6.1.1
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 20
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Build docs
+        run: pnpm --filter @meridian/docs build
+      - name: Assemble and check built site
+        run: pnpm exec bash scripts/build-vercel.sh
+      - run: node --test scripts/check-built-site.test.mjs
+      - run: node scripts/check-security-headers.mjs
+
   test:
     permissions:
       contents: read
