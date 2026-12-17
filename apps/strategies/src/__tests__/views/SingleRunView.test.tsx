@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
 import App from "../../App";
 import { SingleRunView } from "../../views/SingleRunView";
+import { defaultFormValues } from "../../lib/scenario-form";
 import { formatDecimal } from "../../lib/format";
 import type { ScenarioRun } from "../../lib/scenario-run";
 import { summarizeRiskMetrics } from "../../lib/risk-series";
@@ -14,9 +15,17 @@ function submit() {
   fireEvent.click(screen.getByTestId("run-scenario"));
 }
 
+function renderSingleRunView(
+  overrides: Partial<Parameters<typeof SingleRunView>[0]> = {}
+) {
+  const formValues = defaultFormValues();
+  const onFormChange = vi.fn();
+  return render(<SingleRunView formValues={formValues} onFormChange={onFormChange} {...overrides} />);
+}
+
 describe("SingleRunView", () => {
   it("renders the scenario fields and the params of the selected strategy", () => {
-    render(<SingleRunView />);
+    renderSingleRunView();
 
     for (const field of [
       "input-regime",
@@ -53,7 +62,7 @@ describe("SingleRunView", () => {
 
   it("runs a valid scenario, shows the summary and hands the run off", async () => {
     const onRunComplete = vi.fn<(run: ScenarioRun) => void>();
-    render(<SingleRunView onRunComplete={onRunComplete} />);
+    renderSingleRunView({ onRunComplete });
 
     submit();
 
@@ -76,7 +85,7 @@ describe("SingleRunView", () => {
 
   it("shows the engine's field-qualified message and does not run", async () => {
     const onRunComplete = vi.fn();
-    render(<SingleRunView onRunComplete={onRunComplete} />);
+    renderSingleRunView({ onRunComplete });
 
     change("input-startingCapital", "0");
     submit();
@@ -97,7 +106,7 @@ describe("SingleRunView", () => {
 
   it("reports an unknown strategy as a typed error instead of crashing", async () => {
     const onRunComplete = vi.fn();
-    render(<SingleRunView onRunComplete={onRunComplete} />);
+    renderSingleRunView({ onRunComplete });
 
     change("input-strategyVersion", "9.9.9");
     submit();
@@ -114,7 +123,7 @@ describe("SingleRunView", () => {
 
   it("shows the risk metrics for the completed run", async () => {
     const onRunComplete = vi.fn<(run: ScenarioRun) => void>();
-    render(<SingleRunView onRunComplete={onRunComplete} />);
+    renderSingleRunView({ onRunComplete });
 
     expect(screen.queryByTestId("risk-metrics-panel")).toBeNull();
 
@@ -151,7 +160,7 @@ describe("SingleRunView", () => {
 
   it("drops the previous run when a later submission fails", async () => {
     const onRunCleared = vi.fn();
-    render(<SingleRunView onRunCleared={onRunCleared} />);
+    renderSingleRunView({ onRunCleared });
 
     submit();
     await screen.findByTestId("run-summary");
@@ -174,9 +183,7 @@ describe("SingleRunView", () => {
   it("hides a parent-held run while an error is shown", async () => {
     const run = await (async () => {
       const onRunComplete = vi.fn<(run: ScenarioRun) => void>();
-      const { unmount } = render(
-        <SingleRunView onRunComplete={onRunComplete} />
-      );
+      const { unmount } = renderSingleRunView({ onRunComplete });
       submit();
       await screen.findByTestId("run-summary");
       unmount();
@@ -185,7 +192,7 @@ describe("SingleRunView", () => {
 
     // A parent that never clears its state must still not show the stale run
     // next to the error.
-    render(<SingleRunView latestRun={run} />);
+    renderSingleRunView({ latestRun: run });
     expect(screen.getByTestId("run-summary")).toBeTruthy();
 
     change("input-strategyVersion", "9.9.9");
