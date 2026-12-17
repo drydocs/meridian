@@ -23,6 +23,9 @@ import type { ScenarioRun } from "./scenario-run";
 /** Keep the 50 most recent completed simulation runs in browser storage. */
 export const MAX_RUN_HISTORY = 50;
 export const RUN_HISTORY_STORAGE_KEY = "meridian.strategies.run-history.v1";
+export const RUN_HISTORY_EXPORT_FORMAT = "meridian-run-history";
+export const RUN_HISTORY_EXPORT_VERSION = 1;
+export const MAX_RUN_HISTORY_IMPORT_BYTES = 5 * 1024 * 1024;
 const RUN_HISTORY_VERSION = 1;
 const DECIMAL_PATTERN = /^-?\d+(?:\.\d{1,18})?$/;
 const FIXED_POINT_PATTERN = /^-?\d+(?:\.\d{1,7})?$/;
@@ -44,7 +47,7 @@ export interface RunRecord {
   readonly riskMetrics: RunRiskMetrics;
 }
 
-interface SerializedRunRecord {
+export interface SerializedRunRecord {
   readonly version: number;
   readonly id: string;
   readonly createdAt: string;
@@ -52,6 +55,32 @@ interface SerializedRunRecord {
   readonly market: unknown;
   readonly result: unknown;
   readonly riskMetrics: unknown;
+}
+
+export interface RunHistoryExportEnvelope {
+  readonly format: typeof RUN_HISTORY_EXPORT_FORMAT;
+  readonly version: typeof RUN_HISTORY_EXPORT_VERSION;
+  readonly records: readonly SerializedRunRecord[];
+}
+
+export type RunHistoryImportErrorCode =
+  "too-large" | "invalid-json" | "invalid-format" | "unsupported-version";
+
+export class RunHistoryImportError extends Error {
+  readonly code: RunHistoryImportErrorCode;
+
+  constructor(code: RunHistoryImportErrorCode, message: string) {
+    super(message);
+    this.name = "RunHistoryImportError";
+    this.code = code;
+  }
+}
+
+export interface RunHistoryImportResult {
+  readonly records: readonly RunRecord[];
+  readonly imported: number;
+  readonly skippedInvalid: number;
+  readonly skippedDuplicate: number;
 }
 
 export interface LoadedRunHistory {
@@ -458,6 +487,116 @@ export function deleteRunHistoryRecord(
 
 export function clearRunHistory(storage: Storage = window.localStorage): void {
   storage.removeItem(RUN_HISTORY_STORAGE_KEY);
+}
+
+export function serializeRunRecord(record: RunRecord): SerializedRunRecord {
+  return serializeRecord(record);
+}
+
+export function parseRunRecord(value: unknown): RunRecord | null {
+  return deserializeRecord(value);
+}
+
+export function exportRunRecords(records: readonly RunRecord[]): string {
+  const envelope: RunHistoryExportEnvelope = {
+    format: RUN_HISTORY_EXPORT_FORMAT,
+    version: RUN_HISTORY_EXPORT_VERSION,
+    records: records.map(serializeRunRecord),
+  };
+  return JSON.stringify(envelope, null, 2);
+}
+
+export function runHistoryExportFilename(now = new Date()): string {
+  return `meridian-runs-${now.toISOString().slice(0, 10)}.json`;
+}
+
+export function singleRunExportFilename(id: string): string {
+  const safeId = id.replace(/[^a-zA-Z0-9._-]/g, "_");
+  return `meridian-run-${safeId}.json`;
+}
+
+export function importRunRecords(
+  text: string,
+  existing: readonly RunRecord[],
+  storage: Storage = window.localStorage
+): RunHistoryImportResult {
+  const byteLength = new TextEncoder().encode(text).byteLength;
+  if (byteLength > MAX_RUN_HISTORY_IMPORT_BYTES) {
+    throw new RunHistoryImportError(
+      "too-large",
+      "Import file exceeds the 5 MB limit."
+    );
+  }
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch (error) {
+    if (error instanceof SyntaxError) {
+      throw new RunHistoryImportError(
+        "invalid-json",
+        "Import file is not valid JSON."
+      );
+    }
+    throw error;
+  }
+
+  if (!isObject(parsed) || parsed.format !== RUN_HISTORY_EXPORT_FORMAT) {
+    throw new RunHistoryImportError(
+      "invalid-format",
+      `Unsupported import format: expected "${RUN_HISTORY_EXPORT_FORMAT}".`
+    );
+  }
+
+  if (parsed.version !== RUN_HISTORY_EXPORT_VERSION) {
+    throw new RunHistoryImportError(
+      "unsupported-version",
+      `Unsupported import version: ${String(parsed.version)}.`
+    );
+  }
+
+  if (!Array.isArray(parsed.records)) {
+    throw new RunHistoryImportError(
+      "invalid-format",
+      "Import file is missing a records array."
+    );
+  }
+
+  const seenIds = new Set(existing.map((record) => record.id));
+  const importedRecords: RunRecord[] = [];
+  let skippedInvalid = 0;
+  let skippedDuplicate = 0;
+
+  for (const candidate of parsed.records) {
+    const record = parseRunRecord(candidate);
+    if (record === null) {
+      skippedInvalid += 1;
+      continue;
+    }
+    if (seenIds.has(record.id)) {
+      skippedDuplicate += 1;
+      continue;
+    }
+    seenIds.add(record.id);
+    importedRecords.push(record);
+  }
+
+  if (importedRecords.length === 0) {
+    return {
+      records: existing,
+      imported: 0,
+      skippedInvalid,
+      skippedDuplicate,
+    };
+  }
+
+  const records = saveRunHistory([...importedRecords, ...existing], storage);
+  return {
+    records,
+    imported: importedRecords.length,
+    skippedInvalid,
+    skippedDuplicate,
+  };
 }
 
 export function toScenarioRun(record: RunRecord): ScenarioRun {
