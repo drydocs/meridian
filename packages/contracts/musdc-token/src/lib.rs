@@ -22,6 +22,29 @@ use soroban_sdk::{
     symbol_short, token::TokenInterface, Address, Env, String, Symbol,
 };
 
+// ---------------------------------------------------------------------------
+// TTL constants
+// ---------------------------------------------------------------------------
+
+/// Approximate number of ledgers in a 24-hour period (at ~5 s/ledger).
+const DAY_IN_LEDGERS: u32 = 17_280;
+/// Instance TTL extension amount: 30 days in ledgers.
+const INSTANCE_BUMP: u32 = 30 * DAY_IN_LEDGERS;
+/// Extend instance TTL when remaining lifetime drops below this threshold.
+const INSTANCE_THRESHOLD: u32 = INSTANCE_BUMP - DAY_IN_LEDGERS;
+/// Balance TTL extension amount: 120 days in ledgers, matching the vault's
+/// position TTL so a holder who takes no action for a quarter never loses
+/// their share balance.
+const BALANCE_BUMP: u32 = 120 * DAY_IN_LEDGERS;
+/// Extend balance TTL when remaining lifetime drops below this threshold.
+const BALANCE_THRESHOLD: u32 = BALANCE_BUMP - 7 * DAY_IN_LEDGERS;
+
+fn extend_instance(env: &Env) {
+    env.storage()
+        .instance()
+        .extend_ttl(INSTANCE_THRESHOLD, INSTANCE_BUMP);
+}
+
 const ADMIN: Symbol = symbol_short!("ADMIN");
 const DECIMALS: Symbol = symbol_short!("DECIMALS");
 const NAME: Symbol = symbol_short!("NAME");
@@ -140,6 +163,7 @@ impl MusdcToken {
         env.storage().instance().set(&NAME, &name);
         env.storage().instance().set(&SYMBOL, &symbol);
         env.storage().instance().set(&TOTAL_SUP, &0_i128);
+        extend_instance(env);
     }
 
     /// Admin-only (the vault). Mints new shares — called from
@@ -152,6 +176,7 @@ impl MusdcToken {
     /// side (`vault/src/lib.rs`), which calls this the same panic-through
     /// way it already calls the adapter interface's non-`Result` methods.
     pub fn mint(env: Env, to: Address, amount: i128) {
+        extend_instance(&env);
         if let Err(err) = Self::require_admin(&env) {
             panic_with_error!(&env, err);
         }
@@ -176,14 +201,25 @@ impl MusdcToken {
     }
 
     pub fn total_supply(env: Env) -> i128 {
+        extend_instance(&env);
         env.storage().instance().get(&TOTAL_SUP).unwrap_or(0)
     }
 
     pub fn admin(env: Env) -> Result<Address, ContractError> {
+        extend_instance(&env);
         env.storage()
             .instance()
             .get(&ADMIN)
             .ok_or(ContractError::NotInitialized)
+    }
+
+    /// Permissionless entry point that extends the TTL of instance storage
+    /// and the balance entry for `address` (if present). Anyone can call it,
+    /// so off-chain keepers or holders themselves can keep the token and
+    /// individual balances alive without needing authorization.
+    pub fn extend_balance_ttl(env: Env, address: Address) {
+        extend_instance(&env);
+        Self::extend_balance(&env, &address);
     }
 
     // -----------------------------------------------------------------------
@@ -201,16 +237,32 @@ impl MusdcToken {
     }
 
     fn read_balance(env: &Env, id: &Address) -> i128 {
-        env.storage()
-            .persistent()
-            .get(&DataKey::Balance(id.clone()))
-            .unwrap_or(0)
+        let key = DataKey::Balance(id.clone());
+        if let Some(balance) = env.storage().persistent().get::<_, i128>(&key) {
+            env.storage()
+                .persistent()
+                .extend_ttl(&key, BALANCE_THRESHOLD, BALANCE_BUMP);
+            balance
+        } else {
+            0
+        }
     }
 
     fn write_balance(env: &Env, id: &Address, amount: i128) {
+        let key = DataKey::Balance(id.clone());
+        env.storage().persistent().set(&key, &amount);
         env.storage()
             .persistent()
-            .set(&DataKey::Balance(id.clone()), &amount);
+            .extend_ttl(&key, BALANCE_THRESHOLD, BALANCE_BUMP);
+    }
+
+    fn extend_balance(env: &Env, id: &Address) {
+        let key = DataKey::Balance(id.clone());
+        if env.storage().persistent().has(&key) {
+            env.storage()
+                .persistent()
+                .extend_ttl(&key, BALANCE_THRESHOLD, BALANCE_BUMP);
+        }
     }
 
     fn read_allowance(env: &Env, from: &Address, spender: &Address) -> AllowanceValue {
@@ -323,10 +375,12 @@ impl MusdcToken {
 #[contractimpl]
 impl TokenInterface for MusdcToken {
     fn allowance(env: Env, from: Address, spender: Address) -> i128 {
+        extend_instance(&env);
         Self::read_allowance(&env, &from, &spender).amount
     }
 
     fn approve(env: Env, from: Address, spender: Address, amount: i128, expiration_ledger: u32) {
+        extend_instance(&env);
         from.require_auth();
         if amount < 0 {
             panic_with_error!(&env, ContractError::NonPositiveAmount);
@@ -345,15 +399,18 @@ impl TokenInterface for MusdcToken {
     }
 
     fn balance(env: Env, id: Address) -> i128 {
+        extend_instance(&env);
         Self::read_balance(&env, &id)
     }
 
     fn transfer(env: Env, from: Address, to: Address, amount: i128) {
+        extend_instance(&env);
         from.require_auth();
         Self::do_transfer(&env, &from, &to, amount);
     }
 
     fn transfer_from(env: Env, spender: Address, from: Address, to: Address, amount: i128) {
+        extend_instance(&env);
         spender.require_auth();
         if amount <= 0 {
             panic_with_error!(&env, ContractError::NonPositiveAmount);
@@ -363,6 +420,7 @@ impl TokenInterface for MusdcToken {
     }
 
     fn burn(env: Env, from: Address, amount: i128) {
+        extend_instance(&env);
         from.require_auth();
         if amount <= 0 {
             panic_with_error!(&env, ContractError::NonPositiveAmount);
@@ -386,6 +444,7 @@ impl TokenInterface for MusdcToken {
     }
 
     fn burn_from(env: Env, spender: Address, from: Address, amount: i128) {
+        extend_instance(&env);
         spender.require_auth();
         if amount <= 0 {
             panic_with_error!(&env, ContractError::NonPositiveAmount);
@@ -410,10 +469,12 @@ impl TokenInterface for MusdcToken {
     }
 
     fn decimals(env: Env) -> u32 {
+        extend_instance(&env);
         env.storage().instance().get(&DECIMALS).unwrap_or(7)
     }
 
     fn name(env: Env) -> String {
+        extend_instance(&env);
         env.storage()
             .instance()
             .get(&NAME)
@@ -421,6 +482,7 @@ impl TokenInterface for MusdcToken {
     }
 
     fn symbol(env: Env) -> String {
+        extend_instance(&env);
         env.storage()
             .instance()
             .get(&SYMBOL)
@@ -817,5 +879,144 @@ mod tests {
         let (env, _vault, _token_id, token) = setup();
         assert_eq!(token.name(), String::from_str(&env, "Meridian USDC"));
         assert_eq!(token.symbol(), String::from_str(&env, "mUSDC"));
+    }
+
+    #[test]
+    fn extend_balance_ttl_is_permissionless() {
+        let (env, _vault, token_id, token) = setup();
+        let alice = Address::generate(&env);
+        let nobody = Address::generate(&env);
+        token.mint(&alice, &100);
+
+        token.extend_balance_ttl(&alice);
+        assert!(env.auths().is_empty());
+
+        // Calling extend_balance_ttl on an address with no balance entry is a
+        // safe no-op and does not create a ghost entry.
+        token.extend_balance_ttl(&nobody);
+        assert!(env.auths().is_empty());
+        env.as_contract(&token_id, || {
+            assert!(!env
+                .storage()
+                .persistent()
+                .has(&DataKey::Balance(nobody.clone())));
+        });
+    }
+
+    #[test]
+    fn instance_storage_survives_ttl_advance() {
+        let (env, vault_id, token_id, token) = setup();
+        let alice = Address::generate(&env);
+        token.mint(&alice, &100);
+
+        // Advance just shy of the instance threshold and invoke an entry point
+        // to refresh the instance TTL, then advance again past the original
+        // 30-day window.
+        env.ledger()
+            .with_mut(|li| li.sequence_number += INSTANCE_THRESHOLD - 1);
+        assert_eq!(token.total_supply(), 100);
+
+        env.ledger()
+            .with_mut(|li| li.sequence_number += INSTANCE_THRESHOLD - 1);
+        assert_eq!(token.decimals(), 7);
+        assert_eq!(token.total_supply(), 100);
+        assert_eq!(token.admin(), vault_id);
+        env.as_contract(&token_id, || {
+            for key in [ADMIN, DECIMALS, NAME, SYMBOL, TOTAL_SUP] {
+                assert!(env.storage().instance().has(&key));
+            }
+        });
+    }
+
+    #[test]
+    fn balance_entry_survives_ttl_advance_past_instance_window() {
+        let (env, _vault, token_id, token) = setup();
+        let alice = Address::generate(&env);
+        token.mint(&alice, &100);
+
+        // Step up to BALANCE_THRESHOLD - 1 while keeping only instance storage
+        // alive via total_supply() (which does not touch alice's balance).
+        let mut remaining = BALANCE_THRESHOLD - 1;
+        while remaining > 0 {
+            let step = remaining.min(INSTANCE_THRESHOLD - 1);
+            env.ledger().with_mut(|li| li.sequence_number += step);
+            let _ = token.total_supply();
+            remaining -= step;
+        }
+
+        env.as_contract(&token_id, || {
+            assert!(env
+                .storage()
+                .persistent()
+                .has(&DataKey::Balance(alice.clone())));
+        });
+        assert_eq!(token.balance(&alice), 100);
+        token.burn(&alice, &40);
+        assert_eq!(token.balance(&alice), 60);
+    }
+
+    #[test]
+    fn reading_balance_extends_balance_ttl() {
+        let (env, _vault, token_id, token) = setup();
+        let alice = Address::generate(&env);
+        token.mint(&alice, &100);
+
+        // Advance 50 days in 25-day increments (keeping instance alive via
+        // total_supply), then read alice's balance to bump its TTL to +120 days
+        // from day 50 (day 170).
+        for _ in 0..2 {
+            env.ledger()
+                .with_mut(|li| li.sequence_number += 25 * DAY_IN_LEDGERS);
+            let _ = token.total_supply();
+        }
+        assert_eq!(token.balance(&alice), 100);
+
+        // Advance another 100 days (total 150 days > original 120-day TTL, but
+        // within the refreshed window), refreshing only instance storage.
+        for _ in 0..4 {
+            env.ledger()
+                .with_mut(|li| li.sequence_number += 25 * DAY_IN_LEDGERS);
+            let _ = token.total_supply();
+        }
+
+        env.as_contract(&token_id, || {
+            assert!(env
+                .storage()
+                .persistent()
+                .has(&DataKey::Balance(alice.clone())));
+        });
+        assert_eq!(token.balance(&alice), 100);
+    }
+
+    #[test]
+    fn extend_balance_ttl_refreshes_untouched_balance() {
+        let (env, _vault, token_id, token) = setup();
+        let alice = Address::generate(&env);
+        token.mint(&alice, &100);
+
+        // Advance 50 days without touching alice's balance, then call the
+        // permissionless keeper entrypoint to bump her balance TTL to day 170.
+        for _ in 0..2 {
+            env.ledger()
+                .with_mut(|li| li.sequence_number += 25 * DAY_IN_LEDGERS);
+            let _ = token.total_supply();
+        }
+        token.extend_balance_ttl(&alice);
+
+        // Advance another 100 days (total 150 days > original 120-day TTL).
+        for _ in 0..4 {
+            env.ledger()
+                .with_mut(|li| li.sequence_number += 25 * DAY_IN_LEDGERS);
+            let _ = token.total_supply();
+        }
+
+        env.as_contract(&token_id, || {
+            assert!(env
+                .storage()
+                .persistent()
+                .has(&DataKey::Balance(alice.clone())));
+        });
+        token.burn(&alice, &40);
+        assert_eq!(token.balance(&alice), 60);
     }
 }
