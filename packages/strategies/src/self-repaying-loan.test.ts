@@ -3,6 +3,12 @@ import { describe, expect, it } from "vitest";
 import { Decimal } from "./decimal";
 import type { RawSelfRepayingLoanConfig } from "./config";
 import { SelfRepayingLoanStrategy } from "./self-repaying-loan";
+import { LifecycleOrderError, type StrategyContext } from "./strategy";
+import { Portfolio } from "./portfolio";
+import { FixedPointDecimal, type AssetSymbol } from "./types";
+import { runBacktest } from "./backtest";
+import { ONE_HOUR_MS, SimulationClock } from "./clock";
+import { StaticPriceFeed } from "./feeds";
 
 describe("SelfRepayingLoanStrategy", () => {
   const baseConfig: RawSelfRepayingLoanConfig = {
@@ -476,6 +482,136 @@ describe("SelfRepayingLoanStrategy", () => {
       expect(closeResult.orders[1]?.type).toBe("repay_debt");
       expect(closeResult.orders[1]?.amount.toString()).toBe("1100.0000000");
       expect(closeResult.orders[2]?.type).toBe("withdraw_collateral");
+    });
+  });
+
+  describe("Strategy lifecycle & runBacktest integration", () => {
+    const START = 1_700_000_000_000;
+
+    function makeContext(
+      timestamp: number,
+      xlmPrice: string,
+      usdcPrice = "1",
+      portfolio = new Portfolio(FixedPointDecimal.fromString("2000"))
+    ): StrategyContext {
+      const prices = new Map<AssetSymbol, FixedPointDecimal>([
+        ["XLM", FixedPointDecimal.fromString(xlmPrice)],
+        ["USDC", FixedPointDecimal.fromString(usdcPrice)],
+      ]);
+      return {
+        market: { timestamp, prices },
+        portfolio,
+        venues: portfolio,
+      };
+    }
+
+    it("enforces lifecycle ordering and rejects invalid transitions", () => {
+      const s = new SelfRepayingLoanStrategy();
+      const ctx0 = makeContext(START, "0.20");
+      const ctx1 = makeContext(START + ONE_HOUR_MS, "0.20");
+
+      // Before init: step, rebalance, close all fail
+      expect(() => s.step(ctx0)).toThrow(LifecycleOrderError);
+      expect(() => s.rebalance(ctx0)).toThrow(LifecycleOrderError);
+      expect(() => s.close(ctx0)).toThrow(LifecycleOrderError);
+
+      // init succeeds once; second init fails
+      s.init({
+        startingCapital: FixedPointDecimal.fromString("2000"),
+        config: baseConfig,
+      });
+      expect(() =>
+        s.init({
+          startingCapital: FixedPointDecimal.fromString("2000"),
+          config: baseConfig,
+        })
+      ).toThrow(LifecycleOrderError);
+
+      // rebalance before step fails
+      expect(() => s.rebalance(ctx0)).toThrow(LifecycleOrderError);
+
+      // step -> double step fails; close mid-tick fails
+      s.step(ctx0);
+      expect(() => s.step(ctx1)).toThrow(LifecycleOrderError);
+      expect(() => s.close(ctx0)).toThrow(LifecycleOrderError);
+
+      // rebalance -> double rebalance fails
+      const openOrders = s.rebalance(ctx0);
+      expect(openOrders).toHaveLength(1);
+      expect(openOrders[0]?.asset).toBe("XLM");
+      expect(openOrders[0]?.size.toString()).toBe("10000");
+      expect(() => s.rebalance(ctx0)).toThrow(LifecycleOrderError);
+
+      // close succeeds after rebalance; nothing allowed after close
+      s.close(ctx0);
+      expect(() => s.step(ctx1)).toThrow(LifecycleOrderError);
+      expect(() => s.rebalance(ctx1)).toThrow(LifecycleOrderError);
+      expect(() => s.close(ctx1)).toThrow(LifecycleOrderError);
+    });
+
+    it("runs a self-repaying loan scenario through runBacktest", () => {
+      const loanStrategy = new SelfRepayingLoanStrategy();
+      const prices = StaticPriceFeed.create({
+        XLM: "0.20",
+        USDC: "1",
+      });
+      const result = runBacktest({
+        clock: new SimulationClock({
+          start: START,
+          end: START + 2 * ONE_HOUR_MS,
+          stepMs: ONE_HOUR_MS,
+        }),
+        assets: ["XLM", "USDC"],
+        prices,
+        strategy: loanStrategy,
+        strategyConfig: baseConfig,
+        initialCash: FixedPointDecimal.fromString("2000"),
+      });
+
+      expect(result.strategyName).toBe("self-repaying-loan");
+      expect(result.snapshots).toHaveLength(3);
+      // Opening tick buys 10,000 XLM ($2,000 at $0.20)
+      expect(result.snapshots[0]?.positions).toHaveLength(1);
+      expect(result.snapshots[0]?.positions[0]?.asset).toBe("XLM");
+      expect(result.snapshots[0]?.positions[0]?.size.toString()).toBe("10000");
+      // Interest accrued over ticks 1 and 2, and close unwound the loan
+      expect(loanStrategy.state?.isClosed).toBe(true);
+      expect(loanStrategy.state?.totalInterestAccrued.gt(Decimal.zero())).toBe(
+        true
+      );
+    });
+
+    it("emits a deleverage sell order when collateral price drops past trigger LTV", () => {
+      const loanStrategy = new SelfRepayingLoanStrategy();
+      // Tick 0: XLM = $0.20 (LTV = 0.50). Tick 1: XLM = $0.14 (LTV ~ 0.75 > trigger 0.70)
+      const priceFeed = {
+        getSpotPrice(asset: AssetSymbol, timestamp: number): FixedPointDecimal {
+          if (asset === "USDC") return FixedPointDecimal.fromString("1");
+          return timestamp === START
+            ? FixedPointDecimal.fromString("0.20")
+            : FixedPointDecimal.fromString("0.14");
+        },
+      };
+
+      const result = runBacktest({
+        clock: new SimulationClock({
+          start: START,
+          end: START + ONE_HOUR_MS,
+          stepMs: ONE_HOUR_MS,
+        }),
+        assets: ["XLM", "USDC"],
+        prices: priceFeed,
+        strategy: loanStrategy,
+        strategyConfig: baseConfig,
+        initialCash: FixedPointDecimal.fromString("2000"),
+      });
+
+      expect(result.snapshots).toHaveLength(2);
+      const pos0 = result.snapshots[0]?.positions[0]?.size.toStroops() ?? 0n;
+      const pos1 = result.snapshots[1]?.positions[0]?.size.toStroops() ?? 0n;
+      // Collateral position was reduced by deleveraging on tick 1
+      expect(pos1).toBeLessThan(pos0);
+      expect(pos1).toBeGreaterThan(0n);
     });
   });
 });
