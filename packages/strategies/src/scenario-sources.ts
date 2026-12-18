@@ -25,6 +25,7 @@ import {
   type LoadedStream,
 } from "./historical-loader";
 import type { AccrualConfig, ExecutionConfig } from "./backtest/runner";
+import type { VenueId, VenueYieldRate } from "./venue";
 import type { DefiLlamaPool } from "@meridian/stellar-sdk-helpers";
 import { isRegimeScenario, scenarioPriceFeed } from "./regime-scenarios";
 
@@ -244,6 +245,32 @@ export async function resolveScenarioSources(
   const rateSource = scenario.source.rate;
   let accrualConfig: AccrualConfig | undefined;
 
+  // Build venueRates from every "rate:<venue>" stream in the historical series,
+  // using the first point of each stream as its annualRate.
+  const venueRates: Record<VenueId, VenueYieldRate> = {};
+  for (const key of Object.keys(loadedSeries)) {
+    if (!key.startsWith("rate:")) continue;
+    const venueId = key.slice("rate:".length);
+    if (venueId.length === 0) continue;
+    const stream = loadedSeries[key];
+    if (!stream || stream.series.points.length === 0) continue;
+    const points = stream.series.points;
+    const minTimestamp = points[0]!.timestampMs;
+    const maxTimestamp = points[points.length - 1]!.timestampMs;
+    if (minTimestamp > windowStartMs || maxTimestamp < windowEndMs) {
+      const targetAsset = scenario.assets[0] ?? "USDC";
+      throw new MissingSourceDataError({
+        asset: targetAsset,
+        window: { start: scenario.window.start, end: scenario.window.end },
+        source: venueId,
+        message: `Rate recorded series for source "${venueId}" covers ${new Date(minTimestamp).toISOString()} to ${new Date(maxTimestamp).toISOString()}, which does not fully span scenario window ${scenario.window.start} to ${scenario.window.end}`,
+      });
+    }
+    venueRates[venueId] = {
+      annualRate: FixedPointDecimal.fromString(points[0]!.value.toString()),
+    };
+  }
+
   // Search loaded historical rate streams
   let ratePointDecimal: FixedPointDecimal | undefined;
 
@@ -322,6 +349,13 @@ export async function resolveScenarioSources(
       source: rateSource,
       message: `No rate data available for source "${rateSource}" across window ${scenario.window.start} to ${scenario.window.end}`,
     });
+  }
+
+  if (Object.keys(venueRates).length > 0) {
+    accrualConfig = {
+      ...accrualConfig,
+      venueRates,
+    };
   }
 
   return {
