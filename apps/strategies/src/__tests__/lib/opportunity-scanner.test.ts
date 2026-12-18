@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   buildOpportunityMatrix,
   filterOpportunityCells,
+  formatOpportunityScore,
   rankOpportunityCells,
   runOpportunityScan,
 } from "../../lib/opportunity-scanner";
@@ -57,11 +58,18 @@ describe("opportunity scanner model", () => {
       "high-funding",
       "high-funding",
     ]);
+    expect(() => buildOpportunityMatrix("")).toThrow(RangeError);
   });
 
   it("ranks by score, final value, strategy id, and regime", () => {
     const cells = [
       cell({ regime: "ranging", strategyId: "delta-neutral" }),
+      cell({
+        regime: "trending",
+        strategyId: "a-strategy",
+        score: score("2"),
+        finalValue: Decimal.fromString("120"),
+      }),
       cell({
         regime: "trending",
         strategyId: "buy-and-hold",
@@ -85,6 +93,11 @@ describe("opportunity scanner model", () => {
         strategyId: "delta-neutral",
         score: { kind: "positive-infinity" },
       }),
+      cell({
+        regime: "high-funding",
+        strategyId: "z-strategy",
+        score: { kind: "negative-infinity" },
+      }),
     ];
 
     expect(
@@ -93,10 +106,12 @@ describe("opportunity scanner model", () => {
       )
     ).toEqual([
       "delta-neutral:trending",
+      "a-strategy:trending",
       "buy-and-hold:high-funding",
       "buy-and-hold:ranging",
       "buy-and-hold:trending",
       "delta-neutral:ranging",
+      "z-strategy:high-funding",
     ]);
     expect(cells[0]?.regime).toBe("ranging");
   });
@@ -148,6 +163,19 @@ describe("opportunity scanner model", () => {
         minimumRunLength: 0,
       })
     ).toThrow(RangeError);
+    expect(() =>
+      filterOpportunityCells([], {
+        regime: "all",
+        strategyId: "all",
+        minimumRunLength: 1.5,
+      })
+    ).toThrow(RangeError);
+  });
+
+  it("formats finite and zero-drawdown scores", () => {
+    expect(formatOpportunityScore(score("1.234"))).toBe("1.23");
+    expect(formatOpportunityScore({ kind: "positive-infinity" })).toBe("+∞");
+    expect(formatOpportunityScore({ kind: "negative-infinity" })).toBe("−∞");
   });
 
   it("runs a reproducible synthetic matrix with risk metrics for every cell", async () => {
