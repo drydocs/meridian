@@ -5,6 +5,12 @@ vi.mock("@meridian/stellar-sdk-helpers", async (importOriginal) => {
     await importOriginal<typeof import("@meridian/stellar-sdk-helpers")>();
   return {
     ...actual,
+    fetchTreasurySummary: vi.fn(async () => ({
+      treasury: "GTREASURY",
+      treasuryShareBalance: "5",
+      events: [],
+      totals: { feeStroops: "0", treasurySharesStroops: "0" },
+    })),
     fetchCoordinatorState: vi.fn(async () => ({
       protocol: "blend",
       adapterId: "ADAPTER_ID",
@@ -26,11 +32,13 @@ vi.mock("./admin-auth", () => ({
 import {
   handleGetKeeperHealth,
   handleGetPublicVaultState,
+  handleGetTreasurySummary,
   handleGetVaultState,
 } from "./admin";
 import { APP_NETWORK } from "@meridian/shared";
 import {
   fetchCoordinatorState,
+  fetchTreasurySummary,
   getKeeperHeartbeat,
   KNOWN_POOLS,
 } from "@meridian/stellar-sdk-helpers";
@@ -222,5 +230,57 @@ describe("handleGetPublicVaultState", () => {
         pools[key] = val;
       }
     }
+  });
+});
+
+describe("handleGetTreasurySummary", () => {
+  it("returns the summary for an authorized caller", async () => {
+    const result = await handleGetTreasurySummary("Bearer valid-token", {
+      startLedger: "123",
+    });
+    expect(result.status).toBe(200);
+    expect(fetchTreasurySummary).toHaveBeenCalledWith(
+      expect.objectContaining({ startLedger: 123 })
+    );
+    expect(verifyAdmin).toHaveBeenCalledWith(
+      expect.any(String),
+      "Bearer valid-token"
+    );
+  });
+
+  it("passes a cursor through", async () => {
+    await handleGetTreasurySummary("Bearer valid-token", { cursor: "abc" });
+    expect(fetchTreasurySummary).toHaveBeenCalledWith(
+      expect.objectContaining({ cursor: "abc" })
+    );
+  });
+
+  it("returns the auth error without reading the chain", async () => {
+    vi.mocked(verifyAdmin).mockResolvedValueOnce({
+      status: 403,
+      body: { error: "Admin access required" },
+    });
+    const result = await handleGetTreasurySummary("Bearer stale-token");
+    expect(result.status).toBe(403);
+    expect(fetchTreasurySummary).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [{ startLedger: "abc" }],
+    [{ startLedger: "0" }],
+    [{ startLedger: ["1", "2"] }],
+    [{ cursor: ["a", "b"] }],
+    [{ cursor: "" }],
+    [{ cursor: "a", startLedger: "5" }],
+  ])("rejects the invalid query %j with 400", async (query) => {
+    const result = await handleGetTreasurySummary("Bearer valid-token", query);
+    expect(result.status).toBe(400);
+    expect(fetchTreasurySummary).not.toHaveBeenCalled();
+  });
+
+  it("returns 503 when the on-chain read fails", async () => {
+    vi.mocked(fetchTreasurySummary).mockRejectedValueOnce(new Error("rpc"));
+    const result = await handleGetTreasurySummary("Bearer valid-token");
+    expect(result.status).toBe(503);
   });
 });

@@ -1,35 +1,8 @@
-import {
-  VaultListResponse,
-  VaultDetailResponse,
-  PositionsResponse,
-  PositionHistoryResponse,
-  KeeperHealthResponse,
-  VaultStateResponse,
-  AdminHistoryResponse,
-  SimulatedTransactionResponse,
-  TrustlineTransactionResponse,
-  QuoteResponse,
-  SubmitResponse,
-  AdminChallengeResponse,
-  AdminVerifyResponse,
-  UnsignedTransactionResponse,
-  PositionSnapshot,
-  VaultSnapshot,
-  VaultListResponseSchema,
-  VaultDetailResponseSchema,
-  PositionsResponseSchema,
-  PositionHistoryResponseSchema,
-  KeeperHealthResponseSchema,
-  VaultStateResponseSchema,
-  AdminHistoryResponseSchema,
-  SimulatedTransactionResponseSchema,
-  TrustlineTransactionResponseSchema,
-  QuoteResponseSchema,
-  SubmitResponseSchema,
-  AdminChallengeResponseSchema,
-  AdminVerifyResponseSchema,
-  UnsignedTransactionResponseSchema,
-} from "@meridian/shared";
+import type {
+  ApiVault,
+  PositionInfo,
+  TreasurySummary,
+} from "@meridian/stellar-sdk-helpers";
 import {
   reportError,
   scrubSensitiveText,
@@ -37,25 +10,34 @@ import {
 } from "./errorReporter";
 import { clearAdminToken, getAdminToken } from "./adminSession";
 
-// Re-export types for consumers
+export type { ApiVault };
+export type ApiPosition = PositionInfo;
 export type {
-  VaultListResponse,
-  VaultDetailResponse,
-  PositionsResponse,
-  PositionHistoryResponse,
-  KeeperHealthResponse,
-  VaultStateResponse,
-  AdminHistoryResponse,
-  SimulatedTransactionResponse,
-  TrustlineTransactionResponse,
-  QuoteResponse,
-  SubmitResponse,
-  AdminChallengeResponse,
-  AdminVerifyResponse,
-  UnsignedTransactionResponse,
-  PositionSnapshot,
-  VaultSnapshot,
-};
+  TreasuryFeeRow,
+  TreasurySummary,
+} from "@meridian/stellar-sdk-helpers";
+
+export interface KeeperHealthEntry {
+  id: "accrual" | "migration";
+  intervalMs: number;
+  lastSuccessMs: number | null;
+  healthy: boolean;
+}
+
+export interface VaultSnapshot {
+  vaultId: string;
+  protocol: string;
+  value: number;
+  earned: number;
+}
+
+export interface PositionSnapshot {
+  /** Capture time, epoch ms. */
+  timestamp: number;
+  totalValue: number;
+  totalEarned: number;
+  vaults: VaultSnapshot[];
+}
 
 // Re-export individual response types used directly in components
 export type { PositionInfoSchema as ApiPosition } from "@meridian/shared";
@@ -361,13 +343,14 @@ export const api = {
       undefined,
       KeeperHealthResponseSchema
     ),
-
-  getPublicVaultState: () =>
-    apiFetch<VaultStateResponse>("/api/v1/vaults?view=state", undefined, VaultStateResponseSchema),
-
-  getVaultState: () =>
-    apiFetch<VaultStateResponse>("/api/v1/admin/vault-state", undefined, VaultStateResponseSchema),
-
+  getPublicVaultState: () => apiFetch<VaultState>("/api/v1/vaults?view=state"),
+  getVaultState: () => apiFetch<VaultState>("/api/v1/admin/vault-state"),
+  getTreasurySummary: (cursor?: string) =>
+    apiFetch<TreasurySummary>(
+      cursor === undefined
+        ? "/api/v1/admin/treasury"
+        : `/api/v1/admin/treasury?cursor=${encodeURIComponent(cursor)}`
+    ),
   createAdminChallenge: (address: string) =>
     apiFetch<AdminChallengeResponse>(
       "/api/v1/admin/challenge",
