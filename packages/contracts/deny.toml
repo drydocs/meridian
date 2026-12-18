@@ -1,0 +1,23 @@
+# Supply-chain policy for the Soroban contracts and fuzz workspaces.
+#
+# Checked in CI via:
+#   cargo deny --manifest-path packages/contracts/Cargo.toml check bans sources
+#   cargo deny --manifest-path packages/contracts/fuzz/Cargo.toml check bans sources
+#
+# Rule for exceptions:
+# Any entry added to this file to silence a check MUST carry a `reason` string
+# that names the owner and an expiry date (for example:
+# `reason = "owner: @handle, expires: 2026-06-30 — <why>"`).
+#
+# Licenses and advisories are intentionally out of scope here because
+# `pnpm license:check` and `cargo audit` already cover them.
+
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = []
