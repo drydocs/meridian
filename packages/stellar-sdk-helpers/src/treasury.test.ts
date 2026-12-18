@@ -1,4 +1,5 @@
 import { Address, nativeToScVal, rpc, xdr } from "@stellar/stellar-sdk";
+import { VAULT_REGISTRY } from "@meridian/shared";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("./tx", () => ({ simulateView: vi.fn() }));
@@ -17,7 +18,11 @@ const NETWORK = {
   rpcUrl: "https://soroban-testnet.stellar.org",
   passphrase: "Test SDF Network ; September 2015",
 };
-const VAULT_ID = "CBOE7JPROCMUKQ4NJWPKCLBBQGHLTGV4X3463DHK4D7KX6KWXGZETAJL";
+const TESTNET_USDC_VAULT = VAULT_REGISTRY.testnet.USDC;
+if (!TESTNET_USDC_VAULT) {
+  throw new Error("Missing testnet USDC vault fixture");
+}
+const VAULT_ID = TESTNET_USDC_VAULT.vault;
 const TREASURY = "GC7MCAT5QBXWXOUDN57SFAM3T353J7KMNVDRK4J5ZSILUJVRL7M3OUIN";
 const OLD_TREASURY = VAULT_ID;
 
@@ -161,6 +166,31 @@ describe("fetchTreasurySummary", () => {
     expect(getEvents).toHaveBeenCalledWith(
       expect.objectContaining({ startLedger: 32_721, endLedger: 50_000 })
     );
+  });
+
+  it("uses the share token registered for the requested vault", async () => {
+    stubChain();
+    vi.spyOn(rpc.Server.prototype, "getEvents").mockResolvedValueOnce({
+      events: [],
+      cursor: "",
+    } as never);
+
+    await fetchTreasurySummary({ contractId: VAULT_ID, network: NETWORK });
+
+    const balanceCall = vi
+      .mocked(simulateView)
+      .mock.calls.find(([, , , method]) => method === "balance");
+    expect(balanceCall?.[1]).toBe(TESTNET_USDC_VAULT.shareToken);
+  });
+
+  it("does not use a different vault's share token for an unknown vault", async () => {
+    await expect(
+      fetchTreasurySummary({
+        contractId: "CBOE7JPROCMUKQ4NJWPKCLBBQGHLTGV4X3463DHK4D7KX6KWXGZETAJL",
+        network: NETWORK,
+      })
+    ).rejects.toThrow("No mUSDC contract is configured for vault");
+    expect(simulateView).not.toHaveBeenCalled();
   });
 
   it("reports a vault without get_treasury as unavailable", async () => {
