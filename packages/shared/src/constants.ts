@@ -1,3 +1,16 @@
+import {
+  MAX_ADMIN_SLIPPAGE_BPS,
+  PERFORMANCE_FEE_BPS,
+} from "./generated/contract-constants";
+
+export {
+  BPS_DENOMINATOR,
+  MAX_ADMIN_SLIPPAGE_BPS,
+  MIN_LEDGER_GAP,
+  OFFSET,
+  PERFORMANCE_FEE_BPS,
+} from "./generated/contract-constants";
+
 export const DEFAULT_ALLOWED_ORIGIN = "https://usemeridian.vercel.app";
 
 // Maximum JSON request body size accepted by both deployed and local API
@@ -138,17 +151,9 @@ export const CONTRACT_ADDRESSES = {
   },
 } as const;
 
-// Hard ceiling on migrate_adapter's max_slippage_bps, mirrored from
-// packages/contracts/vault/src/storage.rs MAX_ADMIN_SLIPPAGE_BPS.
-// If you change this value, change it in that file too (and vice-versa):
-// the two are in different languages and build systems so they can't be
-// kept in sync automatically.
-export const MAX_ADMIN_SLIPPAGE_BPS = 500;
-
-// Withdrawal performance fee, mirrored from PERFORMANCE_FEE_BPS in
-// packages/contracts/vault/src/lib.rs. Compiled into the vault WASM, so
-// changing this value here does not change what the deployed vault charges.
-export const VAULT_PERFORMANCE_FEE_BPS = 1_000;
+// Withdrawal performance fee, compiled into the vault WASM, so changing this
+// value in source does not change what an already-deployed vault charges.
+export const VAULT_PERFORMANCE_FEE_BPS = PERFORMANCE_FEE_BPS;
 
 /** Centralized slippage (bps). Single source of truth for issue #822. */
 export const SLIPPAGE_BPS = {
