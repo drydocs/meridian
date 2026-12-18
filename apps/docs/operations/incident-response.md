@@ -37,15 +37,29 @@ webhook required):
   `stellar.expert/explorer/public/contract/CBRAD5MD7CCXNXRLRGTRKG4NNZKR3N643VUEBNJGWB2L6KLZDLFWMXHQ`.
   No code or RPC access needed, and this works even if every other tool on
   this page is unavailable.
-- `getRpcAdminHistory` (`packages/stellar-sdk-helpers/src/admin-history.ts`)
-  is the library function the alert keeper itself calls, filtering the
-  vault's events server-side by the RPC. There is no HTTP endpoint wrapping
-  it for ad-hoc queries yet, so using it directly means writing a small
-  script against `packages/stellar-sdk-helpers` rather than curling
-  anything. That is reasonable during an active incident if a block
-  explorer's UI isn't giving you what you need (raw event data, a specific
-  ledger range), but don't reach for it as step one when the explorer link
-  above already answers "did anything happen."
+- To collect a full, timestamped evidence bundle for a specific ledger range
+  (combining RPC admin history via `getRpcAdminHistory`, vault events via
+  `getVaultEvents`, all vault view functions, `/api/v1/keepers/health`, the
+  `deployed-contracts.json` entry, and the names of any set `MERIDIAN_`
+  environment variables), run the read-only snapshot script:
+
+  ```sh
+  pnpm tsx scripts/incident-snapshot.ts \
+    --network <testnet|mainnet> \
+    --vault <contract id> \
+    --from-ledger <n> \
+    --to-ledger <n> \
+    --api-base-url <url>
+  ```
+
+  This writes two files to `incident-snapshots/<network>-<vault>-<UTC timestamp>/`
+  (git-ignored):
+  - `snapshot.json`: all collected sources, the names (never values) of set
+    `MERIDIAN_` environment variables, and an `errors` array recording any
+    source that failed or timed out (exits with code `1` when any source fails,
+    `2` on missing/invalid flags).
+  - `timeline.md`: admin actions and vault events merged in ascending ledger
+    order, one line per event with its transaction hash, plus any source errors.
 - `get_migration_snapshot()` is directly callable read-only against the
   vault (any Stellar client, no special authority) and is the fastest way to
   confirm whether a `begin_migration` is currently pending and what it
