@@ -5,6 +5,14 @@ import { BuyAndHoldStrategy } from "./strategy";
 import type { BuyAndHoldConfig, Strategy } from "./strategy";
 import { DeltaNeutralStrategy } from "./delta-neutral";
 import type { DeltaNeutralConfig } from "./delta-neutral";
+import { SelfRepayingLoanStrategy } from "./self-repaying-loan";
+import {
+  ConfigValidationError,
+  parseSelfRepayingLoanConfig,
+  type BorrowRateConfig,
+  type SelfRepayingLoanConfig,
+} from "./config";
+import { Decimal } from "./decimal";
 import {
   MARKET_REGIMES,
   REGIME_PARAM_KEYS,
@@ -208,6 +216,7 @@ function readNonNegativeInteger(
 
 export const BUY_AND_HOLD_ID = "buy-and-hold";
 export const DELTA_NEUTRAL_ID = "delta-neutral";
+export const SELF_REPAYING_LOAN_ID = "self-repaying-loan";
 export const STRATEGY_VERSION_1 = "1.0.0";
 
 export const buyAndHoldDefinition = defineStrategy<BuyAndHoldConfig>({
@@ -388,12 +397,179 @@ export const deltaNeutralDefinition = defineStrategy<DeltaNeutralConfig>({
   },
 });
 
+export const selfRepayingLoanDefinition =
+  defineStrategy<SelfRepayingLoanConfig>({
+    id: SELF_REPAYING_LOAN_ID,
+    version: STRATEGY_VERSION_1,
+    create: () => new SelfRepayingLoanStrategy(),
+    parseParams(params) {
+      rejectUnknownKeys(SELF_REPAYING_LOAN_ID, params, [
+        "collateralAsset",
+        "borrowAsset",
+        "yieldSource",
+        "openingLoanToValue",
+        "deleverageBuffer",
+        "deleverageTargetLtv",
+        "liquidationThreshold",
+        "liquidationPenalty",
+        "borrowRateMode",
+        "fixedBorrowRate",
+        "baseRate",
+        "slope1",
+        "slope2",
+        "optimalUtilization",
+        "initialCollateralAmount",
+      ]);
+
+      const collateralAsset = requireString(
+        SELF_REPAYING_LOAN_ID,
+        params,
+        "collateralAsset"
+      );
+      const borrowAsset = requireString(
+        SELF_REPAYING_LOAN_ID,
+        params,
+        "borrowAsset"
+      );
+      const yieldSource = requireString(
+        SELF_REPAYING_LOAN_ID,
+        params,
+        "yieldSource"
+      );
+      const openingLoanToValue = Decimal.fromStroops(
+        readDecimal(
+          SELF_REPAYING_LOAN_ID,
+          params,
+          "openingLoanToValue"
+        ).toStroops()
+      );
+      const deleverageBuffer = Decimal.fromStroops(
+        readDecimal(
+          SELF_REPAYING_LOAN_ID,
+          params,
+          "deleverageBuffer"
+        ).toStroops()
+      );
+      const deleverageTargetLtv = Decimal.fromStroops(
+        readDecimal(
+          SELF_REPAYING_LOAN_ID,
+          params,
+          "deleverageTargetLtv"
+        ).toStroops()
+      );
+      const liquidationThreshold = Decimal.fromStroops(
+        readDecimal(
+          SELF_REPAYING_LOAN_ID,
+          params,
+          "liquidationThreshold"
+        ).toStroops()
+      );
+      const liquidationPenalty = Decimal.fromStroops(
+        readDecimal(
+          SELF_REPAYING_LOAN_ID,
+          params,
+          "liquidationPenalty"
+        ).toStroops()
+      );
+
+      const borrowRateMode = Object.prototype.hasOwnProperty.call(
+        params,
+        "borrowRateMode"
+      )
+        ? requireString(SELF_REPAYING_LOAN_ID, params, "borrowRateMode")
+        : "fixed";
+
+      let borrowRate: BorrowRateConfig;
+      if (borrowRateMode === "fixed") {
+        borrowRate = {
+          mode: "fixed",
+          fixedRate: Decimal.fromStroops(
+            readDecimal(
+              SELF_REPAYING_LOAN_ID,
+              params,
+              "fixedBorrowRate"
+            ).toStroops()
+          ),
+        };
+      } else if (borrowRateMode === "variable") {
+        borrowRate = {
+          mode: "variable",
+          baseRate: Decimal.fromStroops(
+            readDecimal(SELF_REPAYING_LOAN_ID, params, "baseRate").toStroops()
+          ),
+          slope1: Decimal.fromStroops(
+            readDecimal(SELF_REPAYING_LOAN_ID, params, "slope1").toStroops()
+          ),
+          slope2: Decimal.fromStroops(
+            readDecimal(SELF_REPAYING_LOAN_ID, params, "slope2").toStroops()
+          ),
+          optimalUtilization: Decimal.fromStroops(
+            readDecimal(
+              SELF_REPAYING_LOAN_ID,
+              params,
+              "optimalUtilization"
+            ).toStroops()
+          ),
+        };
+      } else {
+        throw new StrategyParamsError(
+          SELF_REPAYING_LOAN_ID,
+          "borrowRateMode",
+          `'${borrowRateMode}' is not a supported borrow rate mode. Allowed: fixed, variable`
+        );
+      }
+
+      let initialCollateralAmount: Decimal | undefined;
+      if (Object.prototype.hasOwnProperty.call(params, "initialCollateralAmount")) {
+        initialCollateralAmount = Decimal.fromStroops(
+          readDecimal(
+            SELF_REPAYING_LOAN_ID,
+            params,
+            "initialCollateralAmount"
+          ).toStroops()
+        );
+      }
+
+      try {
+        return parseSelfRepayingLoanConfig({
+          collateralAsset,
+          borrowAsset,
+          yieldSource,
+          openingLoanToValue,
+          deleverageBuffer,
+          deleverageTargetLtv,
+          liquidationThreshold,
+          liquidationPenalty,
+          borrowRate,
+          ...(initialCollateralAmount !== undefined
+            ? { initialCollateralAmount }
+            : {}),
+        });
+      } catch (error) {
+        if (error instanceof ConfigValidationError) {
+          throw new StrategyParamsError(
+            SELF_REPAYING_LOAN_ID,
+            error.field,
+            error.message
+          );
+        }
+        throw error;
+      }
+    },
+  });
+
 type RegisteredDefinition =
-  StrategyDefinition<BuyAndHoldConfig> | StrategyDefinition<DeltaNeutralConfig>;
+  | StrategyDefinition<BuyAndHoldConfig>
+  | StrategyDefinition<DeltaNeutralConfig>
+  | StrategyDefinition<SelfRepayingLoanConfig>;
 
 /** Definitions the package ships, in registration order. */
 export const STRATEGY_DEFINITIONS: readonly RegisteredDefinition[] =
-  Object.freeze([buyAndHoldDefinition, deltaNeutralDefinition]);
+  Object.freeze([
+    buyAndHoldDefinition,
+    deltaNeutralDefinition,
+    selfRepayingLoanDefinition,
+  ]);
 
 /**
  * Maps a scenario's `strategy.id` and `strategy.version` to a constructed
@@ -413,17 +589,29 @@ export function resolveStrategy(
   dependencies?: StrategyDependencies
 ): ResolvedStrategy<DeltaNeutralConfig>;
 export function resolveStrategy(
+  id: typeof SELF_REPAYING_LOAN_ID,
+  version: string,
+  params: Readonly<Record<string, string>>,
+  dependencies?: StrategyDependencies
+): ResolvedStrategy<SelfRepayingLoanConfig>;
+export function resolveStrategy(
   id: string,
   version: string,
   params: Readonly<Record<string, string>>,
   dependencies?: StrategyDependencies
-): ResolvedStrategy<BuyAndHoldConfig> | ResolvedStrategy<DeltaNeutralConfig>;
+):
+  | ResolvedStrategy<BuyAndHoldConfig>
+  | ResolvedStrategy<DeltaNeutralConfig>
+  | ResolvedStrategy<SelfRepayingLoanConfig>;
 export function resolveStrategy(
   id: string,
   version: string,
   params: Readonly<Record<string, string>>,
   dependencies: StrategyDependencies = {}
-): ResolvedStrategy<BuyAndHoldConfig> | ResolvedStrategy<DeltaNeutralConfig> {
+):
+  | ResolvedStrategy<BuyAndHoldConfig>
+  | ResolvedStrategy<DeltaNeutralConfig>
+  | ResolvedStrategy<SelfRepayingLoanConfig> {
   const definition = STRATEGY_DEFINITIONS.find(
     (d) => d.id === id && d.version === version
   );
