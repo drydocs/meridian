@@ -113,13 +113,34 @@ To regenerate it after an intentional change, run
 before committing. The suite refuses to regenerate under `CI`, so a stale
 fixture can never be blessed by a pipeline run.
 
+## Headless CLI (`meridian-sim`)
+
+`@meridian/strategies` ships a `meridian-sim` CLI that executes a scenario file against recorded historical data with no network access:
+
+```bash
+meridian-sim run <scenario.json> [--history <rows.json|csv>] [--out <result.json>] [--format json|table]
+```
+
+Options:
+
+- `--history <path>`: recorded price/rate observations in JSON (row array, `{ rows }`, or `{ streams }`) or CSV (`asset,timestamp,price,rate,kind`).
+- `--out <path>`: write the formatted output to a file instead of `stdout`.
+- `--format <json|table>`: output format (`json` by default). JSON output emits totals and canonical `serializeSnapshots` snapshots with stable key order.
+
+Exit codes:
+
+- `0`: success
+- `1`: execution error
+- `2`: validation or strategy error (invalid CLI args, scenario schema, unknown strategy, or invalid strategy params)
+- `3`: source error (missing, malformed, or insufficient history coverage for the scenario window)
+
 ## Running the example
 
-A minimal simulation-only strategy and matching scenario live in [`examples/`](./examples):
+Recorded example fixtures live in [`examples/`](./examples):
 
-- [`examples/target-weight-strategy.ts`](./examples/target-weight-strategy.ts): implements `Strategy<TargetWeightConfig>` and a matching `StrategyDefinition`.
-- [`examples/target-weight.scenario.json`](./examples/target-weight.scenario.json): deterministic synthetic scenario.
-- [`scripts/run-example.ts`](./scripts/run-example.ts): parses the scenario, resolves the strategy, runs the backtest, and prints a deterministic JSON summary.
+- [`examples/buy-and-hold.scenario.json`](./examples/buy-and-hold.scenario.json): scenario targeting `buy-and-hold@1.0.0`.
+- [`examples/usdc-history.json`](./examples/usdc-history.json): recorded `USDC` price and `blend` rate observations covering the scenario window.
+- [`examples/target-weight-strategy.ts`](./examples/target-weight-strategy.ts) & [`examples/target-weight.scenario.json`](./examples/target-weight.scenario.json): minimal custom `Strategy<TargetWeightConfig>` example.
 
 ```bash
 pnpm --filter @meridian/strategies build
