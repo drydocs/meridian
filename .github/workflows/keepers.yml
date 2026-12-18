@@ -37,6 +37,12 @@ jobs:
           curl -sf -X POST "${API_BASE_URL}/api/v1/keepers/alert" \
             -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}"
 
+      - name: Trigger vault event indexer
+        if: github.event.schedule == '*/5 * * * *' || github.event_name == 'workflow_dispatch'
+        run: |
+          curl -sf -X POST "${API_BASE_URL}/api/v1/keepers/index-events" \
+            -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}"
+
       - name: Trigger accrual keeper
         if: github.event.schedule == '*/15 * * * *' || github.event_name == 'workflow_dispatch'
         run: |
