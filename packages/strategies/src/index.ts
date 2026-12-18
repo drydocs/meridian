@@ -23,6 +23,7 @@ export * from "./sizing";
 export * from "./backtest";
 export * from "./portfolio";
 export * from "./venue";
+export * from "./yield-venue";
 export * from "./strategy";
 export * from "./composition";
 export * from "./clock";

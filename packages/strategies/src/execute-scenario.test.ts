@@ -145,10 +145,14 @@ describe("executeScenario", () => {
       error: {
         kind: "unknown-strategy",
         message:
-          "Unknown strategy 'buy-and-hold' version '9.9.9'. Available: buy-and-hold@1.0.0, delta-neutral@1.0.0.",
+          "Unknown strategy 'buy-and-hold' version '9.9.9'. Available: buy-and-hold@1.0.0, delta-neutral@1.0.0, yield-venue@1.0.0.",
         strategyId: "buy-and-hold",
         strategyVersion: "9.9.9",
-        available: ["buy-and-hold@1.0.0", "delta-neutral@1.0.0"],
+        available: [
+          "buy-and-hold@1.0.0",
+          "delta-neutral@1.0.0",
+          "yield-venue@1.0.0",
+        ],
       },
     });
     expect(fetchSpy).not.toHaveBeenCalled();
