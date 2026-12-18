@@ -1,13 +1,20 @@
 import { APP_ADDRESSES, APP_NETWORK } from "@meridian/shared";
 import {
   consoleLogger,
+  evaluateEventIndexHealth,
+  EVENT_INDEX_MAX_HEALTHY_LAG_LEDGERS,
   fetchCoordinatorState,
+  fetchRpcLedgerWindow,
   fetchTreasurySummary,
   getKeeperHeartbeat,
   isKeeperHealthy,
   KEEPER_SCHEDULE_MS,
   KNOWN_POOLS,
+  loadEventIndexStore,
   loadKeeperHeartbeatStore,
+  type EventIndexHealthEntry,
+  type EventIndexStore,
+  type RpcLedgerWindow,
 } from "@meridian/stellar-sdk-helpers";
 import { verifyAdmin } from "./admin-auth";
 import { resolveCoordinatorVault } from "./coordinator-vault";
@@ -22,13 +29,21 @@ export interface KeeperHealthEntry {
   healthy: boolean;
 }
 
+export interface KeeperHealthOptions {
+  eventIndexStore?: EventIndexStore;
+  getLedgerWindow?: () => Promise<RpcLedgerWindow>;
+}
+
 /**
  * Reads both keepers' last-recorded success time (see keeper-heartbeat.ts)
- * and reports whether each is within its own schedule's overdue window.
+ * and reports whether each is within its own schedule's overdue window, along
+ * with the vault event index cursor ledger and lag behind the latest ledger.
  * Read-only and side-effect free: this never runs a keeper, only reports on
- * past runs recorded by api/v1/keepers/accrue.ts and rebalance.ts.
+ * past runs recorded by api/v1/keepers/[action].ts.
  */
-export async function handleGetKeeperHealth(): Promise<RouteResult> {
+export async function handleGetKeeperHealth(
+  options: KeeperHealthOptions = {}
+): Promise<RouteResult> {
   try {
     const store = loadKeeperHeartbeatStore(process.env, {
       logger: consoleLogger,
@@ -50,9 +65,53 @@ export async function handleGetKeeperHealth(): Promise<RouteResult> {
         };
       })
     );
+
+    const vault = resolveCoordinatorVault();
+    let eventIndex: (EventIndexHealthEntry & { maxLagLedgers: number }) | null =
+      null;
+    if (vault) {
+      const indexStore =
+        options.eventIndexStore ??
+        loadEventIndexStore(process.env, { logger: consoleLogger });
+      const getLedgerWindow =
+        options.getLedgerWindow ??
+        (() => fetchRpcLedgerWindow(APP_NETWORK.rpcUrl));
+
+      let cursorLedger: number | null = null;
+      let latestLedger: number | null = null;
+      try {
+        const cursor = await indexStore.getCursor(
+          APP_NETWORK.network,
+          vault.contractId
+        );
+        cursorLedger = cursor?.ledger ?? null;
+      } catch {
+        cursorLedger = null;
+      }
+      try {
+        const window = await getLedgerWindow();
+        latestLedger = window.latestLedger;
+      } catch {
+        latestLedger = null;
+      }
+
+      const { lagLedgers, healthy } = evaluateEventIndexHealth(
+        cursorLedger,
+        latestLedger
+      );
+      eventIndex = {
+        vault: vault.contractId,
+        cursorLedger,
+        latestLedger,
+        lagLedgers,
+        maxLagLedgers: EVENT_INDEX_MAX_HEALTHY_LAG_LEDGERS,
+        healthy,
+      };
+    }
+
     return {
       status: 200,
-      body: { keepers, checkedAt: new Date(now).toISOString() },
+      body: { keepers, eventIndex, checkedAt: new Date(now).toISOString() },
     };
   } catch (err) {
     return {
