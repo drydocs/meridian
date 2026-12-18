@@ -851,8 +851,11 @@ export interface Client {
    * entry time, and current asset value) at a consistent ledger snapshot.
    * 
    * If the address holds no shares, returns zeroed values without trapping.
+   * Fails with `AdapterReportedNoAssets` when the address holds shares but
+   * the adapter reports no assets, or propagates any `convert_to_assets`
+   * error.
    */
-  get_position_summary: ({address}: {address: string}, options?: MethodOptions) => Promise<AssembledTransaction<PositionSummary>>
+  get_position_summary: ({address}: {address: string}, options?: MethodOptions) => Promise<AssembledTransaction<Result<PositionSummary>>>
 
   /**
    * Construct and simulate a get_total_deposit_cap transaction. Returns an `AssembledTransaction` object which will have a `result` field containing the result of the simulation. If this transaction changes contract state, you will need to call `signAndSend()` on the returned object.
@@ -989,7 +992,7 @@ export class Client extends ContractClient {
         sync_total_shares: this.txFromJSON<Result<i128>>,
         available_liquidity: this.txFromJSON<Result<i128>>,
         extend_position_ttl: this.txFromJSON<null>,
-        get_position_summary: this.txFromJSON<PositionSummary>,
+        get_position_summary: this.txFromJSON<Result<PositionSummary>>,
         get_total_deposit_cap: this.txFromJSON<i128>,
         set_total_deposit_cap: this.txFromJSON<Result<void>>,
         get_migration_snapshot: this.txFromJSON<Result<MigrationSnapshot>>,
