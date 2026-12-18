@@ -1,0 +1,26 @@
+{
+  "schemaVersion": 2,
+  "window": {
+    "start": "2023-11-14T22:00:00.000Z",
+    "end": "2023-11-15T02:00:00.000Z",
+    "step": "PT1H"
+  },
+  "assets": ["USDC"],
+  "source": {
+    "price": "horizon",
+    "rate": "blend"
+  },
+  "startingCapital": "10000",
+  "costs": {
+    "swapFeeRate": "0.001",
+    "networkFee": "0.0000100"
+  },
+  "strategy": {
+    "id": "buy-and-hold",
+    "version": "1.0.0",
+    "params": {
+      "asset": "USDC"
+    }
+  },
+  "seed": "example-buy-and-hold-1"
+}
