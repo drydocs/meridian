@@ -50,6 +50,9 @@ webhook required):
   vault (any Stellar client, no special authority) and is the fastest way to
   confirm whether a `begin_migration` is currently pending and what it
   targets, without waiting on either tool above.
+- For web app, API, and vault read availability, see
+  [Synthetic Checks](./synthetic-checks.md), which runs every 10 minutes
+  against testnet and mainnet and alerts via failed GitHub Actions runs.
 
 ## Using `set_paused` to halt deposits
 
