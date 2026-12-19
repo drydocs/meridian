@@ -48,7 +48,13 @@ const SNAPSHOTS = [
     totalValue: 100,
     totalEarned: 0,
     vaults: [
-      { vaultId: "blend-usdc-fixed", protocol: "blend", value: 100, earned: 0 },
+      {
+        vaultId: "blend-usdc-fixed",
+        protocol: "blend",
+        asset: "USDC",
+        value: 100,
+        earned: 0,
+      },
     ],
   },
   {
@@ -56,10 +62,17 @@ const SNAPSHOTS = [
     totalValue: 107.5,
     totalEarned: 2.5,
     vaults: [
-      { vaultId: "blend-usdc-fixed", protocol: "blend", value: 60, earned: 1 },
+      {
+        vaultId: "blend-usdc-fixed",
+        protocol: "blend",
+        asset: "USDC",
+        value: 60,
+        earned: 1,
+      },
       {
         vaultId: "defindex-usdc",
         protocol: "defindex",
+        asset: "USDC",
         value: 47.5,
         earned: 1.5,
       },
@@ -142,15 +155,21 @@ describe("YieldHistoryChart", () => {
   it("requests 30 days by default and switches range on click", () => {
     mock({ data: SNAPSHOTS });
     render(<YieldHistoryChart publicKey="GKEY" />);
-    expect(usePositionHistory).toHaveBeenLastCalledWith("GKEY", 30);
+    expect(usePositionHistory).toHaveBeenLastCalledWith("GKEY", 30, "USDC");
 
     fireEvent.click(screen.getByText("yieldHistory.range7"));
-    expect(usePositionHistory).toHaveBeenLastCalledWith("GKEY", 7);
+    expect(usePositionHistory).toHaveBeenLastCalledWith("GKEY", 7, "USDC");
     expect(
       screen.getByText("yieldHistory.range7").getAttribute("aria-pressed")
     ).toBe("true");
 
     fireEvent.click(screen.getByText("yieldHistory.range90"));
-    expect(usePositionHistory).toHaveBeenLastCalledWith("GKEY", 90);
+    expect(usePositionHistory).toHaveBeenLastCalledWith("GKEY", 90, "USDC");
+  });
+
+  it("passes the given asset to the hook", () => {
+    mock({ data: SNAPSHOTS });
+    render(<YieldHistoryChart publicKey="GKEY" asset="EURC" />);
+    expect(usePositionHistory).toHaveBeenLastCalledWith("GKEY", 30, "EURC");
   });
 });

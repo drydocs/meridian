@@ -182,6 +182,19 @@ paths:
             minimum: 1
             maximum: 90
             default: 30
+        - name: asset
+          in: query
+          required: false
+          description: >-
+            Stablecoin asset whose series to return. Defaults to USDC. Only
+            vault entries of this asset are included and totals are recomputed
+            from them, so a mixed-asset wallet is never summed across assets.
+          schema:
+            type: string
+            enum:
+              - USDC
+              - EURC
+            default: USDC
       responses:
         "200":
           description: Stored position history snapshots

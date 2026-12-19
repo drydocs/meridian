@@ -83,6 +83,8 @@ vi.mock("@meridian/stellar-sdk-helpers", async (importOriginal) => {
     loadPositionSnapshotStore: vi.fn(() => ({})),
     recordPositionSnapshot: vi.fn(async () => true),
     getPositionHistory: vi.fn(async () => []),
+    tagSnapshotAssets: actual.tagSnapshotAssets,
+    assetForVault: actual.assetForVault,
     // The history handler reads these two at call time, so the mock has to
     // carry them or every request through that route throws.
     HISTORY_DEFAULT_DAYS: 30,
@@ -238,7 +240,20 @@ describe("GET /api/v1/positions/:publicKey", () => {
 });
 
 describe("GET /api/v1/positions/:publicKey/history", () => {
-  const snapshot = { timestamp: 1, totalValue: 10, totalEarned: 1, vaults: [] };
+  const snapshot = {
+    timestamp: 1,
+    totalValue: 10,
+    totalEarned: 1,
+    vaults: [
+      {
+        vaultId: "meridian-usdc",
+        protocol: "meridian",
+        asset: "USDC",
+        value: 10,
+        earned: 1,
+      },
+    ],
+  };
 
   it("returns 200 with the snapshots and the default window", async () => {
     const app = buildApp();

@@ -27,15 +27,21 @@ const SERIES_COLORS = ["#34d399", "#64748b", "#fbbf24", "#94a3b8"];
 
 interface YieldHistoryChartProps {
   publicKey: string | null;
+  /** Underlying asset (e.g. "USDC" or "EURC") whose series to chart. */
+  asset?: string;
 }
 
-export function YieldHistoryChart({ publicKey }: YieldHistoryChartProps) {
+export function YieldHistoryChart({
+  publicKey,
+  asset = "USDC",
+}: YieldHistoryChartProps) {
   const { t, i18n } = useTranslation();
   const [days, setDays] = useState<number>(30);
   const [showTable, setShowTable] = useState<boolean>(false);
   const { data, isLoading, isError, refetch } = usePositionHistory(
     publicKey,
-    days
+    days,
+    asset
   );
   const locale = i18n.language === "fr" ? "fr-FR" : "en-US";
   const { points, protocols } = toChartData(data ?? []);

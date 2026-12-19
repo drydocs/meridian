@@ -26,11 +26,12 @@ export const positionsRoute: FastifyPluginAsync = async (app) => {
 
   app.get("/:publicKey/history", async (req, reply) => {
     const { publicKey } = req.params as { publicKey: string };
-    const { days, resolution, limit, cursor } = req.query as {
+    const { days, resolution, limit, cursor, asset } = req.query as {
       days?: string;
       resolution?: string;
       limit?: string;
       cursor?: string;
+      asset?: string;
     };
 
     const result = await handleGetPositionHistory(
@@ -38,7 +39,8 @@ export const positionsRoute: FastifyPluginAsync = async (app) => {
       days,
       resolution,
       limit,
-      cursor
+      cursor,
+      asset
     );
     if (result.error) {
       req.log.error(result.error, "[positions] history read failed");

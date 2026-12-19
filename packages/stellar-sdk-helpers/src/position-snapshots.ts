@@ -23,12 +23,14 @@
 
 import { withRaceTimeout } from "@meridian/shared";
 import { errorMessage, type KeeperLogger } from "./keeper-retry";
-import { KNOWN_POOLS } from "./known-pools";
+import { KNOWN_POOLS, type KnownPoolMeta } from "./known-pools";
 import type { PositionInfo } from "./positions";
 
 export interface VaultSnapshot {
   vaultId: string;
   protocol: string;
+  /** Underlying asset code (e.g. "USDC" or "EURC"). */
+  asset: string;
   /** Current value of the holding, in asset units. */
   value: number;
   /** Cumulative yield earned on the holding, in asset units. */
@@ -38,8 +40,14 @@ export interface VaultSnapshot {
 export interface PositionSnapshot {
   /** Capture time, epoch ms. */
   timestamp: number;
-  totalValue: number;
-  totalEarned: number;
+  /**
+   * Sum of `value` across every vault. Written by snapshots created before
+   * per-asset history (#1729); newer snapshots leave it absent and the read
+   * path recomputes it per asset, so a mixed-asset wallet never sees its
+   * USDC and EURC values added together.
+   */
+  totalValue?: number;
+  totalEarned?: number;
   vaults: VaultSnapshot[];
 }
 
@@ -95,12 +103,42 @@ export function trackedUsersKey(network: string): string {
   return ["meridian", "position-snapshots", "tracked", network].join(":");
 }
 
-function protocolForVault(vaultId: string): string {
+function poolForVault(vaultId: string): KnownPoolMeta | undefined {
   const pools = [
     ...Object.values(KNOWN_POOLS.mainnet),
     ...Object.values(KNOWN_POOLS.testnet),
   ];
-  return pools.find((p) => p.id === vaultId)?.protocol ?? "unknown";
+  return pools.find((p) => p.id === vaultId);
+}
+
+function protocolForVault(vaultId: string): string {
+  return poolForVault(vaultId)?.protocol ?? "unknown";
+}
+
+/**
+ * Resolves the underlying asset for a vault from its `KNOWN_POOLS` entry.
+ * A vault id that is not known is tagged `USDC`, the asset every vault held
+ * before EURC existed, so snapshots written before per-asset tagging stay
+ * readable as USDC series.
+ */
+export function assetForVault(vaultId: string): string {
+  return poolForVault(vaultId)?.asset ?? "USDC";
+}
+
+/**
+ * Fills in `asset` on vault entries that predate per-asset tagging (#1729),
+ * which stored only `vaultId` and `protocol`. Entries already carrying an
+ * asset are left untouched.
+ */
+export function tagSnapshotAssets(
+  snapshot: PositionSnapshot
+): PositionSnapshot {
+  return {
+    ...snapshot,
+    vaults: snapshot.vaults.map((vault) =>
+      vault.asset ? vault : { ...vault, asset: assetForVault(vault.vaultId) }
+    ),
+  };
 }
 
 /** Pure: shapes resolved positions into a snapshot taken at `now`. */
@@ -111,33 +149,29 @@ export function buildPositionSnapshot(
   const vaults = positions.map((p) => ({
     vaultId: p.vaultId,
     protocol: protocolForVault(p.vaultId),
+    asset: assetForVault(p.vaultId),
     value: p.deposited,
     earned: p.earned,
   }));
-  return {
-    timestamp: now,
-    totalValue: vaults.reduce((sum, v) => sum + v.value, 0),
-    totalEarned: vaults.reduce((sum, v) => sum + v.earned, 0),
-    vaults,
-  };
+  return { timestamp: now, vaults };
 }
 
-function isSnapshot(value: unknown): value is PositionSnapshot {
+/**
+ * True for a stored position snapshot. Accepts both the current shape
+ * (per-asset vault entries, no totals) and the legacy shape written before
+ * #1729 (no per-vault `asset`, but a mixed `totalValue`/`totalEarned`).
+ */
+export function isSnapshot(value: unknown): value is PositionSnapshot {
   if (typeof value !== "object" || value === null) return false;
   const v = value as Record<string, unknown>;
-  return (
-    typeof v.timestamp === "number" &&
-    typeof v.totalValue === "number" &&
-    typeof v.totalEarned === "number" &&
-    Array.isArray(v.vaults)
-  );
+  return typeof v.timestamp === "number" && Array.isArray(v.vaults);
 }
 
 function parseSnapshot(raw: unknown): PositionSnapshot | null {
   if (typeof raw !== "string") return null;
   try {
     const parsed: unknown = JSON.parse(raw);
-    return isSnapshot(parsed) ? parsed : null;
+    return isSnapshot(parsed) ? tagSnapshotAssets(parsed) : null;
   } catch {
     return null;
   }

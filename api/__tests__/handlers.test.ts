@@ -228,6 +228,8 @@ vi.mock("@meridian/stellar-sdk-helpers", async (importOriginal) => {
     loadPositionSnapshotStore: vi.fn(() => ({})),
     recordPositionSnapshot: vi.fn(async () => true),
     getPositionHistory: vi.fn(async () => []),
+    tagSnapshotAssets: actual.tagSnapshotAssets,
+    assetForVault: actual.assetForVault,
     HISTORY_DEFAULT_DAYS: 30,
     HISTORY_MAX_DAYS: 90,
     runPositionSnapshotKeeper: vi.fn(async () => ({
@@ -1203,6 +1205,7 @@ describe("GET /api/v1/positions/:publicKey/history", () => {
         {
           vaultId: "blend-usdc-fixed",
           protocol: "blend",
+          asset: "USDC",
           value: 10,
           earned: 1,
         },

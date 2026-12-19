@@ -12,6 +12,7 @@ const snap = (
   vaults: vaults.map(([protocol, value, earned]) => ({
     vaultId: `${protocol}-vault`,
     protocol,
+    asset: "USDC",
     value,
     earned,
   })),

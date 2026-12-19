@@ -5,16 +5,20 @@ import {
   SNAPSHOT_MAX_PER_USER,
   SNAPSHOT_MAX_TRACKED_PER_RUN,
   SNAPSHOT_MIN_INTERVAL_MS,
+  assetForVault,
   buildPositionSnapshot,
   createInMemoryPositionSnapshotStore,
   createUpstashPositionSnapshotStore,
   getPositionHistory,
+  isSnapshot,
   loadPositionSnapshotStore,
   recordPositionSnapshot,
   runPositionSnapshotKeeper,
   snapshotKey,
+  tagSnapshotAssets,
   trackedUsersKey,
   type PositionSnapshotStore,
+  type PositionSnapshot,
 } from "./position-snapshots";
 import type { KeeperLogger } from "./keeper-retry";
 import type { PositionInfo } from "./positions";
@@ -48,7 +52,7 @@ describe("retention window", () => {
 });
 
 describe("buildPositionSnapshot", () => {
-  it("totals value and earned and tags each vault with its protocol", () => {
+  it("tags each vault with its protocol and asset and writes no totals", () => {
     const snap = buildPositionSnapshot(
       [
         ...pos(100, 5),
@@ -57,6 +61,13 @@ describe("buildPositionSnapshot", () => {
           shares: 1,
           deposited: 50,
           earned: 2,
+          entryTime: 0,
+        },
+        {
+          vaultId: "blend-eurc-fixed",
+          shares: 1,
+          deposited: 75,
+          earned: 3,
           entryTime: 0,
         },
         {
@@ -70,21 +81,119 @@ describe("buildPositionSnapshot", () => {
       42
     );
     expect(snap.timestamp).toBe(42);
-    expect(snap.totalValue).toBe(151);
-    expect(snap.totalEarned).toBe(7);
+    expect(snap).not.toHaveProperty("totalValue");
+    expect(snap).not.toHaveProperty("totalEarned");
     expect(snap.vaults.map((v) => v.protocol)).toEqual([
       "meridian",
       "blend",
+      "blend",
       "unknown",
+    ]);
+    expect(snap.vaults.map((v) => v.asset)).toEqual([
+      "USDC",
+      "USDC",
+      "EURC",
+      "USDC",
     ]);
   });
 
   it("produces a zero snapshot for an empty position list", () => {
     expect(buildPositionSnapshot([], 1)).toEqual({
       timestamp: 1,
-      totalValue: 0,
-      totalEarned: 0,
       vaults: [],
+    });
+  });
+});
+
+describe("isSnapshot", () => {
+  it("accepts the current shape without totals", () => {
+    expect(
+      isSnapshot({
+        timestamp: 1,
+        vaults: [
+          {
+            vaultId: "meridian-usdc",
+            protocol: "meridian",
+            asset: "USDC",
+            value: 10,
+            earned: 1,
+          },
+        ],
+      })
+    ).toBe(true);
+  });
+
+  it("accepts the legacy shape with totals and no per-vault asset", () => {
+    expect(
+      isSnapshot({
+        timestamp: 1,
+        totalValue: 10,
+        totalEarned: 1,
+        vaults: [
+          {
+            vaultId: "meridian-usdc",
+            protocol: "meridian",
+            value: 10,
+            earned: 1,
+          },
+        ],
+      })
+    ).toBe(true);
+  });
+
+  it("rejects shapes missing a timestamp or vaults", () => {
+    expect(isSnapshot({ totalValue: 1, totalEarned: 0, vaults: [] })).toBe(
+      false
+    );
+    expect(isSnapshot({ timestamp: 1, totalValue: 1 })).toBe(false);
+    expect(isSnapshot(null)).toBe(false);
+    expect(isSnapshot("x")).toBe(false);
+  });
+});
+
+describe("assetForVault and tagSnapshotAssets", () => {
+  it("resolves known assets and defaults unknown ids to USDC", () => {
+    expect(assetForVault("meridian-usdc")).toBe("USDC");
+    expect(assetForVault("blend-eurc-fixed")).toBe("EURC");
+    expect(assetForVault("not-a-vault")).toBe("USDC");
+  });
+
+  it("tags vault entries missing an asset and leaves tagged entries alone", () => {
+    const snapshot = {
+      timestamp: 1,
+      totalValue: 10,
+      totalEarned: 1,
+      vaults: [
+        { vaultId: "blend-eurc-fixed", protocol: "blend", value: 4, earned: 0 },
+        {
+          vaultId: "meridian-usdc",
+          protocol: "meridian",
+          asset: "USDC",
+          value: 6,
+          earned: 1,
+        },
+      ],
+    } as unknown as PositionSnapshot;
+    expect(tagSnapshotAssets(snapshot)).toEqual({
+      timestamp: 1,
+      totalValue: 10,
+      totalEarned: 1,
+      vaults: [
+        {
+          vaultId: "blend-eurc-fixed",
+          protocol: "blend",
+          value: 4,
+          earned: 0,
+          asset: "EURC",
+        },
+        {
+          vaultId: "meridian-usdc",
+          protocol: "meridian",
+          asset: "USDC",
+          value: 6,
+          earned: 1,
+        },
+      ],
     });
   });
 });
@@ -106,7 +215,8 @@ describe("recordPositionSnapshot", () => {
     ]);
     const history = await getPositionHistory(store, USER, NETWORK, 1, 1_000);
     expect(history).toHaveLength(1);
-    expect(history[0]?.totalValue).toBe(10);
+    expect(history[0]?.vaults[0]?.value).toBe(10);
+    expect(history[0]?.vaults[0]?.asset).toBe("USDC");
   });
 
   it("skips a second snapshot inside the throttle window", async () => {
@@ -305,7 +415,7 @@ describe("runPositionSnapshotKeeper", () => {
     expect(result.skipped).toBe(1);
     expect(await store.listTracked(key, 10)).toEqual([]);
     const history = await getPositionHistory(store, "A", NETWORK, 90, now);
-    expect(history.at(-1)?.totalValue).toBe(0);
+    expect(history.at(-1)?.vaults).toEqual([]);
   });
 
   it("writes the closing zero and untracks inside the throttle window", async () => {
@@ -325,7 +435,9 @@ describe("runPositionSnapshotKeeper", () => {
     expect(result.failures).toEqual([]);
     expect(await store.listTracked(key, 10)).toEqual([]);
     const history = await getPositionHistory(store, "A", NETWORK, 90, now);
-    expect(history.map((snapshot) => snapshot.totalValue)).toEqual([10, 0]);
+    expect(
+      history.map((snapshot) => snapshot.vaults.map((v) => v.value))
+    ).toEqual([[10], []]);
     expect(history.at(-1)?.timestamp).toBe(now);
   });
 
@@ -334,7 +446,7 @@ describe("runPositionSnapshotKeeper", () => {
     const store: PositionSnapshotStore = {
       ...baseStore,
       append: async (key, snapshot, maxEntries) => {
-        if (snapshot.totalValue === 0) throw new Error("redis down");
+        if (snapshot.vaults.length === 0) throw new Error("redis down");
         await baseStore.append(key, snapshot, maxEntries);
       },
     };
@@ -355,8 +467,10 @@ describe("runPositionSnapshotKeeper", () => {
     ]);
     expect(await store.listTracked(key, 10)).toEqual(["A"]);
     expect(
-      (await store.range(snapshotKey("A", NETWORK), 0)).map((s) => s.totalValue)
-    ).toEqual([10]);
+      (await store.range(snapshotKey("A", NETWORK), 0)).map(
+        (s) => s.vaults.length
+      )
+    ).toEqual([1]);
     expect(log.warn).toHaveBeenCalledOnce();
   });
 

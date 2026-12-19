@@ -21,12 +21,13 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       error: "Rate limiter unavailable; refusing to run",
     });
   }
-  const { publicKey, days, resolution, limit, cursor } = req.query as {
+  const { publicKey, days, resolution, limit, cursor, asset } = req.query as {
     publicKey: string;
     days?: string;
     resolution?: string;
     limit?: string;
     cursor?: string;
+    asset?: string;
   };
 
   const result = await handleGetPositionHistory(
@@ -34,7 +35,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     days,
     resolution,
     limit,
-    cursor
+    cursor,
+    asset
   );
   if (result.error) {
     logError("positions.history.failed", req, result.error);

@@ -27,6 +27,7 @@ export interface KeeperHealthEntry {
 export interface VaultSnapshot {
   vaultId: string;
   protocol: string;
+  asset: string;
   value: number;
   earned: number;
 }
@@ -174,12 +175,14 @@ export const api = {
     }>("/api/v1/vaults"),
   getPositions: (publicKey: string) =>
     apiFetch<{ positions: ApiPosition[] }>(`/api/v1/positions/${publicKey}`),
-  getPositionHistory: (publicKey: string, days: number) =>
+  getPositionHistory: (publicKey: string, days: number, asset = "USDC") =>
     apiFetch<{
       publicKey: string;
       days: number;
       snapshots: PositionSnapshot[];
-    }>(`/api/v1/positions/${publicKey}/history?days=${days}`),
+    }>(
+      `/api/v1/positions/${publicKey}/history?days=${days}&asset=${encodeURIComponent(asset)}`
+    ),
   addTrustline: (walletAddress: string) =>
     apiFetch<{ xdr: string }>("/api/v1/tx/add-trustline", {
       method: "POST",

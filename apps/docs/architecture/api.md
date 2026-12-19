@@ -156,7 +156,9 @@ Reads position data directly from the vault contract via `simulateTransaction`. 
 
 Returns the stored position-value time series for a wallet, oldest first ([#973](https://github.com/drydocs/meridian/issues/973)). Soroban retains no queryable historical state, so history exists only from the moment snapshots started being captured.
 
-**Query:** `days` (optional positive integer, default `30`, capped at the `90`-day retention window). Anything else returns `400`.
+**Query:** `days` (optional positive integer, default `30`, capped at the `90`-day retention window) and `asset` (optional, `USDC` or `EURC`, default `USDC`). Anything else returns `400`.
+
+`asset` selects which stablecoin's series is returned. Every snapshot is filtered to its vault entries of that asset and `totalValue`/`totalEarned` are recomputed from just those entries, so a wallet holding both a USDC and a EURC vault never has their values added together. A snapshot with no vault of the requested asset is omitted. Vault entries written before per-asset tagging (which stored only `vaultId` and `protocol`) are tagged from their `KNOWN_POOLS` entry, defaulting to `USDC`, so old snapshots stay readable as a `USDC` series.
 
 Three optional parameters switch the endpoint to bucketed, paginated responses. A request that sends none of them gets the response shown below with every stored snapshot, oldest first.
 
@@ -183,6 +185,7 @@ A paginated response adds `resolution`, `nextCursor` (the timestamp of the last 
         {
           "vaultId": "blend-usdc-variable",
           "protocol": "blend",
+          "asset": "USDC",
           "value": 102.34,
           "earned": 2.34
         }

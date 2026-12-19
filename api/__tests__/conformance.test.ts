@@ -51,8 +51,30 @@ const FIXTURE_POSITIONS = [
 ];
 
 const FIXTURE_HISTORY_SNAPSHOTS = [
-  { timestamp: "2026-11-01T00:00:00.000Z", totalUsd: 1000 },
-  { timestamp: "2026-11-02T00:00:00.000Z", totalUsd: 1025 },
+  {
+    timestamp: 1730419200000,
+    vaults: [
+      {
+        vaultId: "meridian-usdc",
+        protocol: "meridian",
+        asset: "USDC",
+        value: 1000,
+        earned: 0,
+      },
+    ],
+  },
+  {
+    timestamp: 1730505600000,
+    vaults: [
+      {
+        vaultId: "meridian-usdc",
+        protocol: "meridian",
+        asset: "USDC",
+        value: 1025,
+        earned: 25,
+      },
+    ],
+  },
 ];
 
 const FIXTURE_COORDINATOR_STATE = {

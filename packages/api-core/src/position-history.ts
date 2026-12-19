@@ -1,10 +1,15 @@
-import { APP_NETWORK, isValidStellarAddress } from "@meridian/shared";
+import {
+  APP_NETWORK,
+  isValidStellarAddress,
+  SUPPORTED_STABLECOINS,
+} from "@meridian/shared";
 import {
   consoleLogger,
   getPositionHistory,
   HISTORY_DEFAULT_DAYS,
   HISTORY_MAX_DAYS,
   loadPositionSnapshotStore,
+  tagSnapshotAssets,
   type PositionSnapshot,
 } from "@meridian/stellar-sdk-helpers";
 import type { RouteResult } from "./types";
@@ -16,19 +21,55 @@ export const POSITION_HISTORY_DEFAULT_RESOLUTION: PositionHistoryResolution =
   "hour";
 export const POSITION_HISTORY_DEFAULT_LIMIT = 720;
 export const POSITION_HISTORY_MAX_LIMIT = 1000;
+/** Default asset for the history series, matching the pre-EURC behavior. */
+export const POSITION_HISTORY_DEFAULT_ASSET = "USDC";
 const HOUR_MS = 60 * 60 * 1000;
 const DAY_MS = 24 * HOUR_MS;
 
-export interface PositionHistoryBucket extends PositionSnapshot {
+/**
+ * A snapshot after per-asset filtering: `totalValue` and `totalEarned` are
+ * recomputed from only the vaults of one asset, so they are always present.
+ */
+export interface PositionHistorySnapshot extends PositionSnapshot {
+  totalValue: number;
+  totalEarned: number;
+}
+
+export interface PositionHistoryBucket extends PositionHistorySnapshot {
   min: { totalValue: number; totalEarned: number };
   max: { totalValue: number; totalEarned: number };
 }
 
-export function bucketPositionSnapshots(
+/**
+ * Keeps only the vault entries of `asset` in each snapshot and recomputes the
+ * totals from them. Snapshots with no vault of that asset are dropped, and
+ * vault entries written before per-asset tagging are tagged from their
+ * `KNOWN_POOLS` entry (defaulting to USDC) first.
+ */
+export function filterSnapshotsByAsset(
   snapshots: PositionSnapshot[],
+  asset: string
+): PositionHistorySnapshot[] {
+  const filtered: PositionHistorySnapshot[] = [];
+  for (const raw of snapshots) {
+    const snapshot = tagSnapshotAssets(raw);
+    const vaults = snapshot.vaults.filter((vault) => vault.asset === asset);
+    if (vaults.length === 0) continue;
+    filtered.push({
+      timestamp: snapshot.timestamp,
+      totalValue: vaults.reduce((sum, vault) => sum + vault.value, 0),
+      totalEarned: vaults.reduce((sum, vault) => sum + vault.earned, 0),
+      vaults,
+    });
+  }
+  return filtered;
+}
+
+export function bucketPositionSnapshots(
+  snapshots: PositionHistorySnapshot[],
   resolution: PositionHistoryResolution
 ): PositionHistoryBucket[] {
-  const buckets = new Map<number, PositionSnapshot[]>();
+  const buckets = new Map<number, PositionHistorySnapshot[]>();
 
   for (const snapshot of [...snapshots].sort(
     (a, b) => a.timestamp - b.timestamp
@@ -73,11 +114,28 @@ export async function handleGetPositionHistory(
   rawDays?: unknown,
   rawResolution?: unknown,
   rawLimit?: unknown,
-  rawCursor?: unknown
+  rawCursor?: unknown,
+  rawAsset?: unknown
 ): Promise<RouteResult> {
   const publicKey = typeof rawPublicKey === "string" ? rawPublicKey : undefined;
   if (!publicKey || !isValidStellarAddress(publicKey)) {
     return { status: 400, body: { error: "Invalid public key" } };
+  }
+
+  let asset = POSITION_HISTORY_DEFAULT_ASSET;
+  if (rawAsset !== undefined) {
+    if (
+      typeof rawAsset !== "string" ||
+      !(SUPPORTED_STABLECOINS as readonly string[]).includes(rawAsset)
+    ) {
+      return {
+        status: 400,
+        body: {
+          error: `asset must be one of ${SUPPORTED_STABLECOINS.join(", ")}`,
+        },
+      };
+    }
+    asset = rawAsset;
   }
 
   let days = HISTORY_DEFAULT_DAYS;
@@ -151,6 +209,7 @@ export async function handleGetPositionHistory(
       () => getPositionHistory(store, publicKey, APP_NETWORK.network, days),
       "position history"
     );
+    const filtered = filterSnapshotsByAsset(snapshots, asset);
     // A request with no pagination parameters keeps the original response: every
     // stored snapshot, oldest first. The chart asks for up to 90 days this way
     // and must not lose its newest points to a page limit.
@@ -159,10 +218,10 @@ export async function handleGetPositionHistory(
       rawLimit === undefined &&
       rawCursor === undefined
     ) {
-      return { status: 200, body: { publicKey, days, snapshots } };
+      return { status: 200, body: { publicKey, days, snapshots: filtered } };
     }
 
-    const buckets = bucketPositionSnapshots(snapshots, resolution);
+    const buckets = bucketPositionSnapshots(filtered, resolution);
     const eligible =
       cursorTimestamp === undefined
         ? buckets
