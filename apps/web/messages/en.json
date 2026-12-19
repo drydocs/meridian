@@ -8,6 +8,48 @@
     "dismiss": "Dismiss {{kind}} notification"
   },
 
+  "notifications": {
+    "page": {
+      "open": "Notifications",
+      "title": "Notification centre",
+      "back": "Back to dashboard",
+      "kind": "Kind",
+      "severity": "Severity",
+      "vault": "Vault",
+      "readState": "Read state",
+      "all": "All",
+      "unread": "Unread",
+      "read": "Read",
+      "markAllRead": "Mark all as read",
+      "count_one": "{{count}} notification",
+      "count_other": "{{count}} notifications",
+      "loading": "Loading notifications...",
+      "loadError": "Couldn't load events for {{vault}}.",
+      "vaultsError": "Couldn't load the vault list.",
+      "empty": "No notifications yet.",
+      "noMatches": "No notifications match these filters.",
+      "loadOlder": "Load older",
+      "loadingOlder": "Loading older notifications...",
+      "olderError": "Couldn't load older notifications. Try again.",
+      "unknownDate": "Date unavailable"
+    },
+    "kinds": {
+      "vault_paused": "Vault paused",
+      "vault_resumed": "Vault resumed",
+      "migration_started": "Migration started",
+      "migration_completed": "Migration completed",
+      "adapter_changed": "Adapter changed",
+      "admin_changed": "Vault administrator changed",
+      "deposit_confirmed": "Deposit confirmed",
+      "withdraw_confirmed": "Withdrawal confirmed"
+    },
+    "severity": {
+      "info": "Info",
+      "warning": "Warning",
+      "critical": "Critical"
+    }
+  },
+
   "walletConnect": {
     "disconnect": "Disconnect",
     "copyAddress": "Copy Address",
@@ -344,6 +386,7 @@
       "dashboard": "Dashboard — Meridian",
       "status": "Protocol Status — Meridian",
       "admin": "Admin Dashboard — Meridian",
+      "notifications": "Notifications — Meridian",
       "notFound": "Page not found — Meridian"
     }
   }

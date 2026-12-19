@@ -10,6 +10,13 @@ vi.mock("../pages/AdminLogin", () => ({
     </main>
   ),
 }));
+vi.mock("../pages/NotificationsPage", () => ({
+  NotificationsPage: () => (
+    <main id="main-content" tabIndex={-1}>
+      <h1>notifications.page.title</h1>
+    </main>
+  ),
+}));
 vi.mock("../components/dashboard/VaultPanel", () => ({
   VaultPanel: () => <div data-testid="vault-panel" />,
 }));
@@ -103,6 +110,11 @@ describe("App focus management and skip link", () => {
       navigateTo("/app/status");
     });
     expect(document.title).toBe("a11y.titles.status");
+
+    act(() => {
+      navigateTo("/app/notifications");
+    });
+    expect(document.title).toBe("a11y.titles.notifications");
 
     act(() => {
       navigateTo("/admin");

@@ -3,6 +3,7 @@ import type {
   PositionInfo,
   TreasurySummary,
 } from "@meridian/stellar-sdk-helpers";
+import type { VaultEvent } from "@meridian/stellar-sdk-helpers";
 import {
   reportError,
   scrubSensitiveText,
@@ -45,6 +46,14 @@ export interface VaultState {
   totalShares: number;
   totalAssets: number;
   paused: boolean;
+}
+
+export interface VaultEventsResponse {
+  vaultId: string;
+  startLedger?: number;
+  endLedger?: number;
+  events: VaultEvent[];
+  nextCursor?: string;
 }
 
 const API_BASE = import.meta.env.VITE_API_URL ?? "";
@@ -319,4 +328,14 @@ export const api = {
       }>;
       updatedAt: string;
     }>(`/api/v1/vaults?view=history&vaultId=${encodeURIComponent(vaultId)}`),
+  getVaultEvents: (
+    vaultId: string,
+    beforeLedger?: number,
+    cursor?: string
+  ) =>
+    apiFetch<VaultEventsResponse>(
+      `/api/v1/vaults?view=events&vaultId=${encodeURIComponent(vaultId)}${
+        beforeLedger === undefined ? "" : `&beforeLedger=${beforeLedger}`
+      }${cursor === undefined ? "" : `&cursor=${encodeURIComponent(cursor)}`}`
+    ),
 };
