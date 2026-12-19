@@ -2,6 +2,7 @@ import type { FastifyPluginAsync } from "fastify";
 import { KNOWN_POOLS } from "@meridian/stellar-sdk-helpers";
 import {
   HISTORY_CACHE_CONTROL,
+  handleGetVaultEvents,
   handleGetAdminHistory,
   handleGetPublicVaultState,
   handleGetVaults,
@@ -22,7 +23,33 @@ export const vaultsRoute: FastifyPluginAsync = async (app) => {
       view?: string;
       vaultId?: string;
       cursor?: string | string[];
+      beforeLedger?: string | string[];
+      cursor?: string | string[];
     };
+    if (query.view === "events") {
+      if (!query.vaultId) {
+        return reply.code(400).send({ error: "vaultId is required" });
+      }
+      if (Array.isArray(query.beforeLedger)) {
+        return reply
+          .code(400)
+          .send({ error: "Invalid beforeLedger", vaultId: query.vaultId });
+      }
+      if (Array.isArray(query.cursor)) {
+        return reply
+          .code(400)
+          .send({ error: "Invalid cursor", vaultId: query.vaultId });
+      }
+      const events = await handleGetVaultEvents(
+        query.vaultId,
+        query.beforeLedger,
+        query.cursor
+      );
+      if (events.error) {
+        req.log.error(events.error, "[vaults] failed to read vault events");
+      }
+      return reply.code(events.status).send(events.body);
+    }
     if (query.view === "history") {
       if (!query.vaultId) {
         return reply.code(400).send({ error: "vaultId is required" });

@@ -51,7 +51,7 @@ paths:
         - Vaults
       responses:
         "200":
-          description: The vault list, or the state or history view
+          description: The vault list, or a state, history, or events view
           content:
             application/json:
               schema:
@@ -59,6 +59,7 @@ paths:
                   - $ref: "#/components/schemas/VaultListResponse"
                   - $ref: "#/components/schemas/VaultStateResponse"
                   - $ref: "#/components/schemas/AdminHistoryResponse"
+                  - $ref: "#/components/schemas/VaultEventsResponse"
         "304":
           description: Not modified (matching If-None-Match)
         "400":
@@ -75,7 +76,7 @@ paths:
           $ref: "#/components/responses/ServiceUnavailable"
       description: >-
         Returns the vault list. `view=state` returns the coordinator vault's operational state and
-        `view=history` returns its admin action history; both are public on-chain data.
+        `view=history` returns admin actions and `view=events` returns decoded vault events. These views are public on-chain data.
       parameters:
         - name: view
           in: query
@@ -86,18 +87,26 @@ paths:
             enum:
               - state
               - history
+              - events
         - name: vaultId
           in: query
           required: false
-          description: Required when view is history.
+          description: Required when view is history or events.
           schema:
             type: string
         - name: cursor
           in: query
           required: false
-          description: With view=history, the previous response's nextCursor.
+          description: With view=history or events, the previous response's nextCursor.
           schema:
             type: string
+        - name: beforeLedger
+          in: query
+          required: false
+          description: With view=events, read the ledger window immediately before this ledger.
+          schema:
+            type: integer
+            minimum: 1
   /api/v1/vaults/{vaultId}:
     get:
       operationId: getVaultById
@@ -1527,6 +1536,56 @@ components:
             - string
             - "null"
           description: Opaque cursor for the next page, or null when the scan is exhausted.
+    VaultEventsResponse:
+      type: object
+      required:
+        - vaultId
+        - events
+      properties:
+        vaultId:
+          type: string
+        startLedger:
+          type: integer
+          description: First ledger in the requested window; omitted on cursor pages.
+        endLedger:
+          type: integer
+          description: Last ledger in the requested window; omitted on cursor pages.
+        events:
+          type: array
+          items:
+            type: object
+            required:
+              - id
+              - type
+              - ledgerSequence
+              - transactionHash
+            properties:
+              id:
+                type: string
+              type:
+                type: string
+                enum:
+                  - deposit
+                  - withdraw
+                  - performance_fee
+                  - paused
+                  - admin_transfer
+                  - admin_accept
+                  - adapter_changed
+                  - migration_started
+                  - migration_completed
+                  - unknown
+              ledgerSequence:
+                type: integer
+              transactionHash:
+                type: string
+              timestamp:
+                type: string
+                format: date-time
+            additionalProperties: true
+        nextCursor:
+          type: string
+          description: Opaque cursor for another page in this ledger window.
     HealthResponse:
       type: object
       required:
