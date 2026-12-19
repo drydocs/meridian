@@ -339,6 +339,67 @@
     }
   },
 
+  "notifications": {
+    "title": "Notifications",
+    "bellAriaLabel_zero": "Notifications, aucune non lue",
+    "bellAriaLabel_one": "Notifications, {{count}} non lue",
+    "bellAriaLabel_other": "Notifications, {{count}} non lues",
+    "markAllRead": "Tout marquer comme lu",
+    "viewAll": "Tout voir",
+    "empty": "Aucune notification pour le moment.",
+    "viewTx": "Voir tx",
+    "fallbackVaultName": "le coffre",
+    "criticalAnnouncement": "Alerte critique. {{title}}. {{body}}",
+    "time": {
+      "justNow": "À l'instant",
+      "minutesAgo_one": "il y a {{count}} minute",
+      "minutesAgo_other": "il y a {{count}} minutes",
+      "hoursAgo_one": "il y a {{count}} heure",
+      "hoursAgo_other": "il y a {{count}} heures",
+      "daysAgo_one": "il y a {{count}} jour",
+      "daysAgo_other": "il y a {{count}} jours"
+    },
+    "severity": {
+      "info": "Info",
+      "warning": "Avertissement",
+      "critical": "Critique"
+    },
+    "kinds": {
+      "vault_paused": {
+        "title": "Coffre en pause",
+        "body": "Les dépôts sur {{vaultName}} sont en pause jusqu'à la reprise par un administrateur."
+      },
+      "vault_resumed": {
+        "title": "Coffre repris",
+        "body": "Les dépôts sur {{vaultName}} sont de nouveau ouverts."
+      },
+      "migration_started": {
+        "title": "Migration d'adaptateur lancée",
+        "body": "{{vaultName}} a planifié une migration vers l'adaptateur {{newAdapter}} au ledger {{earliestLedger}}."
+      },
+      "migration_completed": {
+        "title": "Migration d'adaptateur terminée",
+        "body": "{{vaultName}} a migré de {{oldAdapter}} vers {{newAdapter}}."
+      },
+      "adapter_changed": {
+        "title": "Adaptateur du coffre mis à jour",
+        "body": "{{vaultName}} passe désormais par l'adaptateur {{newAdapter}}."
+      },
+      "admin_changed": {
+        "title": "Administrateur du coffre mis à jour",
+        "body": "Le contrôle administrateur de {{vaultName}} est passé à {{newAdmin}}."
+      },
+      "deposit_confirmed": {
+        "title": "Dépôt confirmé",
+        "body": "Dépôt de {{amount}} USDC dans {{vaultName}}."
+      },
+      "withdraw_confirmed": {
+        "title": "Retrait confirmé",
+        "body": "Retrait de {{amount}} USDC depuis {{vaultName}}."
+      }
+    }
+  },
+
   "a11y": {
     "titles": {
       "dashboard": "Tableau de bord — Meridian",
