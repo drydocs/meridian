@@ -1,5 +1,6 @@
 import type { VercelRequest, VercelResponse } from "@vercel/node";
 import {
+  handleGetVaultEvents,
   handleGetAdminHistory,
   handleGetPublicVaultState,
   handleGetVaults,
@@ -46,6 +47,26 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       res.setHeader("Cache-Control", HISTORY_CACHE_CONTROL);
     }
     return sendResponse(req, res, history.status, history.body);
+  }
+
+  if (view === "events") {
+    const rawVaultId = req.query["vaultId"];
+    const vaultId = typeof rawVaultId === "string" ? rawVaultId : undefined;
+    if (!vaultId)
+      return sendResponse(req, res, 400, { error: "vaultId is required" });
+    const rawBeforeLedger = req.query["beforeLedger"];
+    const rawCursor = req.query["cursor"];
+    if (Array.isArray(rawBeforeLedger))
+      return sendResponse(req, res, 400, { error: "Invalid beforeLedger" });
+    if (Array.isArray(rawCursor))
+      return sendResponse(req, res, 400, { error: "Invalid cursor" });
+    const result = await handleGetVaultEvents(
+      vaultId,
+      rawBeforeLedger,
+      rawCursor
+    );
+    if (result.error) logError("vaults.events_failed", req, result.error);
+    return sendResponse(req, res, result.status, result.body);
   }
 
   const result =
