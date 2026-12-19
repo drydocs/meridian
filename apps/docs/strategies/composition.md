@@ -68,22 +68,33 @@ const composed = new ComposedStrategy(members, {
     maxMemberWeight: FixedPointDecimal.fromString("0.6"),
     maxAggregateExposure: FixedPointDecimal.fromString("0.5"),
     minCashBuffer: FixedPointDecimal.fromString("0.1"),
+    maxVolatility: FixedPointDecimal.fromString("0.4"),
+    maxDrawdown: FixedPointDecimal.fromString("0.2"),
+    maxLeverage: FixedPointDecimal.fromString("1.5"),
+    periodsPerYear: 365,
   },
   mode: "reject",
 });
 ```
 
-| Constraint             | Meaning                                                        |
-| ---------------------- | -------------------------------------------------------------- |
-| `maxMemberWeight`      | Maximum share of total value in one member's gross positions   |
-| `maxAggregateExposure` | Maximum share of total value in one asset across all members   |
-| `maxMemberCount`       | Maximum number of members                                      |
-| `minCashBuffer`        | Minimum share of total value that remains in cash after orders |
+| Constraint             | Meaning                                                                            |
+| ---------------------- | ---------------------------------------------------------------------------------- |
+| `maxMemberWeight`      | Maximum share of total value in one member's gross positions                       |
+| `maxAggregateExposure` | Maximum share of total value in one asset across all members                       |
+| `maxMemberCount`       | Maximum number of members                                                          |
+| `minCashBuffer`        | Minimum share of total value that remains in cash after orders                     |
+| `maxVolatility`        | Maximum annualized standard deviation of a member's periodic return series         |
+| `maxDrawdown`          | Maximum peak-to-trough decline magnitude for a member                              |
+| `maxLeverage`          | Maximum gross exposure divided by member equity                                    |
+| `periodsPerYear`       | Periods per year used to annualize `maxVolatility` (defaults to `365`)             |
 
 `mode` defaults to `reject`, which throws `CompositionConstraintError` and
-names every violation. `mode: "clamp"` trims aggregate-exposure orders to the
-available limit. Member-count, member-weight, cash-buffer, and already-breached
-exposure limits are rejected because trimming orders cannot guarantee them.
+names every violation (for per-member risk budgets, each violation names the
+member, metric, actual value, and limit). `mode: "clamp"` trims
+aggregate-exposure orders to the available limit. Member-count, member-weight,
+cash-buffer, member-volatility, member-drawdown, member-leverage, and
+already-breached exposure limits are rejected because trimming orders cannot
+guarantee them.
 
 ## 2. Capital allocation logic
 
