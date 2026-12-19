@@ -147,8 +147,11 @@ export function NotificationsPage() {
   const oldestLedgerByVault = useNotificationStore(
     (state) => state.oldestLedgerByVault
   );
+  const mutedByAccount = useNotificationStore((state) => state.muted);
   const markAllRead = useNotificationStore((state) => state.markAllRead);
+  const setMuted = useNotificationStore((state) => state.setMuted);
   const ingest = useNotificationStore((state) => state.ingest);
+  const muted = mutedByAccount[publicKey ?? ""] ?? [];
   const vaults = useMemo(
     () => (vaultData?.vaults ?? []).filter((vault) => vault.protocol === "meridian"),
     [vaultData?.vaults]
@@ -301,6 +304,51 @@ export function NotificationsPage() {
             {t("notifications.page.vaultsError")}
           </p>
         )}
+        <section
+          aria-labelledby="notification-preferences-heading"
+          className="mb-6 rounded-xl border border-gray-800 p-4"
+        >
+          <h2
+            id="notification-preferences-heading"
+            className="font-semibold"
+          >
+            {t("notifications.page.preferences")}
+          </h2>
+          <p className="mt-1 text-sm text-gray-400">
+            {t("notifications.page.preferencesDescription")}
+          </p>
+          <fieldset
+            aria-labelledby="notification-preferences-heading"
+            className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2"
+          >
+            {NOTIFICATION_KINDS.map((value) => {
+              const unmutable =
+                value === "vault_paused" || value === "admin_changed";
+              return (
+                <label
+                  key={value}
+                  className="flex min-h-11 items-center gap-3 text-sm text-gray-200"
+                >
+                  <input
+                    type="checkbox"
+                    checked={!unmutable && muted.includes(value)}
+                    disabled={unmutable}
+                    onChange={(event) =>
+                      setMuted(publicKey, value, event.target.checked)
+                    }
+                    className="size-4 accent-emerald-500 focus-visible:ring-2 focus-visible:ring-settled focus-visible:outline-none"
+                  />
+                  <span>{t(`notifications.kinds.${value}`)}</span>
+                  {unmutable && (
+                    <span className="text-xs text-gray-400">
+                      {t("notifications.page.alwaysOn")}
+                    </span>
+                  )}
+                </label>
+              );
+            })}
+          </fieldset>
+        </section>
         <div className="mb-6 grid grid-cols-1 gap-3 sm:grid-cols-2">
           {renderFilter(
             t("notifications.page.kind"),
