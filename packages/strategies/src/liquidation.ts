@@ -1,6 +1,6 @@
 import { Decimal } from "./decimal";
 import { LiquidationParameterModel } from "./models/liquidation-parameter";
-import { FixedPointDecimal } from "./types";
+import { FixedPointDecimal, toDecimal, toFixedPoint } from "./types";
 import type { AssetSymbol, PriceFeed, SimulationTimestamp } from "./types";
 
 /**
@@ -91,9 +91,7 @@ export class LiquidationEngine {
       this.#debtValue(position, timestamp)
     );
 
-    return healthFactor === undefined
-      ? undefined
-      : LiquidationEngine.#toFixedPoint(healthFactor);
+    return healthFactor === undefined ? undefined : toFixedPoint(healthFactor);
   }
 
   processTick(
@@ -102,16 +100,14 @@ export class LiquidationEngine {
   ): LiquidationTickResult {
     const positions = new Map(book.positions);
     const liquidations: LiquidationEvent[] = [];
-    let realizedLosses = LiquidationEngine.#toDecimal(book.realizedLosses);
+    let realizedLosses = toDecimal(book.realizedLosses);
 
     for (const [key, position] of book.positions) {
       const event = this.#liquidate(position, timestamp);
       if (event === undefined) continue;
 
       liquidations.push(event);
-      realizedLosses = realizedLosses.add(
-        LiquidationEngine.#toDecimal(event.realizedLoss)
-      );
+      realizedLosses = realizedLosses.add(toDecimal(event.realizedLoss));
       positions.set(key, {
         ...position,
         collateralAmount: position.collateralAmount.sub(event.collateralSeized),
@@ -128,7 +124,7 @@ export class LiquidationEngine {
     return {
       book: {
         positions,
-        realizedLosses: LiquidationEngine.#toFixedPoint(realizedLosses),
+        realizedLosses: toFixedPoint(realizedLosses),
       },
       liquidations,
     };
@@ -139,9 +135,9 @@ export class LiquidationEngine {
     timestamp: SimulationTimestamp
   ): LiquidationEvent | undefined {
     const collateralPrice = this.#price(position.collateralAsset, timestamp);
-    const collateralValue = LiquidationEngine.#toDecimal(
-      position.collateralAmount
-    ).mul(collateralPrice);
+    const collateralValue = toDecimal(position.collateralAmount).mul(
+      collateralPrice
+    );
     const debtValue = this.#debtValue(position, timestamp);
 
     const healthFactor = this.#model.computeHealthFactor(
@@ -156,9 +152,7 @@ export class LiquidationEngine {
       Decimal.one().add(this.#model.liquidationPenalty)
     );
     const requiredAmount = requiredValue.div(collateralPrice);
-    const collateralHeld = LiquidationEngine.#toDecimal(
-      position.collateralAmount
-    );
+    const collateralHeld = toDecimal(position.collateralAmount);
     // Capped means the collateral could not raise the debt and the penalty, so
     // the position is the only case where debt can be left uncovered. Without
     // the cap the seizure was sized to cover both, and any remaining shortfall
@@ -174,10 +168,10 @@ export class LiquidationEngine {
     return {
       positionId: position.id,
       timestamp,
-      healthFactor: LiquidationEngine.#toFixedPoint(healthFactor),
+      healthFactor: toFixedPoint(healthFactor),
       debtCleared: position.debtAmount,
-      collateralSeized: LiquidationEngine.#toFixedPoint(collateralSeized),
-      realizedLoss: LiquidationEngine.#toFixedPoint(realizedLoss),
+      collateralSeized: toFixedPoint(collateralSeized),
+      realizedLoss: toFixedPoint(realizedLoss),
     };
   }
 
@@ -185,7 +179,7 @@ export class LiquidationEngine {
     position: LeveragedPosition,
     timestamp: SimulationTimestamp
   ): Decimal {
-    return LiquidationEngine.#toDecimal(position.collateralAmount).mul(
+    return toDecimal(position.collateralAmount).mul(
       this.#price(position.collateralAsset, timestamp)
     );
   }
@@ -194,7 +188,7 @@ export class LiquidationEngine {
     position: LeveragedPosition,
     timestamp: SimulationTimestamp
   ): Decimal {
-    return LiquidationEngine.#toDecimal(position.debtAmount).mul(
+    return toDecimal(position.debtAmount).mul(
       this.#price(position.debtAsset, timestamp)
     );
   }
@@ -206,20 +200,10 @@ export class LiquidationEngine {
    * quietly exempts it from liquidation.
    */
   #price(asset: AssetSymbol, timestamp: SimulationTimestamp): Decimal {
-    const price = LiquidationEngine.#toDecimal(
-      this.#priceFeed.getSpotPrice(asset, timestamp)
-    );
+    const price = toDecimal(this.#priceFeed.getSpotPrice(asset, timestamp));
     if (!price.isPositive()) {
       throw new RangeError(`Price for ${asset} must be greater than zero`);
     }
     return price;
-  }
-
-  static #toDecimal(value: FixedPointDecimal): Decimal {
-    return Decimal.fromStroops(value.toStroops());
-  }
-
-  static #toFixedPoint(value: Decimal): FixedPointDecimal {
-    return FixedPointDecimal.fromStroops(value.toStroops());
   }
 }
