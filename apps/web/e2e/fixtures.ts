@@ -1,4 +1,5 @@
 import { test as base, expect, type Page } from "@playwright/test";
+import { EURC_ISSUER, MUSDC_ISSUER, USDC_ISSUER } from "@meridian/shared";
 
 // A syntactically valid-looking but not-actually-funded testnet address.
 // Horizon returns 404 for it, which the app's balance/trustline checks
@@ -54,8 +55,29 @@ export interface MockWalletOptions {
   signBehavior?: "approve" | "decline";
 }
 
+export const FAKE_EURC_VAULT = {
+  id: "meridian-eurc",
+  protocol: "meridian",
+  asset: "EURC",
+  name: "Meridian",
+  label: "EURC Vault",
+  apy: 4.1,
+  tvl: 987654,
+  userBalance: 0,
+  riskLevel: "safe",
+};
+
+export interface MockVaultsOptions {
+  assets?: ("USDC" | "EURC")[];
+  /** Override which trustlines are present on the stubbed Horizon account. */
+  trustlines?: ("USDC" | "EURC")[];
+  usdcBalance?: string;
+  eurcBalance?: string;
+}
+
 type Fixtures = {
   mockWallet: (opts?: MockWalletOptions) => Promise<void>;
+  mockVaults: (opts?: MockVaultsOptions) => Promise<void>;
 };
 
 export const test = base.extend<Fixtures>({
@@ -96,6 +118,76 @@ export const test = base.extend<Fixtures>({
           };
         },
         { installed, authorized, address, signBehavior, network }
+      );
+    });
+  },
+  mockVaults: async ({ page }, use) => {
+    await use(async (opts = {}) => {
+      const assets = opts.assets ?? ["USDC"];
+      const trustlines = opts.trustlines ?? assets;
+      const usdcBalance = opts.usdcBalance ?? "1000.0000000";
+      const eurcBalance = opts.eurcBalance ?? "500.0000000";
+
+      const vaults: Array<(typeof FAKE_VAULTS.vaults)[number]> = [];
+      const recommendedVaultIds: Partial<Record<string, string>> = {};
+      if (assets.includes("USDC")) {
+        vaults.push(FAKE_VAULTS.vaults[0]);
+        recommendedVaultIds.USDC = FAKE_VAULTS.vaults[0].id;
+      }
+      if (assets.includes("EURC")) {
+        vaults.push(FAKE_EURC_VAULT);
+        recommendedVaultIds.EURC = FAKE_EURC_VAULT.id;
+      }
+
+      await page.route("**/api/v1/vaults", (route) =>
+        route.fulfill({
+          json: {
+            vaults,
+            recommendedVaultId: vaults[0]?.id ?? null,
+            recommendedVaultIds,
+            updatedAt: new Date().toISOString(),
+            cached: false,
+          },
+        })
+      );
+
+      const balances: Array<{
+        asset_type: string;
+        asset_code: string;
+        asset_issuer: string;
+        balance: string;
+      }> = [];
+      const usdcIssuer = USDC_ISSUER[DEFAULT_E2E_NETWORK];
+      const musdcIssuer = MUSDC_ISSUER[DEFAULT_E2E_NETWORK];
+      const eurcIssuer = EURC_ISSUER[DEFAULT_E2E_NETWORK];
+
+      if (trustlines.includes("USDC") && usdcIssuer) {
+        balances.push({
+          asset_type: "credit_alphanum4",
+          asset_code: "USDC",
+          asset_issuer: usdcIssuer,
+          balance: usdcBalance,
+        });
+        if (musdcIssuer) {
+          balances.push({
+            asset_type: "credit_alphanum12",
+            asset_code: "MUSDC",
+            asset_issuer: musdcIssuer,
+            balance: "0.0000000",
+          });
+        }
+      }
+      if (trustlines.includes("EURC") && eurcIssuer) {
+        balances.push({
+          asset_type: "credit_alphanum4",
+          asset_code: "EURC",
+          asset_issuer: eurcIssuer,
+          balance: eurcBalance,
+        });
+      }
+
+      await page.route(`**/accounts/${TEST_ADDRESS}`, (route) =>
+        route.fulfill({ json: { balances } })
       );
     });
   },

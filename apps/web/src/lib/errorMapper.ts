@@ -65,6 +65,9 @@ const SERVER_MESSAGE_TO_KEY: Record<string, string> = {
   "Missing USDC trustline. Add the trustline via POST /api/v1/tx/add-trustline before depositing or withdrawing.":
     "errors.missingUsdcTrustline",
 
+  "Missing EURC trustline. Add the trustline via POST /api/v1/tx/add-trustline before depositing or withdrawing.":
+    "errors.missingEurcTrustline",
+
   // MissingTrustlineError — multiple assets (USDC + mUSDC)
   "Missing MUSDC trustline. Add the trustline via POST /api/v1/tx/add-trustline before depositing or withdrawing.":
     "errors.missingTrustline",
@@ -74,6 +77,7 @@ const SERVER_MESSAGE_TO_KEY: Record<string, string> = {
 
   // CALLER_FACING_TX_ERRORS passthrough
   "USDC trustline missing": "errors.missingUsdcTrustline",
+  "EURC trustline missing": "errors.missingEurcTrustline",
   "All required trustlines already exist": "errors.trustlinesAlreadyExist",
 
   // Per-action 500 fallbacks from the API

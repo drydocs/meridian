@@ -268,6 +268,7 @@
     "adapterLiquidityInsufficient": "The underlying yield protocol doesn't have enough available liquidity for this withdrawal right now. Try a smaller amount or check back shortly.",
     "slippageExceeded": "Slippage tolerance exceeded. Adjust slippage tolerance and retry.",
     "missingUsdcTrustline": "Your wallet is missing the USDC trustline. Add it and try again.",
+    "missingEurcTrustline": "Your wallet is missing the EURC trustline. Add it and try again.",
     "missingTrustline": "Your wallet is missing one or more required trustlines. Add them and try again.",
     "trustlinesAlreadyExist": "All required trustlines are already in your wallet.",
     "depositBuildFailed": "Could not prepare the deposit. Please try again.",

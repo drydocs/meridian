@@ -1,4 +1,4 @@
-import { USDC_ISSUER, MUSDC_ISSUER } from "@meridian/shared";
+import { EURC_ISSUER, USDC_ISSUER, MUSDC_ISSUER } from "@meridian/shared";
 import { useWalletStore } from "../store/wallet";
 import { api } from "../lib/api";
 import { fetchBalances } from "../lib/horizonAccount";
@@ -16,9 +16,11 @@ import { WalletCancelledError } from "../lib/wallet";
 // separate "Add Assets" step.
 export async function hasRequiredTrustlines(
   publicKey: string,
-  network: string
+  network: string,
+  asset: string = "USDC"
 ): Promise<boolean> {
   const usdcIssuer = USDC_ISSUER[network];
+  const eurcIssuer = EURC_ISSUER[network];
   const musdcIssuer = MUSDC_ISSUER[network];
   try {
     const account = await fetchBalances(publicKey, network);
@@ -27,6 +29,9 @@ export async function hasRequiredTrustlines(
       account.balances.some(
         (b) => b.asset_code === code && b.asset_issuer === issuer
       );
+    if (asset === "EURC") {
+      return !eurcIssuer || hasTrustline("EURC", eurcIssuer);
+    }
     const hasUsdc = !usdcIssuer || hasTrustline("USDC", usdcIssuer);
     const hasMusdc = !musdcIssuer || hasTrustline("MUSDC", musdcIssuer);
     return hasUsdc && hasMusdc;

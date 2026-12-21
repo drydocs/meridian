@@ -78,6 +78,30 @@ test.describe("Automated Accessibility Gate (#1305)", () => {
       await checkA11y(page, "Dashboard (risk disclosure modal open)");
     });
 
+    test("Dashboard — EURC asset selected has zero critical or serious violations", async ({
+      page,
+      mockWallet,
+      mockVaults,
+    }) => {
+      await mockWallet();
+      await mockVaults({ assets: ["USDC", "EURC"] });
+      await page.goto("./");
+
+      await page
+        .locator("main")
+        .getByRole("button", { name: "Connect Wallet" })
+        .click();
+      await acknowledgeRiskDisclosure(page);
+
+      await page.getByTestId("asset-switch-EURC").click();
+      await expect(page.getByTestId("asset-switch-EURC")).toHaveAttribute(
+        "aria-pressed",
+        "true"
+      );
+
+      await checkA11y(page, "Dashboard (connected - EURC selected)");
+    });
+
     test("Status page has zero critical or serious violations", async ({
       page,
     }) => {
