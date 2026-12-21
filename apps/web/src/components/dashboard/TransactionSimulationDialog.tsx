@@ -141,34 +141,36 @@ export function TransactionSimulationDialog({
           </dl>
         ) : null}
 
-        {awaitingMobileWallet ? (() => {
-          const walletConnectTopic = isTouchDevice
-            ? getWalletConnectSessionTopic()
-            : null;
-          return (
-            <Notice
-              tone="info"
-              glyph="partial"
-              role="status"
-              testId="mobile-wallet-notice"
-              className="mt-4"
-              actionLabel={
-                walletConnectTopic
-                  ? t("walletConnect.openWalletApp")
-                  : undefined
-              }
-              onAction={
-                walletConnectTopic
-                  ? () => {
-                      window.location.href = `wc:${walletConnectTopic}@2`;
-                    }
-                  : undefined
-              }
-            >
-              {t("walletConnect.confirmInWalletApp")}
-            </Notice>
-          );
-        })() : null}
+        {awaitingMobileWallet
+          ? (() => {
+              const walletConnectTopic = isTouchDevice
+                ? getWalletConnectSessionTopic()
+                : null;
+              return (
+                <Notice
+                  tone="info"
+                  glyph="partial"
+                  role="status"
+                  testId="mobile-wallet-notice"
+                  className="mt-4"
+                  actionLabel={
+                    walletConnectTopic
+                      ? t("walletConnect.openWalletApp")
+                      : undefined
+                  }
+                  onAction={
+                    walletConnectTopic
+                      ? () => {
+                          window.location.href = `wc:${walletConnectTopic}@2`;
+                        }
+                      : undefined
+                  }
+                >
+                  {t("walletConnect.confirmInWalletApp")}
+                </Notice>
+              );
+            })()
+          : null}
 
         <div className="mt-6 flex justify-end gap-3">
           <button
