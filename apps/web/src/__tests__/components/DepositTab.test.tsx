@@ -36,6 +36,7 @@ function renderDepositTab(
       bestVault={VAULT}
       isDepositing={false}
       onSubmit={onSubmit}
+      asset="USDC"
       {...props}
     />
   );
@@ -72,7 +73,7 @@ describe("DepositTab", () => {
 
     fireEvent.click(screen.getByTestId("vault-deposit-submit"));
 
-    expect(onSubmit).not.toHaveBeenCalled();
+    expect(onSubmit).not_toHaveBeenCalled();
   });
 
   it("disables the submit button when amount is empty", () => {
@@ -178,6 +179,7 @@ describe("DepositTab", () => {
           bestVault={VAULT}
           isDepositing={false}
           onSubmit={onSubmit}
+          asset="USDC"
         />
       );
       expect(error()?.textContent).toBe("vaultPanel.validation.required");
@@ -212,6 +214,7 @@ describe("DepositTab", () => {
           bestVault={VAULT}
           isDepositing={false}
           onSubmit={onSubmit}
+          asset="USDC"
         />
       );
       expect(error()?.textContent).toBe("vaultPanel.validation.nonPositive");
@@ -233,6 +236,7 @@ describe("DepositTab", () => {
           bestVault={VAULT}
           isDepositing={false}
           onSubmit={onSubmit}
+          asset="USDC"
         />
       );
       expect(error()).toBeNull();

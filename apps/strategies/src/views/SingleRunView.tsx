@@ -8,7 +8,6 @@ import {
 import type { MarketRegime } from "@meridian/strategies";
 import {
   STRATEGY_PARAM_FIELDS,
-  defaultFormValues,
   defaultParams,
   hasParamFields,
   parseAssetList,
@@ -19,12 +18,17 @@ import {
   toSyntheticMarket,
 } from "../lib/scenario-form";
 import type { ScenarioFormValues } from "../lib/scenario-form";
+import { encodeState } from "../lib/url-state";
 import { formatDecimal } from "../lib/format";
 import { runScenario } from "../lib/scenario-run";
 import { RiskMetricsPanel } from "../components/RiskMetricsPanel";
 import type { ScenarioRun, ScenarioRunError } from "../lib/scenario-run";
 
 export interface SingleRunViewProps {
+  /** Current form values, controlled by the parent. */
+  readonly formValues: ScenarioFormValues;
+  /** Called when any form field changes. Accepts either new values or an updater function. */
+  readonly onFormChange: (values: ScenarioFormValues | ((prev: ScenarioFormValues) => ScenarioFormValues)) => void;
   /**
    * The run to summarise. When omitted the view keeps its own latest run, so
    * it also works without a parent holding the state.
@@ -37,6 +41,8 @@ export interface SingleRunViewProps {
    * the previous run instead of showing it next to the error.
    */
   readonly onRunCleared?: () => void;
+  /** Called when the user clicks "Rerun with these settings" on the summary. */
+  readonly onRerun?: () => void;
 }
 
 type TextField =
@@ -146,11 +152,13 @@ function Metric({
 }
 
 export function SingleRunView({
+  formValues,
+  onFormChange,
   latestRun,
   onRunComplete,
   onRunCleared,
-}: SingleRunViewProps = {}) {
-  const [values, setValues] = useState<ScenarioFormValues>(defaultFormValues);
+  onRerun,
+}: SingleRunViewProps) {
   const [running, setRunning] = useState(false);
   const [error, setError] = useState<ScenarioRunError | null>(null);
   const [ownRun, setOwnRun] = useState<ScenarioRun | null>(null);
@@ -166,12 +174,12 @@ export function SingleRunView({
       >
     ) => {
       const { value } = event.target;
-      setValues((current) => ({ ...current, [field]: value }));
+      onFormChange((current) => ({ ...current, [field]: value }));
     };
 
   const setParam = (key: string) => (event: ChangeEvent<HTMLInputElement>) => {
     const { value } = event.target;
-    setValues((current) => ({
+    onFormChange((current) => ({
       ...current,
       params: { ...current.params, [key]: value },
     }));
@@ -179,7 +187,7 @@ export function SingleRunView({
 
   const selectStrategy = (event: ChangeEvent<HTMLSelectElement>) => {
     const strategyId = event.target.value;
-    setValues((current) => ({
+    onFormChange((current) => ({
       ...current,
       strategyId,
       strategyVersion: registeredVersion(strategyId) ?? "",
@@ -194,7 +202,7 @@ export function SingleRunView({
 
   const selectRegime = (event: ChangeEvent<HTMLSelectElement>) => {
     const regime = event.target.value as MarketRegime;
-    setValues((current) => presetValues(regime, current.strategyId));
+    onFormChange((current) => presetValues(regime, current.strategyId));
   };
 
   // A failed submission invalidates the previous run: the form no longer
@@ -211,8 +219,8 @@ export function SingleRunView({
     setError(null);
     try {
       const outcome = await runScenario(
-        toScenarioInput(values),
-        toSyntheticMarket(values)
+        toScenarioInput(formValues),
+        toSyntheticMarket(formValues)
       );
       if (outcome.ok) {
         setOwnRun(outcome.run);
@@ -228,6 +236,11 @@ export function SingleRunView({
     } finally {
       setRunning(false);
     }
+  };
+
+  const handleCopyLink = () => {
+    const url = window.location.origin + window.location.pathname + encodeState("single-run", formValues);
+    navigator.clipboard.writeText(url);
   };
 
   const textInput = (
@@ -246,7 +259,7 @@ export function SingleRunView({
         <input
           {...props}
           className={`field__control ${options.mono === false ? "" : "field__control--mono"}`}
-          value={values[field]}
+          value={formValues[field]}
           onChange={setField(field)}
           data-testid={`input-${field}`}
         />
@@ -265,7 +278,7 @@ export function SingleRunView({
         <select
           {...props}
           className="field__control"
-          value={values[field]}
+          value={formValues[field]}
           onChange={setField(field)}
           data-testid={`input-${field}`}
         >
@@ -279,7 +292,7 @@ export function SingleRunView({
     </Field>
   );
 
-  const paramFields = STRATEGY_PARAM_FIELDS[values.strategyId] ?? [];
+  const paramFields = STRATEGY_PARAM_FIELDS[formValues.strategyId] ?? [];
 
   return (
     <div className="view" data-testid="view-single-run">
@@ -311,7 +324,7 @@ export function SingleRunView({
                 <select
                   {...props}
                   className="field__control"
-                  value={values.regime}
+                  value={formValues.regime}
                   onChange={selectRegime}
                   data-testid="input-regime"
                 >
@@ -394,7 +407,7 @@ export function SingleRunView({
                 <select
                   {...props}
                   className="field__control"
-                  value={values.strategyId}
+                  value={formValues.strategyId}
                   onChange={selectStrategy}
                   data-testid="input-strategyId"
                 >
@@ -407,7 +420,7 @@ export function SingleRunView({
               )}
             </Field>
             {textInput("strategyVersion", "strategy.version", "Version")}
-            {hasParamFields(values.strategyId) ? (
+            {hasParamFields(formValues.strategyId) ? (
               paramFields.map((param) => (
                 <Field
                   key={param.key}
@@ -420,7 +433,7 @@ export function SingleRunView({
                     <input
                       {...props}
                       className="field__control field__control--mono"
-                      value={values.params[param.key] ?? ""}
+                      value={formValues.params[param.key] ?? ""}
                       onChange={setParam(param.key)}
                       data-testid={`input-param-${param.key}`}
                     />
@@ -440,7 +453,7 @@ export function SingleRunView({
                     {...props}
                     className="field__control field__control--mono"
                     rows={4}
-                    value={values.paramsText}
+                    value={formValues.paramsText}
                     onChange={setField("paramsText")}
                     data-testid="input-paramsText"
                   />
@@ -458,6 +471,14 @@ export function SingleRunView({
             data-testid="run-scenario"
           >
             {running ? "Running…" : "Run simulation"}
+          </button>
+          <button
+            type="button"
+            className="button button--secondary"
+            onClick={handleCopyLink}
+            data-testid="copy-link"
+          >
+            Copy link
           </button>
         </div>
 
@@ -514,6 +535,18 @@ export function SingleRunView({
             Strategy equity at close{" "}
             {formatDecimal(run.result.strategyEquity.toString())}.
           </p>
+          {onRerun && (
+            <div className="run-summary__actions">
+              <button
+                type="button"
+                className="button button--secondary"
+                onClick={onRerun}
+                data-testid="rerun-summary"
+              >
+                Rerun with these settings
+              </button>
+            </div>
+          )}
         </section>
       )}
 

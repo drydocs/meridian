@@ -63,17 +63,23 @@ const SERVER_MESSAGE_TO_KEY: Record<string, string> = {
 
   // MissingTrustlineError — single asset
   "Missing USDC trustline. Add the trustline via POST /api/v1/tx/add-trustline before depositing or withdrawing.":
-    "errors.missingUsdcTrustline",
-
-  // MissingTrustlineError — multiple assets (USDC + mUSDC)
+    "errors.missingTrustline",
+  "Missing EURC trustline. Add the trustline via POST /api/v1/tx/add-trustline before depositing or withdrawing.":
+    "errors.missingTrustline",
   "Missing MUSDC trustline. Add the trustline via POST /api/v1/tx/add-trustline before depositing or withdrawing.":
     "errors.missingTrustline",
+  "Missing MEURC trustline. Add the trustline via POST /api/v1/tx/add-trustline before depositing or withdrawing.":
+    "errors.missingTrustline",
 
+  // MissingTrustlineError — multiple assets
   "Missing required trustlines: USDC, MUSDC. Add them via POST /api/v1/tx/add-trustline before depositing or withdrawing.":
+    "errors.missingTrustline",
+  "Missing required trustlines: EURC, MEURC. Add them via POST /api/v1/tx/add-trustline before depositing or withdrawing.":
     "errors.missingTrustline",
 
   // CALLER_FACING_TX_ERRORS passthrough
-  "USDC trustline missing": "errors.missingUsdcTrustline",
+  "USDC trustline missing": "errors.missingTrustline",
+  "EURC trustline missing": "errors.missingTrustline",
   "All required trustlines already exist": "errors.trustlinesAlreadyExist",
 
   // Per-action 500 fallbacks from the API
@@ -115,6 +121,30 @@ function isMissingTrustlineMessage(message: string): boolean {
     message.includes("trustline") &&
     message.includes("add-trustline")
   );
+}
+
+/**
+ * Extract the asset code from a MissingTrustlineError message.
+ * Returns "USDC" as fallback if no asset can be determined.
+ */
+function extractAssetFromTrustlineError(message: string): string {
+  // Pattern: "Missing USDC trustline..." or "Missing required trustlines: USDC, MUSDC..."
+  const singleMatch = message.match(/Missing\s+(\w+)\s+trustline/);
+  if (singleMatch) return singleMatch[1];
+
+  const multiMatch = message.match(/Missing required trustlines:\s*([\w,\s]+)/);
+  if (multiMatch) {
+    const assets = multiMatch[1].split(",").map((a) => a.trim());
+    // Return the first non-share-token asset (USDC/EURC rather than MUSDC/MEURC)
+    const primary = assets.find((a) => !a.startsWith("M"));
+    return primary ?? assets[0] ?? "USDC";
+  }
+
+  // CALLER_FACING_TX_ERRORS passthrough: "USDC trustline missing"
+  const passthroughMatch = message.match(/^(\w+)\s+trustline missing$/);
+  if (passthroughMatch) return passthroughMatch[1];
+
+  return "USDC";
 }
 
 /**
@@ -208,7 +238,8 @@ export function mapError(
 
   // 2. MissingTrustlineError — dynamic asset list in message.
   if (isMissingTrustlineMessage(raw)) {
-    return { message: t("errors.missingTrustline") };
+    const asset = extractAssetFromTrustlineError(raw);
+    return { message: t("errors.missingTrustline", { asset }) };
   }
 
   // 3. Dynamic wallet decline pattern — catches adapter-specific phrasings

@@ -10,10 +10,11 @@ import {
   YAxis,
 } from "recharts";
 import { usePositionHistory } from "../../hooks/usePositionHistory";
-import { formatDate, formatUsd } from "../../lib/format";
+import { formatDate, formatAmount } from "../../lib/format";
 import { PROTOCOL_LABEL } from "../../lib/protocolLabels";
 import { toChartData } from "../../lib/yieldHistory";
 import { Notice } from "../ui/Notice";
+import type { SupportedStablecoin } from "@meridian/shared";
 
 const RANGES = [
   { days: 7, labelKey: "yieldHistory.range7" },
@@ -27,9 +28,10 @@ const SERIES_COLORS = ["#34d399", "#64748b", "#fbbf24", "#94a3b8"];
 
 interface YieldHistoryChartProps {
   publicKey: string | null;
+  asset: SupportedStablecoin;
 }
 
-export function YieldHistoryChart({ publicKey }: YieldHistoryChartProps) {
+export function YieldHistoryChart({ publicKey, asset }: YieldHistoryChartProps) {
   const { t, i18n } = useTranslation();
   const [days, setDays] = useState<number>(30);
   const [showTable, setShowTable] = useState<boolean>(false);
@@ -61,7 +63,7 @@ export function YieldHistoryChart({ publicKey }: YieldHistoryChartProps) {
               data-testid="yield-history-earned"
               className="text-base font-bold text-emerald-400 tabular-nums"
             >
-              +{formatUsd(latest.earned, i18n.language)}
+              +{formatAmount(latest.earned, i18n.language, asset)}
               <span className="ml-2 text-xs font-normal text-gray-400">
                 {t("yieldHistory.earned")}
               </span>
@@ -144,7 +146,7 @@ export function YieldHistoryChart({ publicKey }: YieldHistoryChartProps) {
               <Tooltip
                 labelFormatter={(ms) => formatTickDate(Number(ms))}
                 formatter={(value, name) => [
-                  formatUsd(Number(value), i18n.language),
+                  formatAmount(Number(value), i18n.language, asset),
                   PROTOCOL_LABEL[String(name)] ?? String(name),
                 ]}
                 contentStyle={{
@@ -238,11 +240,11 @@ export function YieldHistoryChart({ publicKey }: YieldHistoryChartProps) {
                     </td>
                     {protocols.map((protocol) => (
                       <td key={protocol} className="py-1 pr-3">
-                        {formatUsd(Number(pt[protocol] ?? 0), i18n.language)}
+                        {formatAmount(Number(pt[protocol] ?? 0), i18n.language, asset)}
                       </td>
                     ))}
                     <td className="py-1">
-                      {formatUsd(Number(pt.total ?? 0), i18n.language)}
+                      {formatAmount(Number(pt.total ?? 0), i18n.language, asset)}
                     </td>
                   </tr>
                 ))}

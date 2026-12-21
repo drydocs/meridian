@@ -1,9 +1,30 @@
+import type { SupportedStablecoin } from "@meridian/shared";
+
 const MAX_MONEY_DECIMAL_PLACES = 7;
 const MONEY_SPACE = /[\s\u00a0\u202f]/g;
+
+/** Maps each supported stablecoin to its ISO currency code for formatting. */
+export const ASSET_CURRENCY: Record<SupportedStablecoin, string> = {
+  USDC: "USD",
+  EURC: "EUR",
+};
 
 function isGroupedInteger(value: string, separator: "," | "."): boolean {
   const escapedSeparator = separator === "." ? "\\." : separator;
   return new RegExp(`^\\d{1,3}(?:${escapedSeparator}\\d{3})+$`).test(value);
+}
+
+/**
+ * Returns the asset for a given vault ID by looking it up in the vaults list.
+ * Falls back to "USDC" if the vault is not found.
+ */
+export function assetForVault(
+  vaults: { id: string; asset: string }[] | undefined,
+  vaultId: string
+): SupportedStablecoin {
+  const vault = vaults?.find((v) => v.id === vaultId);
+  const asset = vault?.asset ?? "USDC";
+  return (asset as SupportedStablecoin) ?? "USDC";
 }
 
 /**
@@ -103,30 +124,48 @@ export function formatApy(value: number, locale: string): string {
   });
 }
 
-/** Formats compact USD values such as $12K or 1,2 k $US. */
-export function formatCompactUsd(value: number, locale: string): string {
-  return formatNumber(value, locale, {
+/**
+ * Formats a numeric amount as a localised currency string for the given asset.
+ *
+ * @param value  - The numeric amount to format.
+ * @param locale - The i18n locale string (e.g. "en", "fr").
+ * @param asset  - The asset code (e.g. "USDC", "EURC") to determine the currency.
+ * @returns A string such as "$1,234.56" or "1 234,56 €".
+ */
+export function formatAmount(
+  value: number,
+  locale: string,
+  asset: SupportedStablecoin
+): string {
+  const currency = ASSET_CURRENCY[asset] ?? "USD";
+  return value.toLocaleString(toIntlLocale(locale), {
     style: "currency",
-    currency: "USD",
-    notation: "compact",
-    minimumFractionDigits: Math.abs(value) >= 1_000_000 ? 1 : 0,
-    maximumFractionDigits: Math.abs(value) >= 1_000_000 ? 1 : 0,
+    currency,
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
   });
 }
 
 /**
- * Formats a numeric USD value as a localised currency string.
+ * Formats a compact currency value for the given asset (e.g. $12K or 12 k €).
  *
  * @param value  - The numeric amount to format.
  * @param locale - The i18n locale string (e.g. "en", "fr").
- * @returns A string such as "$1,234.56" or "1 234,56 $US".
+ * @param asset  - The asset code (e.g. "USDC", "EURC") to determine the currency.
+ * @returns A compact string such as "$12K" or "12 k €".
  */
-export function formatUsd(value: number, locale: string): string {
-  return value.toLocaleString(toIntlLocale(locale), {
+export function formatCompactAmount(
+  value: number,
+  locale: string,
+  asset: SupportedStablecoin
+): string {
+  const currency = ASSET_CURRENCY[asset] ?? "USD";
+  return formatNumber(value, locale, {
     style: "currency",
-    currency: "USD",
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
+    currency,
+    notation: "compact",
+    minimumFractionDigits: Math.abs(value) >= 1_000_000 ? 1 : 0,
+    maximumFractionDigits: Math.abs(value) >= 1_000_000 ? 1 : 0,
   });
 }
 

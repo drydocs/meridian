@@ -119,7 +119,7 @@ export function useVaultActions() {
       // Establish any missing trustline(s) first, silently, before the user
       // has any reason to expect more than one signature — same one-click,
       // two-signature shape as the faucet funding step below.
-      const hasTrustlines = await hasRequiredTrustlines(publicKey, network);
+      const hasTrustlines = await hasRequiredTrustlines(publicKey, network, asset);
       if (!hasTrustlines) {
         const ok = await addTrustline();
         if (!ok) return false;

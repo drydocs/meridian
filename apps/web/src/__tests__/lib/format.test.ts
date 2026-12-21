@@ -1,58 +1,132 @@
 import { describe, it, expect } from "vitest";
 import {
+  formatAmount,
+  formatCompactAmount,
   formatApy,
-  formatCompactUsd,
   formatDate,
   formatDateTime,
   formatDuration,
   formatMoneyInput,
   formatNumber,
-  formatUsd,
   INVALID_DATE_FALLBACK,
   parseMoneyInput,
+  assetForVault,
 } from "../../lib/format";
 
 // Intl uses non-breaking / narrow non-breaking spaces in fr-FR output.
 const normalize = (s: string) =>
   s.replace(new RegExp("[\\u00a0\\u202f]", "g"), " ");
 
-describe("formatUsd", () => {
-  it("formats a typical amount in en-US", () => {
-    expect(formatUsd(1234.56, "en")).toBe("$1,234.56");
+describe("formatAmount", () => {
+  it("formats a typical USDC amount in en-US", () => {
+    expect(formatAmount(1234.56, "en", "USDC")).toBe("$1,234.56");
   });
 
-  it("formats zero with two decimals", () => {
-    expect(formatUsd(0, "en")).toBe("$0.00");
+  it("formats a typical EURC amount in en-US", () => {
+    expect(formatAmount(1234.56, "en", "EURC")).toBe("€1,234.56");
+  });
+
+  it("formats zero with two decimals for USDC", () => {
+    expect(formatAmount(0, "en", "USDC")).toBe("$0.00");
+  });
+
+  it("formats zero with two decimals for EURC", () => {
+    expect(formatAmount(0, "en", "EURC")).toBe("€0.00");
   });
 
   it("pads whole numbers to two decimals", () => {
-    expect(formatUsd(5, "en")).toBe("$5.00");
+    expect(formatAmount(5, "en", "USDC")).toBe("$5.00");
+    expect(formatAmount(5, "en", "EURC")).toBe("€5.00");
   });
 
   it("rounds fractional values to two decimals", () => {
-    expect(formatUsd(0.005, "en")).toBe("$0.01");
-    expect(formatUsd(1.234, "en")).toBe("$1.23");
-    expect(formatUsd(0.1 + 0.2, "en")).toBe("$0.30");
+    expect(formatAmount(0.005, "en", "USDC")).toBe("$0.01");
+    expect(formatAmount(1.234, "en", "USDC")).toBe("$1.23");
+    expect(formatAmount(0.1 + 0.2, "en", "USDC")).toBe("$0.30");
   });
 
   it("formats large values with grouping separators", () => {
-    expect(formatUsd(1_000_000, "en")).toBe("$1,000,000.00");
-    expect(formatUsd(123_456_789.99, "en")).toBe("$123,456,789.99");
+    expect(formatAmount(1_000_000, "en", "USDC")).toBe("$1,000,000.00");
+    expect(formatAmount(123_456_789.99, "en", "USDC")).toBe("$123,456,789.99");
+    expect(formatAmount(1_000_000, "en", "EURC")).toBe("€1,000,000.00");
   });
 
   it("formats negative values", () => {
-    expect(formatUsd(-42.5, "en")).toBe("-$42.50");
+    expect(formatAmount(-42.5, "en", "USDC")).toBe("-$42.50");
+    expect(formatAmount(-42.5, "en", "EURC")).toBe("-€42.50");
   });
 
-  it("uses French formatting for the fr locale", () => {
-    const out = normalize(formatUsd(1234.56, "fr"));
+  it("uses French formatting for the fr locale with USDC", () => {
+    const out = normalize(formatAmount(1234.56, "fr", "USDC"));
     expect(out).toContain("1 234,56");
     expect(out).toContain("$");
   });
 
+  it("uses French formatting for the fr locale with EURC", () => {
+    const out = normalize(formatAmount(1234.56, "fr", "EURC"));
+    expect(out).toContain("1 234,56");
+    expect(out).toContain("€");
+  });
+
   it("falls back to en-US formatting for unknown locales", () => {
-    expect(formatUsd(1234.56, "de")).toBe("$1,234.56");
-    expect(formatUsd(1234.56, "")).toBe("$1,234.56");
+    expect(formatAmount(1234.56, "de", "USDC")).toBe("$1,234.56");
+    expect(formatAmount(1234.56, "", "USDC")).toBe("$1,234.56");
+  });
+
+  it("falls back to USD for unknown assets", () => {
+    // @ts-expect-error testing fallback
+    expect(formatAmount(1234.56, "en", "UNKNOWN")).toBe("$1,234.56");
+  });
+});
+
+describe("formatCompactAmount", () => {
+  it("formats compact USDC values in en-US", () => {
+    expect(formatCompactAmount(1_200, "en", "USDC")).toBe("$1.2K");
+    expect(formatCompactAmount(1_200_000, "en", "USDC")).toBe("$1.2M");
+  });
+
+  it("formats compact EURC values in en-US", () => {
+    expect(formatCompactAmount(1_200, "en", "EURC")).toBe("€1.2K");
+    expect(formatCompactAmount(1_200_000, "en", "EURC")).toBe("€1.2M");
+  });
+
+  it("formats compact values in fr-FR", () => {
+    const out = normalize(formatCompactAmount(12_300, "fr", "USDC"));
+    expect(out).toContain("12 k");
+    expect(out).toContain("$");
+
+    const outEur = normalize(formatCompactAmount(12_300, "fr", "EURC"));
+    expect(outEur).toContain("12 k");
+    expect(outEur).toContain("€");
+  });
+
+  it("falls back to USD for unknown assets", () => {
+    // @ts-expect-error testing fallback
+    expect(formatCompactAmount(1_200, "en", "UNKNOWN")).toBe("$1.2K");
+  });
+});
+
+describe("assetForVault", () => {
+  it("returns the asset for a known vault id", () => {
+    const vaults = [
+      { id: "vault-1", asset: "USDC" },
+      { id: "vault-2", asset: "EURC" },
+    ];
+    expect(assetForVault(vaults, "vault-1")).toBe("USDC");
+    expect(assetForVault(vaults, "vault-2")).toBe("EURC");
+  });
+
+  it("returns USDC as fallback for unknown vault id", () => {
+    const vaults = [{ id: "vault-1", asset: "USDC" }];
+    expect(assetForVault(vaults, "unknown")).toBe("USDC");
+  });
+
+  it("returns USDC as fallback for undefined vaults", () => {
+    expect(assetForVault(undefined, "any")).toBe("USDC");
+  });
+
+  it("returns USDC as fallback for empty vaults array", () => {
+    expect(assetForVault([], "any")).toBe("USDC");
   });
 });
 
@@ -184,7 +258,7 @@ describe("locale-aware numeric formatting", () => {
 
   it("formats APY, compact TVL, and share values by locale", () => {
     expect(formatApy(5.25, "fr")).toBe("5,25");
-    expect(normalize(formatCompactUsd(12_300, "fr"))).toContain("12 k");
+    expect(normalize(formatCompactAmount(12_300, "fr", "USDC"))).toContain("12 k");
     expect(
       normalize(formatNumber(1234.5, "fr", { maximumFractionDigits: 2 }))
     ).toBe("1 234,5");

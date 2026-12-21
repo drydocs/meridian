@@ -44,10 +44,11 @@ const VAULTS = [
   },
 ];
 
-function response(over: Partial<{ recommendedVaultId: string | null }> = {}) {
+function response(over: Partial<{ recommendedVaultId: string | null; recommendedVaultIds: Record<string, string> }> = {}) {
   return {
     vaults: VAULTS,
     recommendedVaultId: "meridian-usdc" as string | null,
+    recommendedVaultIds: { USDC: "meridian-usdc" },
     updatedAt: "2026-09-30T12:00:00.000Z",
     cached: false,
     ...over,
@@ -87,6 +88,7 @@ describe("useVaults", () => {
     expect(result.current.data).toEqual({
       vaults: VAULTS,
       recommendedVaultId: "meridian-usdc",
+      recommendedVaultIds: { USDC: "meridian-usdc" },
     });
     expect(result.current.data).not.toHaveProperty("updatedAt");
     expect(result.current.data).not.toHaveProperty("cached");
@@ -159,6 +161,7 @@ describe("useVaults", () => {
     expect(client.getQueryData(["vaults"])).toEqual({
       vaults: VAULTS,
       recommendedVaultId: "meridian-usdc",
+      recommendedVaultIds: { USDC: "meridian-usdc" },
     });
     const query = client.getQueryCache().find({ queryKey: ["vaults"] });
     expect(query?.isStale()).toBe(false);

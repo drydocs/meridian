@@ -82,13 +82,13 @@ beforeEach(() => vi.clearAllMocks());
 describe("YieldHistoryChart", () => {
   it("shows a skeleton while loading", () => {
     mock({ isLoading: true });
-    render(<YieldHistoryChart publicKey="GKEY" />);
+    render(<YieldHistoryChart publicKey="GKEY" asset="USDC" />);
     expect(screen.getByTestId("yield-history-loading")).toBeDefined();
   });
 
   it("shows an error with a retry button when the fetch fails", () => {
     mock({ isError: true });
-    render(<YieldHistoryChart publicKey="GKEY" />);
+    render(<YieldHistoryChart publicKey="GKEY" asset="USDC" />);
     expect(screen.getByText("yieldHistory.loadError")).toBeDefined();
     fireEvent.click(screen.getByText("common.retry"));
     expect(refetch).toHaveBeenCalledTimes(1);
@@ -96,20 +96,20 @@ describe("YieldHistoryChart", () => {
 
   it("shows the empty state when there are no snapshots", () => {
     mock({ data: [] });
-    render(<YieldHistoryChart publicKey="GKEY" />);
+    render(<YieldHistoryChart publicKey="GKEY" asset="USDC" />);
     expect(screen.getByTestId("yield-history-empty")).toBeDefined();
     expect(screen.queryByTestId("yield-history-chart")).toBeNull();
   });
 
   it("shows the empty state for a single snapshot, which draws no line", () => {
     mock({ data: [SNAPSHOTS[0]!] });
-    render(<YieldHistoryChart publicKey="GKEY" />);
+    render(<YieldHistoryChart publicKey="GKEY" asset="USDC" />);
     expect(screen.getByTestId("yield-history-empty")).toBeDefined();
   });
 
   it("renders one stacked series per protocol with cumulative earned", () => {
     mock({ data: SNAPSHOTS });
-    render(<YieldHistoryChart publicKey="GKEY" />);
+    render(<YieldHistoryChart publicKey="GKEY" asset="USDC" />);
     expect(screen.getByTestId("area-chart").getAttribute("data-points")).toBe(
       "2"
     );
@@ -126,7 +126,7 @@ describe("YieldHistoryChart", () => {
 
   it("provides an accessible data table alternative and allows toggling it", () => {
     mock({ data: SNAPSHOTS });
-    render(<YieldHistoryChart publicKey="GKEY" />);
+    render(<YieldHistoryChart publicKey="GKEY" asset="USDC" />);
     const toggleButton = screen.getByTestId("yield-history-toggle-table");
     const tableContainer = screen.getByTestId("yield-history-table");
 
@@ -141,7 +141,7 @@ describe("YieldHistoryChart", () => {
 
   it("requests 30 days by default and switches range on click", () => {
     mock({ data: SNAPSHOTS });
-    render(<YieldHistoryChart publicKey="GKEY" />);
+    render(<YieldHistoryChart publicKey="GKEY" asset="USDC" />);
     expect(usePositionHistory).toHaveBeenLastCalledWith("GKEY", 30);
 
     fireEvent.click(screen.getByText("yieldHistory.range7"));
