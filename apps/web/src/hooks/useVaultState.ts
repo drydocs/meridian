@@ -13,8 +13,8 @@ const STALE_TIME_MS = 30_000;
  * deposit/withdraw slippage floors are computed from current on-chain state
  * rather than a stale position share price.
  */
-export async function fetchFreshVaultState(): Promise<VaultState> {
-  return api.getPublicVaultState();
+export async function fetchFreshVaultState(vaultId?: string): Promise<VaultState> {
+  return api.getPublicVaultState(vaultId);
 }
 
 /** Shares expected for `amount` USDC at the live vault share price, with slippage haircut. */
@@ -104,20 +104,20 @@ export function computeMinUsdcOut({
   return Math.max(0, (grossUsdcOut - fee) * slippageFactor).toFixed(7);
 }
 
-export function useVaultState() {
+export function useVaultState(vaultId?: string) {
   return useQuery({
-    queryKey: ["vault-state"],
-    queryFn: () => api.getPublicVaultState(),
+    queryKey: ["vault-state", vaultId],
+    queryFn: () => api.getPublicVaultState(vaultId),
     staleTime: STALE_TIME_MS,
     retry: 1,
   });
 }
 
-export function useAdminVaultState(enabled = true) {
+export function useAdminVaultState(vaultId?: string, enabled = true) {
   return useQuery({
-    queryKey: ["admin", "vault-state"],
-    queryFn: () => api.getVaultState(),
-    enabled,
+    queryKey: ["admin", "vault-state", vaultId],
+    queryFn: () => api.getVaultState(vaultId),
+    enabled: enabled && Boolean(vaultId),
     staleTime: STALE_TIME_MS,
     retry: 1,
   });

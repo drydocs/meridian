@@ -79,6 +79,10 @@ describe("mapError", () => {
       "errors.missingUsdcTrustline",
     ],
     [
+      "Missing EURC trustline. Add the trustline via POST /api/v1/tx/add-trustline before depositing or withdrawing.",
+      "errors.missingAssetTrustline",
+    ],
+    [
       "Missing MUSDC trustline. Add the trustline via POST /api/v1/tx/add-trustline before depositing or withdrawing.",
       "errors.missingTrustline",
     ],
@@ -124,6 +128,26 @@ describe("mapError", () => {
       t
     );
     expect(result.message).toBe("errors.missingTrustline");
+  });
+
+  it("maps dynamic MissingTrustlineError message with EURC asset", () => {
+    const result = mapError(
+      new Error(
+        "Missing EURC trustline. Add the trustline via POST /api/v1/tx/add-trustline before depositing or withdrawing."
+      ),
+      t
+    );
+    expect(result.message).toBe("errors.missingAssetTrustline(EURC)");
+  });
+
+  it("maps dynamic MissingTrustlineError message with USDC asset", () => {
+    const result = mapError(
+      new Error(
+        "Missing USDC trustline. Add the trustline via POST /api/v1/tx/add-trustline before depositing or withdrawing."
+      ),
+      t
+    );
+    expect(result.message).toBe("errors.missingAssetTrustline(USDC)");
   });
 
   // ---- wallet decline dynamic variants ----------------------------------------
@@ -239,6 +263,7 @@ describe("errors i18n keys", () => {
     "maxSharesExceeded",
     "depositCapExceeded",
     "missingUsdcTrustline",
+    "missingAssetTrustline",
     "missingTrustline",
     "trustlinesAlreadyExist",
     "depositBuildFailed",

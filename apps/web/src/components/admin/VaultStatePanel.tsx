@@ -3,21 +3,44 @@ import { useAdminVaultState, useVaultState } from "../../hooks/useVaultState";
 import { VaultPauseControls } from "./VaultPauseControls";
 import { PROTOCOL_LABEL } from "../../lib/protocolLabels";
 import { formatNumber } from "../../lib/format";
+import { useVaults } from "../../hooks/useVaults";
 
-export function VaultStatePanel({ admin = false }: { admin?: boolean }) {
+interface VaultStatePanelProps {
+  admin?: boolean;
+  vaultId?: string;
+}
+
+export function VaultStatePanel({ admin = false, vaultId }: VaultStatePanelProps) {
   const { t, i18n } = useTranslation();
-  const publicQuery = useVaultState();
-  const adminQuery = useAdminVaultState(admin);
+  const { data: vaultsData } = useVaults();
+  const publicQuery = useVaultState(vaultId);
+  const adminQuery = useAdminVaultState(vaultId, admin);
   const { data, isLoading, isError, refetch } = admin
     ? adminQuery
     : publicQuery;
 
+  const selectedVault = vaultId ? vaultsData?.vaults.find((v) => v.id === vaultId) : undefined;
+
   return (
     <div className="rounded-2xl border border-gray-800 bg-deep overflow-hidden">
       <div className="px-6 pt-5 pb-4 border-b border-gray-800">
-        <p className="text-sm font-semibold text-paper">
-          {t("admin.vaultState.title")}
-        </p>
+        <div className="flex items-center justify-between gap-4 flex-wrap">
+          <p className="text-sm font-semibold text-paper">
+            {t("admin.vaultState.title")}
+          </p>
+          {selectedVault && (
+            <div className="flex items-center gap-4 text-xs text-gray-400 shrink-0">
+              <span className="flex items-center gap-1">
+                <span className="font-medium text-gray-300">{t("admin.vaultState.asset")}:</span>
+                <span className="font-semibold text-paper">{selectedVault.asset}</span>
+              </span>
+              <span className="flex items-center gap-1">
+                <span className="font-medium text-gray-300">{t("admin.vaultState.contractId")}:</span>
+                <span className="font-mono text-paper">{selectedVault.id}</span>
+              </span>
+            </div>
+          )}
+        </div>
       </div>
 
       <div className="px-6 py-5">
@@ -95,9 +118,11 @@ export function VaultStatePanel({ admin = false }: { admin?: boolean }) {
             </div>
           </div>
         )}
-        {data && !isLoading && !isError && (
+        {data && !isLoading && !isError && selectedVault && (
           <VaultPauseControls
-            vaultId="meridian-usdc"
+            vaultId={selectedVault.id}
+            vaultAsset={selectedVault.asset}
+            vaultContractId={selectedVault.id}
             paused={data.paused}
             onChanged={() => void refetch()}
           />
