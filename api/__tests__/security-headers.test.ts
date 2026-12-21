@@ -65,19 +65,41 @@ describe("vercel.json security headers", () => {
     );
   });
 
-  it("keeps /app and /admin on the existing enforced policy", () => {
+  it("keeps /app and /admin on the existing enforced policy plus the WalletConnect relay", () => {
     const headers = rule("/:base(app|admin)/:path*");
     const policy = need(headers, "Content-Security-Policy");
     // Enforced, not report-only, and still free of the relaxations the docs
     // and landing policies are deliberately narrower than.
     expect(headers["Content-Security-Policy-Report-Only"]).toBeUndefined();
+    expect(directive(policy, "default-src")).toBe("default-src 'self'");
     expect(directive(policy, "script-src")).toBe("script-src 'self'");
+    expect(directive(policy, "style-src")).toBe(
+      "style-src 'self' 'unsafe-inline'"
+    );
+    expect(directive(policy, "img-src")).toBe("img-src 'self' data:");
+    expect(directive(policy, "font-src")).toBe("font-src 'self' data:");
+    expect(directive(policy, "connect-src")).toBe(
+      "connect-src 'self' https://horizon.stellar.org https://horizon-testnet.stellar.org https://ewqw4hx7oa.execute-api.us-east-1.amazonaws.com https://*.ingest.sentry.io https://*.ingest.us.sentry.io wss://relay.walletconnect.org"
+    );
     expect(policy).not.toContain("unsafe-eval");
+    expect(directive(policy, "frame-src")).toBe("frame-src 'none'");
     expect(directive(policy, "frame-ancestors")).toBe("frame-ancestors 'none'");
     expect(directive(policy, "object-src")).toBe("object-src 'none'");
+    expect(directive(policy, "base-uri")).toBe("base-uri 'self'");
     // The landing/docs headers must not leak onto the app routes.
     for (const key of Object.keys(ROUTE_HEADERS)) {
       expect(headers[key]).toBeUndefined();
+    }
+  });
+
+  it("does not allow wss://relay.walletconnect.org on any non-app route", () => {
+    for (const source of ["/(.*)", "/", "/index.html", "/docs/:path*"]) {
+      const headers = rule(source);
+      const policy =
+        headers["Content-Security-Policy"] ??
+        headers["Content-Security-Policy-Report-Only"] ??
+        "";
+      expect(policy).not.toContain("wss://relay.walletconnect.org");
     }
   });
 
