@@ -6,47 +6,31 @@ import {
   handleGetVaultState,
   verifyAdminChallenge,
 } from "@meridian/api-core";
-import {
-  applyCors,
-  checkRateLimit,
-  requireGetMethod,
-  sendResponse,
-} from "../../_lib/middleware.js";
+import { defineHandler, sendResponse } from "../../_lib/handler.js";
 import { logError } from "../../_lib/logger.js";
 
-export default async function handler(req: VercelRequest, res: VercelResponse) {
-  if (applyCors(req, res)) return;
-  try {
-    if (!(await checkRateLimit(req, res, { route: "admin" }))) return;
-  } catch (err) {
-    logError("admin.rate_limit_failed", req, err);
-    return sendResponse(req, res, 503, {
-      error: "Rate limiter unavailable; refusing to run",
-    });
-  }
-
+async function handleAdmin(
+  req: VercelRequest,
+  res: VercelResponse
+): Promise<void> {
   const rawResource = req.query?.resource;
   const resource = typeof rawResource === "string" ? rawResource : undefined;
+
   if (resource === "challenge") {
-    if (req.method !== "POST") {
-      res.setHeader("Allow", "POST");
-      return sendResponse(req, res, 405, { error: "Method not allowed" });
-    }
     const body = req.body as Record<string, unknown> | null | undefined;
     const address =
       typeof body?.address === "string" ? body.address : undefined;
-    if (!address)
-      return sendResponse(req, res, 400, { error: "address is required" });
+    if (!address) {
+      sendResponse(req, res, 400, { error: "address is required" });
+      return;
+    }
     const result = await createAdminChallenge(address);
     if (result.error) logError("admin.challenge_failed", req, result.error);
-    return sendResponse(req, res, result.status, result.body);
+    sendResponse(req, res, result.status, result.body);
+    return;
   }
 
   if (resource === "verify") {
-    if (req.method !== "POST") {
-      res.setHeader("Allow", "POST");
-      return sendResponse(req, res, 405, { error: "Method not allowed" });
-    }
     const body = req.body as Record<string, unknown> | null | undefined;
     const address =
       typeof body?.address === "string" ? body.address : undefined;
@@ -55,9 +39,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const signature =
       typeof body?.signature === "string" ? body.signature : undefined;
     if (!address || !challenge || !signature) {
-      return sendResponse(req, res, 400, {
+      sendResponse(req, res, 400, {
         error: "address, challenge and signature are required",
       });
+      return;
     }
     const result = await verifyAdminChallenge({
       address,
@@ -65,15 +50,16 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       signature,
     });
     if (result.error) logError("admin.verify_failed", req, result.error);
-    return sendResponse(req, res, result.status, result.body);
+    sendResponse(req, res, result.status, result.body);
+    return;
   }
 
   if (resource === "vault-state") {
-    if (requireGetMethod(req, res)) return;
     const result = await handleGetVaultState(req.headers.authorization);
     if (result.error) logError("admin.vault_state_failed", req, result.error);
     res.setHeader("Cache-Control", "no-store");
-    return sendResponse(req, res, result.status, result.body);
+    sendResponse(req, res, result.status, result.body);
+    return;
   }
 
   if (resource === "treasury") {
@@ -88,15 +74,18 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   }
 
   if (resource === "history") {
-    if (requireGetMethod(req, res)) return;
     const raw = req.query["vaultId"];
     const vaultId = typeof raw === "string" ? raw : undefined;
-    if (!vaultId)
-      return sendResponse(req, res, 400, { error: "vaultId is required" });
+    if (!vaultId) {
+      sendResponse(req, res, 400, { error: "vaultId is required" });
+      return;
+    }
 
     const rawCursor = req.query["cursor"];
-    if (Array.isArray(rawCursor))
-      return sendResponse(req, res, 400, { error: "Invalid cursor", vaultId });
+    if (Array.isArray(rawCursor)) {
+      sendResponse(req, res, 400, { error: "Invalid cursor", vaultId });
+      return;
+    }
     const result = await handleGetProtectedAdminHistory(
       vaultId,
       req.headers.authorization,
@@ -104,8 +93,36 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     );
     if (result.error) logError("admin.history_failed", req, result.error);
     res.setHeader("Cache-Control", "no-store");
-    return sendResponse(req, res, result.status, result.body);
+    sendResponse(req, res, result.status, result.body);
+    return;
   }
 
-  return sendResponse(req, res, 404, { error: "Unknown resource" });
+  sendResponse(req, res, 404, { error: "Unknown resource" });
 }
+
+export default defineHandler({
+  route: "/api/v1/admin/{resource}",
+  checkMethod: (req, res) => {
+    const rawResource = req.query?.resource;
+    const resource = typeof rawResource === "string" ? rawResource : undefined;
+
+    // Define allowed methods per resource
+    let allowedMethods: string[];
+    if (resource === "challenge" || resource === "verify") {
+      allowedMethods = ["POST"];
+    } else if (resource === "vault-state" || resource === "history") {
+      allowedMethods = ["GET"];
+    } else {
+      allowedMethods = ["GET", "POST"];
+    }
+
+    if (!req.method || !allowedMethods.includes(req.method.toUpperCase())) {
+      res.setHeader("Allow", allowedMethods.join(", "));
+      sendResponse(req, res, 405, { error: "Method not allowed" });
+      return true;
+    }
+    return false;
+  },
+  rateLimit: { route: "admin" },
+  handler: handleAdmin,
+});
