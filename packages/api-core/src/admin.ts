@@ -2,6 +2,7 @@ import { APP_NETWORK } from "@meridian/shared";
 import {
   consoleLogger,
   fetchCoordinatorState,
+  fetchTreasurySummary,
   getKeeperHeartbeat,
   isAlertKeeperConfigured,
   isKeeperHealthy,
@@ -157,5 +158,67 @@ export async function handleGetVaultState(
     return {
       ...deadlineResult(err, "Failed to read vault state", 503),
     };
+  }
+}
+
+export type TreasuryQuery = Record<string, string | string[] | undefined>;
+
+/**
+ * One page of the treasury fee ledger for the admin dashboard, behind the
+ * same admin session check as `handleGetVaultState`. `startLedger` opens a
+ * range and `cursor` continues one; with neither, the last day is read.
+ */
+export async function handleGetTreasurySummary(
+  authorization: string | undefined,
+  query: TreasuryQuery = {}
+): Promise<RouteResult> {
+  const vault = resolveCoordinatorVault();
+  if (!vault) {
+    return {
+      status: 404,
+      body: {
+        error: "No Meridian coordinator vault configured for this network",
+      },
+    };
+  }
+
+  const authError = await verifyAdmin(vault.contractId, authorization);
+  if (authError) return authError;
+
+  const { startLedger: rawStart, cursor } = query;
+  if (Array.isArray(rawStart) || Array.isArray(cursor)) {
+    return { status: 400, body: { error: "Invalid query" } };
+  }
+  if (cursor !== undefined && (cursor === "" || rawStart !== undefined)) {
+    return {
+      status: 400,
+      body: { error: "cursor cannot be empty or combined with startLedger" },
+    };
+  }
+  let startLedger: number | undefined;
+  if (rawStart !== undefined) {
+    startLedger = /^\d+$/.test(rawStart) ? Number(rawStart) : NaN;
+    if (!Number.isSafeInteger(startLedger) || startLedger < 1) {
+      return {
+        status: 400,
+        body: { error: "startLedger must be a positive integer" },
+      };
+    }
+  }
+
+  try {
+    const summary = await withUpstreamDeadline(
+      () =>
+        fetchTreasurySummary({
+          contractId: vault.contractId,
+          network: APP_NETWORK,
+          ...(startLedger !== undefined && { startLedger }),
+          ...(cursor !== undefined && { cursor }),
+        }),
+      "treasury summary"
+    );
+    return { status: 200, body: summary };
+  } catch (err) {
+    return { ...deadlineResult(err, "Failed to read treasury summary", 503) };
   }
 }

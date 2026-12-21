@@ -31,3 +31,6 @@ export * from "./vault-cache";
 export * from "./vaults";
 export * from "./admin-history";
 export * from "./vault-events";
+export * from "./treasury";
+export * from "./notifications";
+export * from "./musdc";
