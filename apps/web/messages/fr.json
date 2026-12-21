@@ -44,6 +44,9 @@
       "withdraw": "Retirer",
       "actions": "Actions du coffre"
     },
+    "assetSwitch": {
+      "label": "Sélectionner l'actif"
+    },
     "network": "Réseau",
     "apy": "Rendement annuel",
     "tvl": "TVL",

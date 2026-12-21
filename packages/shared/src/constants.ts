@@ -46,6 +46,13 @@ export const MUSDC_ISSUER: Record<string, string> = {
   mainnet: "",
 };
 
+// mEURC's classic-asset issuer. Currently not deployed as a SEP-41 contract,
+// so both networks have empty strings (skip mEURC trustline entirely).
+export const MEURC_ISSUER: Record<string, string> = {
+  testnet: "",
+  mainnet: "",
+};
+
 export interface VaultRegistryEntry {
   /** Deployed Meridian coordinator vault contract address (C...). */
   vault: string;
