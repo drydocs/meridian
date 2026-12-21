@@ -1,0 +1,10 @@
+{
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    "baseUrl": "..",
+    "paths": {
+      "@meridian/shared": ["packages/shared/src/index.ts"],
+      "@meridian/shared/logger": ["packages/shared/src/logger.ts"]
+    }
+  }
+}

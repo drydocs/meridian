@@ -188,6 +188,12 @@ vi.mock("@meridian/stellar-sdk-helpers", async (importOriginal) => {
         },
       },
     },
+    fetchTreasurySummary: vi.fn(async () => ({
+      treasury: "GTREASURY",
+      treasuryShareBalance: "5",
+      events: [],
+      totals: { feeStroops: "0", treasurySharesStroops: "0" },
+    })),
     fetchCoordinatorState: vi.fn(async () => ({
       protocol: "blend",
       adapterId: "CADAPTER",
@@ -275,6 +281,7 @@ import {
   getKeeperHeartbeat,
   isKeeperHealthy,
   fetchCoordinatorState,
+  fetchTreasurySummary,
   runAlertKeeper,
   assertRequiredTrustlines,
   MissingTrustlineError,
@@ -1897,6 +1904,54 @@ describe("GET /api/v1/admin/vault-state", () => {
     expect(res.statusCode).toBe(405);
     expect(res.headers["Allow"]).toBe("GET");
     expect(fetchCoordinatorState).not.toHaveBeenCalled();
+  });
+});
+
+describe("GET /api/v1/admin/treasury", () => {
+  const req = (method: string, query: Record<string, string> = {}) =>
+    fakeReq({
+      query: { resource: "treasury", ...query },
+      method,
+      headers: {},
+    });
+
+  it("returns 503 when the upstream rate limiter fails", async () => {
+    vi.mocked(checkRateLimit).mockRejectedValueOnce(new Error("timeout"));
+    const res = makeRes();
+    await adminHandler(req("GET"), res);
+    expect(res.statusCode).toBe(503);
+    expectErrorResponse(res, "Rate limiter unavailable; refusing to run");
+  });
+
+  it("refuses a request without a valid admin session", async () => {
+    verifyAdminMock.mockResolvedValueOnce({
+      status: 401,
+      body: { error: "Admin authentication required" },
+    });
+    const res = makeRes();
+    await adminHandler(req("GET"), res);
+    expect(res.statusCode).toBe(401);
+    expect(res.headers["Cache-Control"]).toBe("no-store");
+    expect(fetchTreasurySummary).not.toHaveBeenCalled();
+  });
+
+  it("returns the treasury summary, never cached", async () => {
+    const res = makeRes();
+    await adminHandler(req("GET", { startLedger: "10" }), res);
+    expect(res.statusCode).toBe(200);
+    expect(res.headers["Cache-Control"]).toBe("no-store");
+    expect(res.body).toMatchObject({ treasury: "GTREASURY" });
+    expect(fetchTreasurySummary).toHaveBeenCalledWith(
+      expect.objectContaining({ startLedger: 10 })
+    );
+  });
+
+  it("rejects non-GET methods with 405", async () => {
+    const res = makeRes();
+    await adminHandler(req("POST"), res);
+    expect(res.statusCode).toBe(405);
+    expect(res.headers["Allow"]).toBe("GET");
+    expect(fetchTreasurySummary).not.toHaveBeenCalled();
   });
 });
 
