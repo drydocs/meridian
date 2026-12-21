@@ -30,7 +30,13 @@ import {
 } from "./tx";
 import type { StellarNetwork } from "./types";
 import { isMigrationCooldownError } from "./keeper-tx";
-import { CONTRACT_ADDRESSES, USDC_ISSUER } from "@meridian/shared";
+import {
+  CONTRACT_ADDRESSES,
+  EURC_ISSUER,
+  STELLAR_NETWORKS,
+  USDC_ISSUER,
+  VAULT_REGISTRY,
+} from "@meridian/shared";
 
 const { SUCCESS, FAILED, NOT_FOUND } = rpc.Api.GetTransactionStatus;
 
@@ -275,7 +281,7 @@ describe("prepareSorobanTx contract errors", () => {
       prepareSorobanTxWithResult(
         TESTNET,
         caller,
-        new Contract(CONTRACT_ADDRESSES.testnet.vault).call("deposit")
+        new Contract(VAULT_REGISTRY.testnet.USDC!.vault).call("deposit")
       )
     ).resolves.toMatchObject({
       fee: "600",
@@ -285,7 +291,7 @@ describe("prepareSorobanTx contract errors", () => {
 
   it("returns the assembled transaction fee, including its inclusion fee", async () => {
     const caller = "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5";
-    const op = new Contract(CONTRACT_ADDRESSES.testnet.vault).call("deposit");
+    const op = new Contract(VAULT_REGISTRY.testnet.USDC!.vault).call("deposit");
     const account = new Account(caller, "0");
 
     vi.spyOn(rpc.Server.prototype, "getAccount").mockResolvedValue(account);
@@ -335,7 +341,7 @@ describe("prepareSorobanTx contract errors", () => {
       const error = await prepareSorobanTx(
         network,
         caller,
-        new Contract(CONTRACT_ADDRESSES.testnet.vault).call("deposit")
+        new Contract(VAULT_REGISTRY.testnet.USDC!.vault).call("deposit")
       ).catch((err: unknown) => err);
 
       expect(error).toBeInstanceOf(Error);
@@ -728,7 +734,7 @@ describe("assertSubmittable", () => {
     passphrase: "Test SDF Network ; September 2015",
   };
 
-  const KNOWN_VAULT = CONTRACT_ADDRESSES.testnet.vault;
+  const KNOWN_VAULT = VAULT_REGISTRY.testnet.USDC!.vault;
   // Circle's mainnet USDC SAC: a validly-formed contract ID that is not on the
   // testnet allowlist.
   const UNKNOWN_CONTRACT =
@@ -814,13 +820,51 @@ describe("assertSubmittable", () => {
       /disallowed operation type/
     );
   });
+
+  it("allows a fake EURC vault added to VAULT_REGISTRY", () => {
+    const fakeEurcVault = UNKNOWN_CONTRACT;
+    const contract = new Contract(fakeEurcVault);
+    const tx = buildTx(contract.call("deposit"));
+
+    expect(() => assertSubmittable(tx, network)).toThrow(
+      /unrecognised contract/
+    );
+
+    VAULT_REGISTRY.testnet.EURC = {
+      vault: fakeEurcVault,
+      shareToken: "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABSC4",
+    };
+    try {
+      expect(() => assertSubmittable(tx, network)).not.toThrow();
+    } finally {
+      delete VAULT_REGISTRY.testnet.EURC;
+    }
+  });
+});
+
+describe("CONTRACT_ADDRESSES.assets SAC derivation", () => {
+  it.each(["testnet", "mainnet"] as const)(
+    "derives USDC and EURC Stellar Asset Contracts from issuers on %s",
+    (net) => {
+      const passphrase = STELLAR_NETWORKS[net].passphrase;
+      const derivedUsdc = new Asset("USDC", USDC_ISSUER[net]!).contractId(
+        passphrase
+      );
+      const derivedEurc = new Asset("EURC", EURC_ISSUER[net]!).contractId(
+        passphrase
+      );
+
+      expect(derivedUsdc).toBe(CONTRACT_ADDRESSES[net].assets.usdc);
+      expect(derivedEurc).toBe(CONTRACT_ADDRESSES[net].assets.eurc);
+    }
+  );
 });
 
 describe("simulateContractCall", () => {
   afterEach(() => vi.restoreAllMocks());
 
   const server = new rpc.Server("https://soroban-testnet.stellar.org");
-  const VAULT = CONTRACT_ADDRESSES.testnet.vault;
+  const VAULT = VAULT_REGISTRY.testnet.USDC!.vault;
   const PASSPHRASE = "Test SDF Network ; September 2015";
 
   function success(events: xdr.DiagnosticEvent[]) {

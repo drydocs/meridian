@@ -61,7 +61,7 @@ export function createBlendRateSource(
   // futurenet node) falls back to testnet's addresses.
   const addressKey =
     options.network.network === "mainnet" ? "mainnet" : "testnet";
-  const defaultAssetId = CONTRACT_ADDRESSES[addressKey].usdc;
+  const defaultAssetId = CONTRACT_ADDRESSES[addressKey].assets.usdc;
   const loadPool =
     options.loadPool ??
     ((network: StellarNetwork, poolId: string) =>
