@@ -5,6 +5,7 @@ import type { BacktestSnapshot } from "@meridian/strategies";
 import { HistoryView } from "../../views/HistoryView";
 import { createRunRecord } from "../../lib/run-history";
 import type { RunRecord } from "../../lib/run-history";
+import { regimeMarket } from "../../lib/scenario-run";
 import type { ScenarioRun } from "../../lib/scenario-run";
 
 function makeRecord(finalValue: string, createdAt: string): RunRecord {
@@ -28,13 +29,7 @@ function makeRecord(finalValue: string, createdAt: string): RunRecord {
   ];
   const run: ScenarioRun = {
     scenario: buildRegimeScenario("trending"),
-    market: {
-      regime: "trending",
-      startPrice: "1",
-      drift: "0",
-      volatility: "0",
-      cashRateAnnual: "0.05",
-    },
+    market: regimeMarket("trending", "0.05"),
     result: {
       strategyName: "buy-and-hold",
       initialCash,

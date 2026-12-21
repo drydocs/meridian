@@ -1,4 +1,5 @@
 import {
+  FixedPointDecimal,
   InvalidClockConfigError,
   KNOWN_ASSET_SYMBOLS,
   ScenarioValidationError,
@@ -19,20 +20,25 @@ import type {
   SimulationClock,
 } from "@meridian/strategies";
 
-/**
- * Market model the in-app synthetic recording is generated from. The scenario
- * schema has no synthetic source, so the price path and cash rate live here
- * rather than in `strategy.params`, which the registry validates strictly.
- */
-export interface SyntheticMarket {
-  readonly regime: MarketRegime;
+/** Per-asset GBM parameters for a synthetic market recording. */
+export interface AssetMarketModel {
   readonly startPrice: string;
   /** Drift per step. */
   readonly drift: string;
   /** Volatility per step. */
   readonly volatility: string;
+}
+
+/**
+ * Market model the in-app synthetic recording is generated from. The scenario
+ * schema has no synthetic source, so the price paths and cash rate live here
+ * rather than in `strategy.params`, which the registry validates strictly.
+ */
+export interface SyntheticMarket {
+  readonly regime: MarketRegime;
   /** Annualized cash rate recorded for the scenario's rate source. */
   readonly cashRateAnnual: string;
+  readonly assets: Readonly<Record<AssetSymbol, AssetMarketModel>>;
 }
 
 /** Everything a downstream view needs to render or replay a completed run. */
@@ -54,6 +60,7 @@ export type ScenarioRunOutcome =
  */
 export const MAX_SYNTHETIC_STEPS = 5_000;
 
+export const FIXED_POINT_PATTERN = /^-?\d+(?:\.\d{1,7})?$/;
 const CASH_RATE_PATTERN = /^\d+(?:\.\d{1,7})?$/;
 
 const REGIME_PARAM = {
@@ -61,6 +68,22 @@ const REGIME_PARAM = {
   drift: "market.drift",
   volatility: "market.volatility",
 } as const;
+
+export function regimeAssetModel(regime: MarketRegime): AssetMarketModel {
+  const params = buildRegimeScenario(regime).strategy.params;
+  const read = (key: string): string => {
+    const value = params[key];
+    if (value === undefined) {
+      throw new Error(`regime scenario '${regime}' is missing "${key}"`);
+    }
+    return value;
+  };
+  return {
+    startPrice: read(REGIME_PARAM.startPrice),
+    drift: read(REGIME_PARAM.drift),
+    volatility: read(REGIME_PARAM.volatility),
+  };
+}
 
 /**
  * The price model of one engine regime scenario. Regime scenarios carry their
@@ -71,21 +94,51 @@ export function regimeMarket(
   regime: MarketRegime,
   cashRateAnnual: string
 ): SyntheticMarket {
-  const params = buildRegimeScenario(regime).strategy.params;
-  const read = (key: string): string => {
-    const value = params[key];
-    if (value === undefined) {
-      throw new Error(`regime scenario '${regime}' is missing "${key}"`);
-    }
-    return value;
-  };
+  const model = regimeAssetModel(regime);
+  const assets = Object.fromEntries(
+    KNOWN_ASSET_SYMBOLS.map((asset) => [asset, { ...model }])
+  ) as Record<AssetSymbol, AssetMarketModel>;
   return {
     regime,
-    startPrice: read(REGIME_PARAM.startPrice),
-    drift: read(REGIME_PARAM.drift),
-    volatility: read(REGIME_PARAM.volatility),
     cashRateAnnual,
+    assets,
   };
+}
+
+/** Validates cash rate and per-asset GBM parameters for the scenario assets. */
+export function validateMarket(
+  market: SyntheticMarket,
+  assets: readonly AssetSymbol[]
+): Record<string, string> {
+  const fields: Record<string, string> = {};
+  if (!CASH_RATE_PATTERN.test(market.cashRateAnnual)) {
+    fields["market.cashRateAnnual"] =
+      "market.cashRateAnnual: must be a non-negative decimal fraction with at most 7 decimal places (e.g. 0.05)";
+  }
+  for (const asset of assets) {
+    const model = market.assets[asset];
+    if (!model || !FIXED_POINT_PATTERN.test(model.startPrice)) {
+      fields[`market.${asset}.startPrice`] =
+        `market.${asset}.startPrice: must be a positive decimal with at most 7 decimal places`;
+    } else if (FixedPointDecimal.fromString(model.startPrice).toStroops() <= 0n) {
+      fields[`market.${asset}.startPrice`] =
+        `market.${asset}.startPrice: must be greater than zero`;
+    }
+
+    if (!model || !FIXED_POINT_PATTERN.test(model.drift)) {
+      fields[`market.${asset}.drift`] =
+        `market.${asset}.drift: must be a decimal with at most 7 decimal places`;
+    }
+
+    if (!model || !FIXED_POINT_PATTERN.test(model.volatility)) {
+      fields[`market.${asset}.volatility`] =
+        `market.${asset}.volatility: must be a non-negative decimal with at most 7 decimal places`;
+    } else if (FixedPointDecimal.fromString(model.volatility).toStroops() < 0n) {
+      fields[`market.${asset}.volatility`] =
+        `market.${asset}.volatility: must be non-negative`;
+    }
+  }
+  return fields;
 }
 
 /**
@@ -102,10 +155,11 @@ export function syntheticHistory(
 ): HistoricalRow[] {
   const rows: HistoricalRow[] = [];
   for (const asset of assets) {
+    const model = market.assets[asset];
     const path = generateGbmPath({
-      startPrice: market.startPrice,
-      drift: market.drift,
-      volatility: market.volatility,
+      startPrice: model.startPrice,
+      drift: model.drift,
+      volatility: model.volatility,
       steps: clock.stepCount,
       seed: seedToBigInt(`${scenario.seed}:${asset}`),
     });
@@ -172,16 +226,6 @@ export async function runScenario(
     throw error;
   }
 
-  if (!CASH_RATE_PATTERN.test(market.cashRateAnnual)) {
-    return {
-      ok: false,
-      error: validationError({
-        "market.cashRateAnnual":
-          "market.cashRateAnnual: must be a non-negative decimal fraction with at most 7 decimal places (e.g. 0.05)",
-      }),
-    };
-  }
-
   const unsupported = scenario.assets.filter((asset) => !isAssetSymbol(asset));
   if (unsupported.length > 0) {
     return {
@@ -192,6 +236,11 @@ export async function runScenario(
     };
   }
   const assets = scenario.assets.filter(isAssetSymbol);
+
+  const marketErrors = validateMarket(market, assets);
+  if (Object.keys(marketErrors).length > 0) {
+    return { ok: false, error: validationError(marketErrors) };
+  }
 
   let clock: SimulationClock;
   try {

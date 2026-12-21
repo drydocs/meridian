@@ -9,6 +9,7 @@ import {
   loadRunHistory,
   saveRunHistory,
 } from "../../lib/run-history";
+import { regimeMarket } from "../../lib/scenario-run";
 import type { ScenarioRun } from "../../lib/scenario-run";
 
 function makeRun(value: string): ScenarioRun {
@@ -32,13 +33,7 @@ function makeRun(value: string): ScenarioRun {
   ];
   return {
     scenario: buildRegimeScenario("trending"),
-    market: {
-      regime: "trending",
-      startPrice: "1",
-      drift: "0",
-      volatility: "0",
-      cashRateAnnual: "0.05",
-    },
+    market: regimeMarket("trending", "0.05"),
     result: {
       strategyName: "buy-and-hold",
       initialCash,
@@ -122,7 +117,7 @@ describe("run history storage", () => {
   });
 
   it("leaves unreadable stored data in place", () => {
-    const unreadable = JSON.stringify({ version: 2, records: [{ id: "x" }] });
+    const unreadable = JSON.stringify({ version: 99, records: [{ id: "x" }] });
     localStorage.setItem(RUN_HISTORY_STORAGE_KEY, unreadable);
     expect(loadRunHistory()).toEqual({ records: [], dropped: true });
     expect(localStorage.getItem(RUN_HISTORY_STORAGE_KEY)).toBe(unreadable);
@@ -138,7 +133,7 @@ describe("run history storage", () => {
     const stored = JSON.parse(
       localStorage.getItem(RUN_HISTORY_STORAGE_KEY) ?? "{}"
     ) as { version: number; records: unknown[] };
-    stored.records.push({ id: "from-newer-build", version: 2 });
+    stored.records.push({ id: "from-newer-build", version: 3 });
     localStorage.setItem(RUN_HISTORY_STORAGE_KEY, JSON.stringify(stored));
 
     saveRunHistory([valid, createRunRecord(makeRun("120"))]);
@@ -149,6 +144,58 @@ describe("run history storage", () => {
     expect(
       after.records.some((record) => record.id === "from-newer-build")
     ).toBe(true);
+  });
+
+  it("migrates a version 1 stored record on load and re-saves it as version 2", () => {
+    const record = createRunRecord(
+      makeRun("110"),
+      new Date("2025-01-03T00:00:00.000Z")
+    );
+    saveRunHistory([record]);
+    const stored = JSON.parse(
+      localStorage.getItem(RUN_HISTORY_STORAGE_KEY) ?? "{}"
+    ) as { version: number; records: Record<string, unknown>[] };
+    const v1Record = {
+      ...stored.records[0],
+      version: 1,
+      market: {
+        regime: "trending",
+        startPrice: "1.25",
+        drift: "0.001",
+        volatility: "0.02",
+        cashRateAnnual: "0.05",
+      },
+    };
+    localStorage.setItem(
+      RUN_HISTORY_STORAGE_KEY,
+      JSON.stringify({ version: 1, records: [v1Record] })
+    );
+
+    const loaded = loadRunHistory();
+
+    expect(loaded.dropped).toBe(false);
+    expect(loaded.records).toHaveLength(1);
+    expect(loaded.records[0]?.version).toBe(2);
+    expect(loaded.records[0]?.market.assets.USDC).toEqual({
+      startPrice: "1.25",
+      drift: "0.001",
+      volatility: "0.02",
+    });
+    expect(loaded.records[0]?.market.assets.EURC).toEqual({
+      startPrice: "1.25",
+      drift: "0.001",
+      volatility: "0.02",
+    });
+
+    saveRunHistory(loaded.records);
+
+    const resaved = JSON.parse(
+      localStorage.getItem(RUN_HISTORY_STORAGE_KEY) ?? "{}"
+    ) as { version: number; records: { version: number; id: string }[] };
+    expect(resaved.version).toBe(2);
+    expect(resaved.records).toHaveLength(1);
+    expect(resaved.records[0]?.version).toBe(2);
+    expect(resaved.records[0]?.id).toBe(record.id);
   });
 
   it("evicts the oldest runs and keeps the newest when storage is full", () => {

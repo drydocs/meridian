@@ -14,16 +14,17 @@ import type {
   AssetSymbol,
   BacktestResult,
   BacktestSnapshot,
+  MarketRegime,
   Position,
   Scenario,
   VenuePosition,
 } from "@meridian/strategies";
-import type { ScenarioRun } from "./scenario-run";
+import type { AssetMarketModel, ScenarioRun } from "./scenario-run";
 
 /** Keep the 50 most recent completed simulation runs in browser storage. */
 export const MAX_RUN_HISTORY = 50;
 export const RUN_HISTORY_STORAGE_KEY = "meridian.strategies.run-history.v1";
-const RUN_HISTORY_VERSION = 1;
+const RUN_HISTORY_VERSION = 2;
 const DECIMAL_PATTERN = /^-?\d+(?:\.\d{1,18})?$/;
 const FIXED_POINT_PATTERN = /^-?\d+(?:\.\d{1,7})?$/;
 const KNOWN_ASSETS = new Set<string>(KNOWN_ASSET_SYMBOLS);
@@ -35,7 +36,7 @@ export interface RunRiskMetrics {
 }
 
 export interface RunRecord {
-  readonly version: 1;
+  readonly version: 2;
   readonly id: string;
   readonly createdAt: string;
   readonly scenario: Scenario;
@@ -77,7 +78,40 @@ function isAssetSymbol(value: unknown): value is AssetSymbol {
   return typeof value === "string" && KNOWN_ASSETS.has(value);
 }
 
+function isAssetMarketModel(value: unknown): value is AssetMarketModel {
+  return (
+    isObject(value) &&
+    isFixedPoint(value.startPrice) &&
+    isFixedPoint(value.drift) &&
+    isFixedPoint(value.volatility)
+  );
+}
+
 function isMarket(value: unknown): value is ScenarioRun["market"] {
+  if (
+    !isObject(value) ||
+    typeof value.regime !== "string" ||
+    !(MARKET_REGIMES as readonly string[]).includes(value.regime) ||
+    !isFixedPoint(value.cashRateAnnual) ||
+    !isObject(value.assets)
+  ) {
+    return false;
+  }
+  const assets = value.assets;
+  return KNOWN_ASSET_SYMBOLS.every((asset) =>
+    isAssetMarketModel(assets[asset])
+  );
+}
+
+interface LegacyMarketV1 {
+  readonly regime: MarketRegime;
+  readonly startPrice: string;
+  readonly drift: string;
+  readonly volatility: string;
+  readonly cashRateAnnual: string;
+}
+
+function isLegacyMarketV1(value: unknown): value is LegacyMarketV1 {
   return (
     isObject(value) &&
     typeof value.regime === "string" &&
@@ -87,6 +121,22 @@ function isMarket(value: unknown): value is ScenarioRun["market"] {
     isFixedPoint(value.volatility) &&
     isFixedPoint(value.cashRateAnnual)
   );
+}
+
+function migrateLegacyMarketV1(market: LegacyMarketV1): ScenarioRun["market"] {
+  const model: AssetMarketModel = {
+    startPrice: market.startPrice,
+    drift: market.drift,
+    volatility: market.volatility,
+  };
+  const assets = Object.fromEntries(
+    KNOWN_ASSET_SYMBOLS.map((asset) => [asset, { ...model }])
+  ) as Record<AssetSymbol, AssetMarketModel>;
+  return {
+    regime: market.regime,
+    cashRateAnnual: market.cashRateAnnual,
+    assets,
+  };
 }
 
 function hydrateSnapshots(serialized: unknown): readonly BacktestSnapshot[] {
@@ -171,15 +221,29 @@ function hydrateSnapshots(serialized: unknown): readonly BacktestSnapshot[] {
 }
 
 function deserializeRecord(value: unknown): RunRecord | null {
-  if (!isObject(value) || value.version !== RUN_HISTORY_VERSION) return null;
+  if (
+    !isObject(value) ||
+    (value.version !== 1 && value.version !== RUN_HISTORY_VERSION)
+  ) {
+    return null;
+  }
+
+  let market: ScenarioRun["market"];
+  if (value.version === 1) {
+    if (!isLegacyMarketV1(value.market)) return null;
+    market = migrateLegacyMarketV1(value.market);
+  } else {
+    if (!isMarket(value.market)) return null;
+    market = value.market;
+  }
+
   if (
     typeof value.id !== "string" ||
     value.id.length === 0 ||
     typeof value.createdAt !== "string" ||
     !Number.isFinite(Date.parse(value.createdAt)) ||
     !isObject(value.result) ||
-    !isObject(value.riskMetrics) ||
-    !isMarket(value.market)
+    !isObject(value.riskMetrics)
   ) {
     return null;
   }
@@ -222,7 +286,7 @@ function deserializeRecord(value: unknown): RunRecord | null {
     id: value.id,
     createdAt: value.createdAt,
     scenario,
-    market: value.market,
+    market,
     result: {
       strategyName: result.strategyName,
       initialCash: FixedPointDecimal.fromString(result.initialCash),
@@ -294,7 +358,7 @@ function unsupportedStoredRecords(storage: Storage): unknown[] {
     const envelope: unknown = JSON.parse(stored);
     if (
       !isObject(envelope) ||
-      envelope.version !== RUN_HISTORY_VERSION ||
+      (envelope.version !== 1 && envelope.version !== RUN_HISTORY_VERSION) ||
       !Array.isArray(envelope.records)
     ) {
       return [];
@@ -303,7 +367,7 @@ function unsupportedStoredRecords(storage: Storage): unknown[] {
       (record) =>
         isObject(record) &&
         typeof record.version === "number" &&
-        record.version !== RUN_HISTORY_VERSION
+        record.version > RUN_HISTORY_VERSION
     );
   } catch (error) {
     if (error instanceof SyntaxError) return [];
@@ -358,7 +422,7 @@ export function loadRunHistory(
 
   if (
     !isObject(envelope) ||
-    envelope.version !== RUN_HISTORY_VERSION ||
+    (envelope.version !== 1 && envelope.version !== RUN_HISTORY_VERSION) ||
     !Array.isArray(envelope.records)
   ) {
     return { records: [], dropped: true };
