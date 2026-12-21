@@ -122,7 +122,9 @@ describe("runCostSweep", () => {
       directPoint.value.result.finalValue.toStroops()
     );
     expect(point.maxDrawdown.toStroops()).toBe(
-      computeReportRiskMetrics(directPoint.value.result.snapshots).maxDrawdown.toStroops()
+      computeReportRiskMetrics(
+        directPoint.value.result.snapshots
+      ).maxDrawdown.toStroops()
     );
     expect(sweep.baseline.finalValue.toStroops()).toBeGreaterThan(
       point.finalValue.toStroops()
@@ -165,15 +167,14 @@ describe("runCostSweep", () => {
 
     // At 0 bps: +4% gross gain; 0.025 fee (~5% round-trip) turns return negative.
     // At 100 bps: +4% gross gain; 0.025 fee also turns return negative.
-    expect(sweep.breakEvenBySlippage).toEqual([
-      {
-        slippageBps: 0n,
-        breakEvenFeeRate: FixedPointDecimal.fromString("0.025"),
-      },
-      {
-        slippageBps: 100n,
-        breakEvenFeeRate: FixedPointDecimal.fromString("0.025"),
-      },
+    expect(
+      sweep.breakEvenBySlippage.map((b) => ({
+        slippageBps: b.slippageBps,
+        breakEvenFeeRate: b.breakEvenFeeRate?.toString() ?? null,
+      }))
+    ).toEqual([
+      { slippageBps: 0n, breakEvenFeeRate: "0.025" },
+      { slippageBps: 100n, breakEvenFeeRate: "0.025" },
     ]);
   });
 
