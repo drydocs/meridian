@@ -49,7 +49,9 @@ function mockRpcServer(
   };
 }
 
-function simSuccess(amount: bigint): rpc.Api.SimulateTransactionSuccessResponse {
+function simSuccess(
+  amount: bigint
+): rpc.Api.SimulateTransactionSuccessResponse {
   return {
     id: "sim-1",
     latestLedger: 100,

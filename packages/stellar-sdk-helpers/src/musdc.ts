@@ -116,7 +116,8 @@ export interface MusdcTrustlineOptions {
 function validateStellarAddress(address: string, field: string): void {
   if (
     typeof address !== "string" ||
-    (!StrKey.isValidEd25519PublicKey(address) && !StrKey.isValidContract(address))
+    (!StrKey.isValidEd25519PublicKey(address) &&
+      !StrKey.isValidContract(address))
   ) {
     throw new InvalidAddressError(
       field,
