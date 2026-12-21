@@ -66,8 +66,8 @@ describe("known-pools", () => {
 
         const expectedAssetId =
           pool.asset === "USDC"
-            ? CONTRACT_ADDRESSES[network].usdc
-            : CONTRACT_ADDRESSES[network].eurc;
+            ? CONTRACT_ADDRESSES[network].assets.usdc
+            : CONTRACT_ADDRESSES[network].assets.eurc;
         expect(pool.assetId).toBe(expectedAssetId);
       }
     }
