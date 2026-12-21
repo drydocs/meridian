@@ -20,6 +20,7 @@ import {
   USDC_ISSUER,
   MUSDC_ISSUER,
   CONTRACT_ADDRESSES,
+  VAULT_REGISTRY,
 } from "@meridian/shared";
 import { buildHorizonServer } from "./horizon";
 import { KNOWN_POOLS } from "./known-pools";
@@ -686,7 +687,9 @@ function allowedContractIds(network: StellarNetwork): Set<string> {
   };
   add(addresses.blend.pool);
   add(addresses.defindex.vault);
-  add(addresses.vault);
+  for (const entry of Object.values(VAULT_REGISTRY[key])) {
+    add(entry?.vault);
+  }
   for (const pool of Object.values(KNOWN_POOLS[key])) {
     add(pool.contractId);
   }

@@ -918,6 +918,52 @@ paths:
       security:
         - adminSession: []
       description: Behind the admin session. The same state is public at GET /api/v1/vaults?view=state.
+  /api/v1/admin/treasury:
+    get:
+      operationId: getTreasurySummary
+      summary: Get the treasury fee ledger (admin session)
+      tags:
+        - Admin
+      parameters:
+        - name: startLedger
+          in: query
+          required: false
+          description: Opens a range at this ledger. Without it or cursor, the last 17,280 ledgers are read. Cannot be combined with cursor.
+          schema:
+            type: integer
+            minimum: 1
+        - name: cursor
+          in: query
+          required: false
+          description: Opaque cursor from the previous response's nextCursor.
+          schema:
+            type: string
+      responses:
+        "200":
+          description: The treasury, its mUSDC balance and one page of perf_fee events
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TreasurySummaryResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/AdminUnauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "405":
+          $ref: "#/components/responses/MethodNotAllowedGet"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+      security:
+        - adminSession: []
+      description: Behind the admin session and never cached. Amounts are integer stroops as strings.
   /api/v1/admin/history:
     get:
       operationId: getAdminHistory
@@ -1443,6 +1489,73 @@ components:
           type: number
         paused:
           type: boolean
+    TreasuryFeeRow:
+      type: object
+      required:
+        - id
+        - ledger
+        - txHash
+        - eventIndex
+        - caller
+        - treasury
+        - fee
+        - treasuryShares
+        - treasuryMismatch
+      properties:
+        id:
+          type: string
+        ledger:
+          type: integer
+        txHash:
+          type: string
+        eventIndex:
+          type: integer
+        timestamp:
+          type: string
+          format: date-time
+        caller:
+          type: string
+        treasury:
+          type: string
+        fee:
+          type: string
+          description: USDC stroops.
+        treasuryShares:
+          type: string
+          description: mUSDC stroops.
+        treasuryMismatch:
+          type: boolean
+          description: True when treasury is not the vault's current get_treasury.
+    TreasurySummaryResponse:
+      type: object
+      required:
+        - treasury
+        - treasuryShareBalance
+        - events
+        - totals
+      properties:
+        treasury:
+          type: string
+        treasuryShareBalance:
+          type: string
+          description: The treasury's mUSDC balance in stroops.
+        events:
+          type: array
+          items:
+            $ref: "#/components/schemas/TreasuryFeeRow"
+        totals:
+          type: object
+          required:
+            - feeStroops
+            - treasurySharesStroops
+          properties:
+            feeStroops:
+              type: string
+            treasurySharesStroops:
+              type: string
+        nextCursor:
+          type: string
+          description: Present only when more events remain.
     AdminHistoryResponse:
       type: object
       required:

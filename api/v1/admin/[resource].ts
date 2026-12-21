@@ -2,6 +2,7 @@ import type { VercelRequest, VercelResponse } from "@vercel/node";
 import {
   createAdminChallenge,
   handleGetProtectedAdminHistory,
+  handleGetTreasurySummary,
   handleGetVaultState,
   verifyAdminChallenge,
 } from "@meridian/api-core";
@@ -71,6 +72,17 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     if (requireGetMethod(req, res)) return;
     const result = await handleGetVaultState(req.headers.authorization);
     if (result.error) logError("admin.vault_state_failed", req, result.error);
+    res.setHeader("Cache-Control", "no-store");
+    return sendResponse(req, res, result.status, result.body);
+  }
+
+  if (resource === "treasury") {
+    if (requireGetMethod(req, res)) return;
+    const result = await handleGetTreasurySummary(
+      req.headers.authorization,
+      req.query
+    );
+    if (result.error) logError("admin.treasury_failed", req, result.error);
     res.setHeader("Cache-Control", "no-store");
     return sendResponse(req, res, result.status, result.body);
   }
