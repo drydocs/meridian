@@ -106,6 +106,28 @@ describe("useBlendFaucet", { timeout: 15000 }, () => {
     expect(result).toBe(false);
   });
 
+  it("rejects instead of failing open when the Horizon balance read fails", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => {
+        throw new Error("Horizon unreachable");
+      })
+    );
+    await expect(hasBlendUsdcBalance(KEY, "testnet")).rejects.toThrow(
+      "Horizon unreachable"
+    );
+  });
+
+  it("rejects on non-404 Horizon HTTP errors instead of assuming the wallet is funded", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response("Bad Gateway", { status: 502 }))
+    );
+    await expect(hasBlendUsdcBalance(KEY, "testnet")).rejects.toThrow(
+      "Horizon returned HTTP 502"
+    );
+  });
+
   it("signs a faucet transaction that credits the caller's own address", async () => {
     const legitimate = faucetTextResponse(
       Operation.payment({
