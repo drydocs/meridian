@@ -249,7 +249,6 @@ describe("collectTreasuryFees", () => {
       network: NETWORK,
       fromLedger: 100,
       toLedger: 250,
-      shareTokenId: VAULT_ID,
       pageSize: 2,
     });
     expect(report.events.map((e) => e.ledger)).toEqual([100, 150, 200]);
