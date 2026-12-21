@@ -72,8 +72,10 @@ KNOWN_POOLS.mainnet["meridian-usdc"] = {
 };
 
 // packages/shared/src/constants.ts
-CONTRACT_ADDRESSES.mainnet.vault = "..."; // VAULT_CONTRACT_ID
-CONTRACT_ADDRESSES.mainnet.musdc = "..."; // MUSDC_CONTRACT_ID
+VAULT_REGISTRY.mainnet.USDC = {
+  vault: "...", // VAULT_CONTRACT_ID
+  shareToken: "...", // MUSDC_CONTRACT_ID
+};
 CONTRACT_ADDRESSES.mainnet.blend.pool = "..."; // the Blend pool actually deployed against
 ```
 
