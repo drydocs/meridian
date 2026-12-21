@@ -88,9 +88,7 @@ export interface TtlVaultTarget {
 
 export interface TtlKeeperRpcServer extends KeeperRpcServer {
   getLatestLedger?: () => Promise<{ sequence: number }>;
-  getLedgerEntries?: (
-    ...keys: xdr.LedgerKey[]
-  ) => Promise<{
+  getLedgerEntries?: (...keys: xdr.LedgerKey[]) => Promise<{
     latestLedger: number;
     entries?: Array<{ liveUntilLedgerSeq?: number }>;
   }>;
@@ -182,9 +180,8 @@ export function isTtlKeeperConfigured(
 export function loadTtlKeeperConfig(
   env: Record<string, string | undefined>
 ): TtlKeeperConfig {
-  const secretKey = (
-    env.MERIDIAN_KEEPER_SECRET_KEY?.trim() || env.KEEPER_SECRET_KEY?.trim()
-  );
+  const secretKey =
+    env.MERIDIAN_KEEPER_SECRET_KEY?.trim() || env.KEEPER_SECRET_KEY?.trim();
   if (!secretKey) {
     throw new Error(
       "MERIDIAN_KEEPER_SECRET_KEY (or KEEPER_SECRET_KEY) is required"
@@ -280,7 +277,9 @@ async function defaultCheckNearExpiry(
     // a liveUntilLedgerSeq), it needs extension.
     return entries.some((entry) => {
       if (typeof entry.liveUntilLedgerSeq !== "number") return true;
-      return entry.liveUntilLedgerSeq - latestLedger <= nearExpiryThresholdLedgers;
+      return (
+        entry.liveUntilLedgerSeq - latestLedger <= nearExpiryThresholdLedgers
+      );
     });
   } catch {
     // On a ledger-entry inspection hiccup, err on the side of extending.

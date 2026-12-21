@@ -105,7 +105,9 @@ vi.mock("@meridian/stellar-sdk-helpers", async (importOriginal) => {
       Boolean(env.MERIDIAN_ALERT_WEBHOOK_URL?.trim())
     ),
     isTtlKeeperConfigured: vi.fn((env: Record<string, string | undefined>) =>
-      Boolean(env.MERIDIAN_KEEPER_SECRET_KEY?.trim() || env.KEEPER_SECRET_KEY?.trim())
+      Boolean(
+        env.MERIDIAN_KEEPER_SECRET_KEY?.trim() || env.KEEPER_SECRET_KEY?.trim()
+      )
     ),
     loadTtlKeeperConfig: vi.fn(() => ({
       network: {

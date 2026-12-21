@@ -261,7 +261,9 @@ describe("runTtlKeeper", () => {
     });
 
     expect(run2.holdersConsidered).toBe(5);
-    expect(run2.skipped.map((s) => s.address)).toEqual(allHolders.slice(25, 30));
+    expect(run2.skipped.map((s) => s.address)).toEqual(
+      allHolders.slice(25, 30)
+    );
   });
 });
 
@@ -302,9 +304,16 @@ describe("deposit and withdraw builders with restorePreamble", () => {
 
         const built =
           kind === "deposit"
-            ? await buildDepositTx("meridian-usdc", wallet, "50", TEST_NETWORK, "0", {
-                submitRestore,
-              })
+            ? await buildDepositTx(
+                "meridian-usdc",
+                wallet,
+                "50",
+                TEST_NETWORK,
+                "0",
+                {
+                  submitRestore,
+                }
+              )
             : await buildWithdrawTx(
                 "meridian-usdc",
                 wallet,

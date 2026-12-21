@@ -22,7 +22,10 @@ import { errorMessage, type KeeperLogger } from "./keeper-retry";
 // endpoint to decide how overdue a keeper's last success is; kept alongside
 // the store (rather than only in the workflow) since both need to agree on
 // what "on schedule" means for the same keeper.
-export const KEEPER_SCHEDULE_MS: Record<"accrual" | "migration" | "ttl", number> = {
+export const KEEPER_SCHEDULE_MS: Record<
+  "accrual" | "migration" | "ttl",
+  number
+> = {
   accrual: 15 * 60_000,
   migration: 60 * 60_000,
   ttl: 24 * 60 * 60_000,
