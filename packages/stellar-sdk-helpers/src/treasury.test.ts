@@ -88,6 +88,7 @@ describe("fetchTreasurySummary", () => {
 
     const summary = await fetchTreasurySummary({
       contractId: VAULT_ID,
+      shareTokenId: VAULT_ID,
       network: NETWORK,
       startLedger: 100,
       endLedger: 200,
@@ -132,6 +133,7 @@ describe("fetchTreasurySummary", () => {
 
     const first = await fetchTreasurySummary({
       contractId: VAULT_ID,
+      shareTokenId: VAULT_ID,
       network: NETWORK,
       startLedger: 100,
       endLedger: 200,
@@ -141,6 +143,7 @@ describe("fetchTreasurySummary", () => {
 
     const second = await fetchTreasurySummary({
       contractId: VAULT_ID,
+      shareTokenId: VAULT_ID,
       network: NETWORK,
       cursor: first.nextCursor!,
       pageSize: 2,
@@ -157,7 +160,11 @@ describe("fetchTreasurySummary", () => {
     const getEvents = vi
       .spyOn(rpc.Server.prototype, "getEvents")
       .mockResolvedValueOnce({ events: [], cursor: "" } as never);
-    await fetchTreasurySummary({ contractId: VAULT_ID, network: NETWORK });
+    await fetchTreasurySummary({
+      contractId: VAULT_ID,
+      shareTokenId: VAULT_ID,
+      network: NETWORK,
+    });
     expect(getEvents).toHaveBeenCalledWith(
       expect.objectContaining({ startLedger: 32_721, endLedger: 50_000 })
     );
@@ -168,14 +175,22 @@ describe("fetchTreasurySummary", () => {
       new Error("HostError: Error(WasmVm, MissingValue)")
     );
     await expect(
-      fetchTreasurySummary({ contractId: VAULT_ID, network: NETWORK })
+      fetchTreasurySummary({
+        contractId: VAULT_ID,
+        shareTokenId: VAULT_ID,
+        network: NETWORK,
+      })
     ).rejects.toBeInstanceOf(TreasuryUnavailableError);
   });
 
   it("does not mistake an RPC failure for a missing treasury", async () => {
     vi.mocked(simulateView).mockRejectedValue(new Error("rpc unavailable"));
     await expect(
-      fetchTreasurySummary({ contractId: VAULT_ID, network: NETWORK })
+      fetchTreasurySummary({
+        contractId: VAULT_ID,
+        shareTokenId: VAULT_ID,
+        network: NETWORK,
+      })
     ).rejects.toThrow("rpc unavailable");
   });
 
@@ -230,6 +245,7 @@ describe("collectTreasuryFees", () => {
 
     const report = await collectTreasuryFees({
       contractId: VAULT_ID,
+      shareTokenId: VAULT_ID,
       network: NETWORK,
       fromLedger: 100,
       toLedger: 250,
@@ -253,12 +269,14 @@ describe("collectTreasuryFees", () => {
 
     const page = await fetchTreasurySummary({
       contractId: VAULT_ID,
+      shareTokenId: VAULT_ID,
       network: NETWORK,
       startLedger: 100,
       endLedger: 200,
     });
     const report = await collectTreasuryFees({
       contractId: VAULT_ID,
+      shareTokenId: VAULT_ID,
       network: NETWORK,
       fromLedger: 100,
       toLedger: 200,
@@ -271,6 +289,7 @@ describe("collectTreasuryFees", () => {
     await expect(
       collectTreasuryFees({
         contractId: VAULT_ID,
+        shareTokenId: VAULT_ID,
         network: NETWORK,
         fromLedger: 10,
         toLedger: 5,
