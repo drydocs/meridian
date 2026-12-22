@@ -117,6 +117,9 @@ test.describe("Notification Centre E2E (#1636)", () => {
   test("muting a kind stops it from raising the unread badge", async ({
     page,
   }) => {
+    // The notification poll runs every 60 seconds, so the test needs more
+    // time than the default 30 second limit.
+    test.setTimeout(90_000);
     let callCount = 0;
     await page.route("**/api/v1/vaults?view=events*", async (route) => {
       callCount += 1;
@@ -134,6 +137,11 @@ test.describe("Notification Centre E2E (#1636)", () => {
     await expect(mutePaused).toBeVisible();
     await mutePaused.click();
 
+    // Wait for the next events response so the muted kind has been
+    // classified before the badge is checked.
+    await page.waitForResponse("**/api/v1/vaults?view=events*", {
+      timeout: 75_000,
+    });
     const bell = page.getByRole("button", { name: /notifications/i });
     await expect(bell.getByTestId("notification-unread-badge")).toHaveCount(0);
   });
