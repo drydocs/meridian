@@ -183,7 +183,12 @@ impl MusdcToken {
         if amount <= 0 {
             panic_with_error!(&env, ContractError::NonPositiveAmount);
         }
-        let balance = Self::read_balance(&env, &to);
+        // Read without extending: write_balance below extends the same entry.
+        let balance: i128 = env
+            .storage()
+            .persistent()
+            .get(&DataKey::Balance(to.clone()))
+            .unwrap_or(0);
         let new_balance = balance
             .checked_add(amount)
             .unwrap_or_else(|| panic_with_error!(&env, ContractError::Overflow));
