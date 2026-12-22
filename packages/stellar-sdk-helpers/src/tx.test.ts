@@ -756,7 +756,7 @@ describe("classifySendFailure", () => {
   });
 
   it("reports the host function result for a failed contract call", () => {
-    const err = classifySendFailure(rejected("txFailed", "trapped"));
+    const err = classifySendFailure(rejected("txFailed", "Trapped"));
     expect(err).toBeInstanceOf(OnChainFailureError);
     expect(err).toHaveProperty("resultCode", "invokeHostFunctionTrapped");
   });
