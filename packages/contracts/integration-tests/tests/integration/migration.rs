@@ -17,21 +17,30 @@ fn migration_moves_the_whole_position_after_the_full_timelock() {
     let new = f.new_venue();
 
     // Phase 1: snapshot the target and start the clock.
-    f.authorize_admin("begin_migration", (new.adapter.address.clone(),));
+    f.authorize_admin(
+        "begin_migration",
+        (f.admin.clone(), new.adapter.address.clone()),
+    );
     f.vault.begin_migration(&f.admin, &new.adapter.address);
     let snapshot = f.vault.get_migration_snapshot();
     assert_eq!(snapshot.adapter, new.adapter.address);
     assert_eq!(snapshot.total_assets, 0);
 
     // Immediately and one ledger short of the gap: still locked.
-    f.authorize_admin("migrate_adapter", (new.adapter.address.clone(), 50_u32));
+    f.authorize_admin(
+        "migrate_adapter",
+        (f.admin.clone(), new.adapter.address.clone(), 50_u32),
+    );
     assert_eq!(
         f.vault
             .try_migrate_adapter(&f.admin, &new.adapter.address, &50),
         Err(Ok(ContractError::MigrationCooldownNotMet))
     );
     f.advance_ledgers(MIN_LEDGER_GAP - 1);
-    f.authorize_admin("migrate_adapter", (new.adapter.address.clone(), 50_u32));
+    f.authorize_admin(
+        "migrate_adapter",
+        (f.admin.clone(), new.adapter.address.clone(), 50_u32),
+    );
     assert_eq!(
         f.vault
             .try_migrate_adapter(&f.admin, &new.adapter.address, &50),
@@ -41,7 +50,10 @@ fn migration_moves_the_whole_position_after_the_full_timelock() {
 
     // At exactly the gap it goes through.
     f.advance_ledgers(1);
-    f.authorize_admin("migrate_adapter", (new.adapter.address.clone(), 50_u32));
+    f.authorize_admin(
+        "migrate_adapter",
+        (f.admin.clone(), new.adapter.address.clone(), 50_u32),
+    );
     f.vault.migrate_adapter(&f.admin, &new.adapter.address, &50);
 
     // The vault now routes to the new adapter and the old venue is empty.
@@ -75,10 +87,16 @@ fn users_deposit_and_withdraw_against_the_new_adapter_after_migrating() {
     f.deposit(&alice, usdc(100));
 
     let new = f.new_venue();
-    f.authorize_admin("begin_migration", (new.adapter.address.clone(),));
+    f.authorize_admin(
+        "begin_migration",
+        (f.admin.clone(), new.adapter.address.clone()),
+    );
     f.vault.begin_migration(&f.admin, &new.adapter.address);
     f.advance_ledgers(MIN_LEDGER_GAP);
-    f.authorize_admin("migrate_adapter", (new.adapter.address.clone(), 0_u32));
+    f.authorize_admin(
+        "migrate_adapter",
+        (f.admin.clone(), new.adapter.address.clone(), 0_u32),
+    );
     f.vault.migrate_adapter(&f.admin, &new.adapter.address, &0);
 
     // A new deposit lands on the new adapter, priced at the migrated par.
@@ -102,7 +120,10 @@ fn migrate_without_a_begin_migration_snapshot_is_rejected() {
     let new = f.new_venue();
 
     f.advance_ledgers(MIN_LEDGER_GAP);
-    f.authorize_admin("migrate_adapter", (new.adapter.address.clone(), 0_u32));
+    f.authorize_admin(
+        "migrate_adapter",
+        (f.admin.clone(), new.adapter.address.clone(), 0_u32),
+    );
 
     assert_eq!(
         f.vault
@@ -120,12 +141,18 @@ fn a_snapshot_for_one_adapter_cannot_authorize_migrating_to_another() {
     let snapshotted = f.new_venue();
     let other = f.new_venue();
 
-    f.authorize_admin("begin_migration", (snapshotted.adapter.address.clone(),));
+    f.authorize_admin(
+        "begin_migration",
+        (f.admin.clone(), snapshotted.adapter.address.clone()),
+    );
     f.vault
         .begin_migration(&f.admin, &snapshotted.adapter.address);
     f.advance_ledgers(MIN_LEDGER_GAP);
 
-    f.authorize_admin("migrate_adapter", (other.adapter.address.clone(), 0_u32));
+    f.authorize_admin(
+        "migrate_adapter",
+        (f.admin.clone(), other.adapter.address.clone(), 0_u32),
+    );
     assert_eq!(
         f.vault
             .try_migrate_adapter(&f.admin, &other.adapter.address, &0),
