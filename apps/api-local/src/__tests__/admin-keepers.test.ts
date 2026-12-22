@@ -13,6 +13,7 @@ vi.mock("@meridian/api-core", async (importOriginal) => {
     handleGetTreasurySummary: vi.fn(),
     handleGetKeeperHealth: vi.fn(),
     handleGetKeeperPlan: vi.fn(),
+    handleGetKeeperDoctor: vi.fn(),
     createAdminChallenge: vi.fn(),
     verifyAdminChallenge: vi.fn(),
   };
@@ -26,6 +27,7 @@ import {
   handleGetTreasurySummary,
   handleGetKeeperHealth,
   handleGetKeeperPlan,
+  handleGetKeeperDoctor,
   verifyAdminChallenge,
 } from "@meridian/api-core";
 
@@ -539,6 +541,159 @@ describe("GET /api/v1/keepers/plan", () => {
     });
     expect(post.statusCode).toBe(404);
     expect(handleGetKeeperPlan).not.toHaveBeenCalled();
+  });
+
+  it("guards the plan behind CRON_SECRET", async () => {
+    const app = buildApp();
+    const prev = process.env.CRON_SECRET;
+    const prevEnv = process.env.VERCEL_ENV;
+    try {
+      delete process.env.CRON_SECRET;
+      process.env.VERCEL_ENV = "production";
+      const unconfigured = await app.inject({
+        method: "GET",
+        url: "/api/v1/keepers/plan",
+      });
+      expect(unconfigured.statusCode).toBe(503);
+      expect(handleGetKeeperPlan).not.toHaveBeenCalled();
+
+      process.env.CRON_SECRET = "test-cron-secret";
+      const unauth = await app.inject({
+        method: "GET",
+        url: "/api/v1/keepers/plan",
+        headers: { authorization: "Bearer wrong-secret" },
+      });
+      expect(unauth.statusCode).toBe(401);
+      expect(handleGetKeeperPlan).not.toHaveBeenCalled();
+    } finally {
+      if (prev === undefined) {
+        delete process.env.CRON_SECRET;
+      } else {
+        process.env.CRON_SECRET = prev;
+      }
+      if (prevEnv === undefined) {
+        delete process.env.VERCEL_ENV;
+      } else {
+        process.env.VERCEL_ENV = prevEnv;
+      }
+    }
+  });
+});
+
+describe("GET /api/v1/keepers/doctor", () => {
+  it("returns 503 when CRON_SECRET is not configured", async () => {
+    const app = buildApp();
+    const prev = process.env.CRON_SECRET;
+    const prevEnv = process.env.VERCEL_ENV;
+    try {
+      delete process.env.CRON_SECRET;
+      process.env.VERCEL_ENV = "production";
+      const res = await app.inject({
+        method: "GET",
+        url: "/api/v1/keepers/doctor",
+      });
+      expect(res.statusCode).toBe(503);
+      expect(handleGetKeeperDoctor).not.toHaveBeenCalled();
+    } finally {
+      if (prev === undefined) {
+        delete process.env.CRON_SECRET;
+      } else {
+        process.env.CRON_SECRET = prev;
+      }
+      if (prevEnv === undefined) {
+        delete process.env.VERCEL_ENV;
+      } else {
+        process.env.VERCEL_ENV = prevEnv;
+      }
+    }
+  });
+
+  it("returns 500 and logs when the doctor run fails", async () => {
+    const app = buildApp();
+    const logError = vi.spyOn(app.log, "error");
+    const err = new Error("doctor exploded");
+    vi.mocked(handleGetKeeperDoctor).mockResolvedValue({
+      status: 500,
+      body: { error: "Failed to run keeper doctor" },
+      error: err,
+    });
+    const prev = process.env.CRON_SECRET;
+    process.env.CRON_SECRET = "test-cron-secret";
+    try {
+      const res = await app.inject({
+        method: "GET",
+        url: "/api/v1/keepers/doctor",
+        headers: { authorization: "Bearer test-cron-secret" },
+      });
+      expect(res.statusCode).toBe(500);
+      expect(logError).toHaveBeenCalledWith(
+        err,
+        "[keepers] failed to run keeper doctor"
+      );
+    } finally {
+      if (prev === undefined) {
+        delete process.env.CRON_SECRET;
+      } else {
+        process.env.CRON_SECRET = prev;
+      }
+    }
+  });
+
+  it("returns 200 with the keeper doctor report and forwards query params", async () => {
+    const app = buildApp();
+    const body = {
+      keeper: "alert",
+      network: "testnet",
+      checkedAt: "2026-01-01T00:00:00.000Z",
+      status: "pass",
+      ok: true,
+      checks: [],
+      blockedReasons: [],
+    };
+    vi.mocked(handleGetKeeperDoctor).mockResolvedValue({ status: 200, body });
+
+    const res = await app.inject({
+      method: "GET",
+      url: "/api/v1/keepers/doctor?keeper=alert&probe=webhook",
+    });
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toEqual(body);
+    expect(res.headers["cache-control"]).toBe("no-store");
+    expect(handleGetKeeperDoctor).toHaveBeenCalledWith({
+      keeper: "alert",
+      probe: "webhook",
+    });
+  });
+
+  it("enforces CRON_SECRET bearer auth when configured", async () => {
+    const app = buildApp();
+    const prev = process.env.CRON_SECRET;
+    process.env.CRON_SECRET = "test-cron-secret";
+    try {
+      const unauth = await app.inject({
+        method: "GET",
+        url: "/api/v1/keepers/doctor?keeper=alert",
+      });
+      expect(unauth.statusCode).toBe(401);
+      expect(handleGetKeeperDoctor).not.toHaveBeenCalled();
+
+      vi.mocked(handleGetKeeperDoctor).mockResolvedValue({
+        status: 200,
+        body: { ok: true },
+      });
+      const auth = await app.inject({
+        method: "GET",
+        url: "/api/v1/keepers/doctor?keeper=alert",
+        headers: { authorization: "Bearer test-cron-secret" },
+      });
+      expect(auth.statusCode).toBe(200);
+    } finally {
+      if (prev === undefined) {
+        delete process.env.CRON_SECRET;
+      } else {
+        process.env.CRON_SECRET = prev;
+      }
+    }
   });
 });
 

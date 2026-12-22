@@ -142,6 +142,10 @@ export default defineConfig({
             link: "/operations/alert-keeper",
           },
           {
+            text: "Keeper Health & Doctor",
+            link: "/operations/keeper-health",
+          },
+          {
             text: "Incident Response",
             link: "/operations/incident-response",
           },
