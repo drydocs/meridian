@@ -143,3 +143,46 @@ describe("admin session header", () => {
     expect(sentAuthorization(fetchMock)).toBeNull();
   });
 });
+
+describe("API submit rejection codes (#1648)", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("keeps the code and result code the API sent", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(
+        new Response(
+          JSON.stringify({
+            error: "The transaction failed (invokeHostFunctionTrapped).",
+            code: "TX_FAILED",
+            resultCode: "invokeHostFunctionTrapped",
+          }),
+          { status: 422, headers: { "Content-Type": "application/json" } }
+        )
+      )
+    );
+
+    await expect(api.submitTx({ xdr: "SIGNED" })).rejects.toMatchObject({
+      code: "TX_FAILED",
+      resultCode: "invokeHostFunctionTrapped",
+    });
+  });
+
+  it("has no code when the API sent none", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(
+        new Response(JSON.stringify({ error: "nope" }), {
+          status: 500,
+          headers: { "Content-Type": "application/json" },
+        })
+      )
+    );
+
+    await expect(api.submitTx({ xdr: "SIGNED" })).rejects.toMatchObject({
+      code: undefined,
+    });
+  });
+});
