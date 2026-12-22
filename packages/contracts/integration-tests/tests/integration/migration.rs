@@ -26,13 +26,15 @@ fn migration_moves_the_whole_position_after_the_full_timelock() {
     // Immediately and one ledger short of the gap: still locked.
     f.authorize_admin("migrate_adapter", (new.adapter.address.clone(), 50_u32));
     assert_eq!(
-        f.vault.try_migrate_adapter(&f.admin, &new.adapter.address, &50),
+        f.vault
+            .try_migrate_adapter(&f.admin, &new.adapter.address, &50),
         Err(Ok(ContractError::MigrationCooldownNotMet))
     );
     f.advance_ledgers(MIN_LEDGER_GAP - 1);
     f.authorize_admin("migrate_adapter", (new.adapter.address.clone(), 50_u32));
     assert_eq!(
-        f.vault.try_migrate_adapter(&f.admin, &new.adapter.address, &50),
+        f.vault
+            .try_migrate_adapter(&f.admin, &new.adapter.address, &50),
         Err(Ok(ContractError::MigrationCooldownNotMet))
     );
     assert_eq!(f.vault.get_adapter(), old.adapter.address);
@@ -103,7 +105,8 @@ fn migrate_without_a_begin_migration_snapshot_is_rejected() {
     f.authorize_admin("migrate_adapter", (new.adapter.address.clone(), 0_u32));
 
     assert_eq!(
-        f.vault.try_migrate_adapter(&f.admin, &new.adapter.address, &0),
+        f.vault
+            .try_migrate_adapter(&f.admin, &new.adapter.address, &0),
         Err(Ok(ContractError::MigrationNotInitialized))
     );
 }
@@ -118,12 +121,14 @@ fn a_snapshot_for_one_adapter_cannot_authorize_migrating_to_another() {
     let other = f.new_venue();
 
     f.authorize_admin("begin_migration", (snapshotted.adapter.address.clone(),));
-    f.vault.begin_migration(&f.admin, &snapshotted.adapter.address);
+    f.vault
+        .begin_migration(&f.admin, &snapshotted.adapter.address);
     f.advance_ledgers(MIN_LEDGER_GAP);
 
     f.authorize_admin("migrate_adapter", (other.adapter.address.clone(), 0_u32));
     assert_eq!(
-        f.vault.try_migrate_adapter(&f.admin, &other.adapter.address, &0),
+        f.vault
+            .try_migrate_adapter(&f.admin, &other.adapter.address, &0),
         Err(Ok(ContractError::MigrationNotInitialized))
     );
     assert_eq!(f.vault.get_adapter(), f.venue.adapter.address);

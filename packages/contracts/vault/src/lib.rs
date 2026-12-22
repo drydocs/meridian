@@ -2239,10 +2239,7 @@ impl MeridianVault {
         Ok(())
     }
 
-    fn require_admin_or_operator(
-        env: &Env,
-        caller: &Address,
-    ) -> Result<CallerRole, ContractError> {
+    fn require_admin_or_operator(env: &Env, caller: &Address) -> Result<CallerRole, ContractError> {
         let admin: Address = env
             .storage()
             .instance()
@@ -4427,7 +4424,11 @@ mod tests {
         let new_adapter_id = env.register(MockAdapter, ());
         MockAdapterClient::new(&env, &new_adapter_id).initialize(&usdc);
 
-        let result = vault.try_migrate_adapter(&vault.get_admin(), &new_adapter_id, &(MAX_ADMIN_SLIPPAGE_BPS + 1));
+        let result = vault.try_migrate_adapter(
+            &vault.get_admin(),
+            &new_adapter_id,
+            &(MAX_ADMIN_SLIPPAGE_BPS + 1),
+        );
         assert_eq!(result, Err(Ok(ContractError::InvalidSlippageBps)));
     }
 
@@ -4714,7 +4715,10 @@ mod tests {
         let (env, _admin, _user, usdc, _musdc, _original, vault) = setup();
         let target = register_compat_adapter(&env, &usdc, &vault.address, 0, 0);
 
-        assert_eq!(vault.try_begin_migration(&vault.get_admin(), &target), Ok(Ok(())));
+        assert_eq!(
+            vault.try_begin_migration(&vault.get_admin(), &target),
+            Ok(Ok(()))
+        );
         assert_eq!(vault.get_migration_snapshot().adapter, target);
     }
 
@@ -5000,7 +5004,10 @@ mod tests {
         vault.begin_migration(&vault.get_admin(), &new_adapter_id);
         env.ledger()
             .with_mut(|li| li.sequence_number += MIN_LEDGER_GAP);
-        assert_eq!(vault.try_migrate_adapter(&vault.get_admin(), &new_adapter_id, &0), Ok(Ok(())));
+        assert_eq!(
+            vault.try_migrate_adapter(&vault.get_admin(), &new_adapter_id, &0),
+            Ok(Ok(()))
+        );
         assert_eq!(vault.get_adapter(), new_adapter_id);
     }
 
@@ -7359,11 +7366,13 @@ mod tests {
             Err(Ok(ContractError::ReentrancyDetected))
         );
         assert_eq!(
-            r.vault.try_begin_migration(&r.vault.get_admin(), &new_adapter),
+            r.vault
+                .try_begin_migration(&r.vault.get_admin(), &new_adapter),
             Err(Ok(ContractError::ReentrancyDetected))
         );
         assert_eq!(
-            r.vault.try_migrate_adapter(&r.vault.get_admin(), &new_adapter, &0),
+            r.vault
+                .try_migrate_adapter(&r.vault.get_admin(), &new_adapter, &0),
             Err(Ok(ContractError::ReentrancyDetected))
         );
         assert_eq!(
@@ -7406,7 +7415,8 @@ mod tests {
         assert!(!is_locked(&r), "begin_migration left the lock held");
 
         pass_migration_cooldown(&r);
-        r.vault.migrate_adapter(&r.vault.get_admin(), &new_adapter, &0);
+        r.vault
+            .migrate_adapter(&r.vault.get_admin(), &new_adapter, &0);
         assert!(!is_locked(&r), "migrate_adapter left the lock held");
 
         // And the vault is still usable.
@@ -7431,15 +7441,19 @@ mod tests {
         assert!(!is_locked(&r), "failed withdraw left the lock held");
 
         assert_eq!(
-            r.vault.try_begin_migration(&r.vault.get_admin(), &r.adapter),
+            r.vault
+                .try_begin_migration(&r.vault.get_admin(), &r.adapter),
             Err(Ok(ContractError::SameAdapter))
         );
         assert!(!is_locked(&r), "failed begin_migration left the lock held");
 
         let new_adapter = new_mock_adapter(&r);
         assert_eq!(
-            r.vault
-                .try_migrate_adapter(&r.vault.get_admin(), &new_adapter, &(MAX_ADMIN_SLIPPAGE_BPS + 1)),
+            r.vault.try_migrate_adapter(
+                &r.vault.get_admin(),
+                &new_adapter,
+                &(MAX_ADMIN_SLIPPAGE_BPS + 1)
+            ),
             Err(Ok(ContractError::InvalidSlippageBps))
         );
         assert!(!is_locked(&r), "failed migrate_adapter left the lock held");
@@ -7692,7 +7706,8 @@ mod tests {
                 pass_migration_cooldown(&r);
                 arm_at(&r, &r.adapter, hook, attack);
 
-                r.vault.migrate_adapter(&r.vault.get_admin(), &new_adapter, &0);
+                r.vault
+                    .migrate_adapter(&r.vault.get_admin(), &new_adapter, &0);
 
                 assert_every_reentry_rejected(&r, &r.adapter, "migrate/old adapter", attack);
                 assert_migrated(&r, &new_adapter);
@@ -7712,7 +7727,8 @@ mod tests {
                 pass_migration_cooldown(&r);
                 arm_at(&r, &new_adapter, hook, attack);
 
-                r.vault.migrate_adapter(&r.vault.get_admin(), &new_adapter, &0);
+                r.vault
+                    .migrate_adapter(&r.vault.get_admin(), &new_adapter, &0);
 
                 assert_every_reentry_rejected(&r, &new_adapter, "migrate/new adapter", attack);
                 assert_migrated(&r, &new_adapter);
@@ -7730,7 +7746,8 @@ mod tests {
             pass_migration_cooldown(&r);
             arm_at(&r, &r.usdc, HOOK_TRANSFER, attack);
 
-            r.vault.migrate_adapter(&r.vault.get_admin(), &new_adapter, &0);
+            r.vault
+                .migrate_adapter(&r.vault.get_admin(), &new_adapter, &0);
 
             assert_every_reentry_rejected(&r, &r.usdc, "migrate/usdc", attack);
             assert_migrated(&r, &new_adapter);
@@ -8396,7 +8413,10 @@ mod tests {
         vault.deposit(&user, &100_0000000_i128, &0);
 
         // Clearing when unset returns OperatorNotSet.
-        assert_eq!(vault.try_clear_operator(), Err(Ok(ContractError::OperatorNotSet)));
+        assert_eq!(
+            vault.try_clear_operator(),
+            Err(Ok(ContractError::OperatorNotSet))
+        );
 
         let op1 = Address::generate(&env);
         let op2 = Address::generate(&env);

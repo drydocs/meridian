@@ -209,7 +209,8 @@ impl World {
                 let venue = fx.new_venue();
                 check(
                     "setup begin_migration",
-                    fx.vault.try_begin_migration(&fx.admin, &venue.adapter.address),
+                    fx.vault
+                        .try_begin_migration(&fx.admin, &venue.adapter.address),
                 );
             }
         }

@@ -452,7 +452,8 @@ fn generated_accounting_state_machines_preserve_vault_invariants() {
                             );
                             env.ledger()
                                 .with_mut(|ledger| ledger.sequence_number += MIN_LEDGER_GAP);
-                            let migrated = vault.try_migrate_adapter(&vault.get_admin(), &target, &0);
+                            let migrated =
+                                vault.try_migrate_adapter(&vault.get_admin(), &target, &0);
                             prop_assert_eq!(
                                 migrated,
                                 Ok(Ok(())),

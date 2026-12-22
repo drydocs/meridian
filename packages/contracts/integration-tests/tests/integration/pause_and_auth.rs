@@ -69,7 +69,13 @@ fn only_the_admin_can_pause() {
     let f = Fixture::new();
     let mallory = Address::generate(&f.env);
 
-    f.authorize(&mallory, &f.vault.address, "set_paused", (mallory.clone(), true), &[]);
+    f.authorize(
+        &mallory,
+        &f.vault.address,
+        "set_paused",
+        (mallory.clone(), true),
+        &[],
+    );
     assert!(f.vault.try_set_paused(&mallory, &true).is_err());
     assert!(!f.vault.is_paused());
 }
