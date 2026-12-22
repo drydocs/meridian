@@ -30,7 +30,7 @@ export type AdminGovernanceState = Omit<GovernanceState, "migration"> & {
 };
 
 export interface KeeperHealthEntry {
-  id: "accrual" | "migration";
+  id: "accrual" | "migration" | "ttl";
   intervalMs: number;
   lastSuccessMs: number | null;
   healthy: boolean;

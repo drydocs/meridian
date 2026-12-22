@@ -716,6 +716,59 @@ paths:
                 $ref: "#/components/schemas/KeeperRunResponse"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
+  /api/v1/keepers/ttl:
+    get:
+      operationId: runTtlKeeper
+      summary: Run the TTL keep-alive keeper
+      tags:
+        - Keepers
+      security:
+        - cronBearer: []
+      responses:
+        "200":
+          description: Keeper run completed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/KeeperRunResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "405":
+          $ref: "#/components/responses/MethodNotAllowed"
+        "500":
+          description: Keeper run reported failures
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/KeeperRunResponse"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+    post:
+      operationId: runTtlKeeperPost
+      summary: Run the TTL keep-alive keeper
+      tags:
+        - Keepers
+      security:
+        - cronBearer: []
+      responses:
+        "200":
+          description: Keeper run completed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/KeeperRunResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "405":
+          $ref: "#/components/responses/MethodNotAllowed"
+        "500":
+          description: Keeper run reported failures
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/KeeperRunResponse"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
   /api/v1/keepers/plan:
     get:
       operationId: planKeeperRun
@@ -1545,6 +1598,7 @@ components:
                 enum:
                   - accrual
                   - migration
+                  - ttl
               intervalMs:
                 type: integer
               lastSuccessMs:

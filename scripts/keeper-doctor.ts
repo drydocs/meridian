@@ -24,18 +24,18 @@ function parseArgs(argv: string[]): CliArgs {
       help = true;
     } else if (arg === "--keeper") {
       const value = argv[i + 1];
-      if (value !== "migration" && value !== "accrual") {
+      if (value !== "migration" && value !== "accrual" && value !== "ttl") {
         throw new Error(
-          `Invalid --keeper value "${value ?? ""}"; expected "migration" or "accrual"`
+          `Invalid --keeper value "${value ?? ""}"; expected "migration", "accrual", or "ttl"`
         );
       }
       keeper = value;
       i += 1;
     } else if (arg.startsWith("--keeper=")) {
       const value = arg.slice("--keeper=".length);
-      if (value !== "migration" && value !== "accrual") {
+      if (value !== "migration" && value !== "accrual" && value !== "ttl") {
         throw new Error(
-          `Invalid --keeper value "${value}"; expected "migration" or "accrual"`
+          `Invalid --keeper value "${value}"; expected "migration", "accrual", or "ttl"`
         );
       }
       keeper = value;
@@ -77,7 +77,7 @@ async function main(): Promise<void> {
   const args = parseArgs(process.argv.slice(2));
   if (args.help) {
     console.log(
-      "Usage: pnpm keeper:doctor [--keeper migration|accrual] [--json]"
+      "Usage: pnpm keeper:doctor [--keeper migration|accrual|ttl] [--json]"
     );
     return;
   }

@@ -451,24 +451,108 @@ export async function simulateContractCall(
   };
 }
 
+export interface RestorePreambleLike {
+  minResourceFee: string;
+  transactionData: {
+    build(): xdr.SorobanTransactionData;
+  };
+}
+
+export interface PrepareSorobanTxOptions {
+  /**
+   * Optional callback invoked when simulation reports archived entries via
+   * `restorePreamble`. Callers that can sign and submit a restore transaction
+   * (such as wallets or automated clients) submit `restoreXdr` here and wait
+   * for confirmation, after which the builder reloads the account, re-simulates,
+   * and returns the prepared original call.
+   */
+  submitRestore?: (restoreXdr: string) => Promise<void>;
+}
+
+export interface PreparedSorobanTx {
+  xdr: string;
+  fee: string;
+  restoreRequired?: boolean;
+  restoreXdr?: string;
+  restoreFee?: string;
+}
+
+export interface PreparedSorobanTxWithResult extends PreparedSorobanTx {
+  simulationResult: string;
+}
+
+/**
+ * Extracts `restorePreamble` from a Soroban simulation response when the
+ * network reports archived entries that must be restored before execution.
+ */
+export function getRestorePreamble(
+  sim: unknown
+): RestorePreambleLike | undefined {
+  if (!sim || typeof sim !== "object") return undefined;
+  const candidate = (sim as { restorePreamble?: unknown }).restorePreamble;
+  if (!candidate || typeof candidate !== "object") return undefined;
+  const preamble = candidate as Partial<RestorePreambleLike>;
+  if (
+    typeof preamble.minResourceFee !== "string" ||
+    !preamble.transactionData ||
+    typeof preamble.transactionData.build !== "function"
+  ) {
+    return undefined;
+  }
+  return preamble as RestorePreambleLike;
+}
+
+/**
+ * Builds an unsigned `RestoreFootprint` transaction from a simulation's
+ * `restorePreamble`.
+ */
+export function buildRestoreFootprintTx(
+  account: Account,
+  passphrase: string,
+  restorePreamble: RestorePreambleLike,
+  baseFee: string = BASE_FEE
+): Transaction {
+  const totalFee = (
+    BigInt(baseFee) + BigInt(restorePreamble.minResourceFee)
+  ).toString();
+  return new TransactionBuilder(account, {
+    fee: totalFee,
+    networkPassphrase: passphrase,
+  })
+    .addOperation(Operation.restoreFootprint({}))
+    .setSorobanData(restorePreamble.transactionData.build())
+    .setTimeout(300)
+    .build();
+}
+
 /**
  * Fetch the caller's account, simulate the operation to obtain the resource
  * footprint and fee, assemble the transaction, and return the unsigned XDR
- * and total transaction fee, including the inclusion fee. Throws if
- * simulation fails.
+ * and total transaction fee, including the inclusion fee. When simulation
+ * reports archived entries via `restorePreamble`, builds a `RestoreFootprint`
+ * transaction first (submitting it via `options.submitRestore` when provided
+ * and then re-simulating the original call). Throws if simulation fails.
  */
 export async function prepareSorobanTx(
   network: StellarNetwork,
   caller: string,
-  op: xdr.Operation
-): Promise<{ xdr: string; fee: string }> {
-  const { xdr: preparedXdr, fee } = await prepareSorobanTxInternal(
-    network,
-    caller,
-    op,
-    false
-  );
-  return { xdr: preparedXdr, fee };
+  op: xdr.Operation,
+  options?: PrepareSorobanTxOptions
+): Promise<PreparedSorobanTx> {
+  const {
+    xdr: preparedXdr,
+    fee,
+    restoreRequired,
+    restoreXdr,
+    restoreFee,
+  } = await prepareSorobanTxInternal(network, caller, op, false, options);
+  return {
+    xdr: preparedXdr,
+    fee,
+    ...(restoreRequired !== undefined && { restoreRequired }),
+    ...(restoreXdr !== undefined && { restoreXdr }),
+    ...(restoreFee !== undefined && { restoreFee }),
+  };
 }
 
 /**
@@ -479,44 +563,60 @@ export async function prepareSorobanTx(
 export async function prepareSorobanTxWithResult(
   network: StellarNetwork,
   caller: string,
-  op: xdr.Operation
-): Promise<{ xdr: string; fee: string; simulationResult: string }> {
+  op: xdr.Operation,
+  options?: PrepareSorobanTxOptions
+): Promise<PreparedSorobanTxWithResult> {
   const {
     xdr: preparedXdr,
     fee,
     simulationResult,
-  } = await prepareSorobanTxInternal(network, caller, op, true);
+    restoreRequired,
+    restoreXdr,
+    restoreFee,
+  } = await prepareSorobanTxInternal(network, caller, op, true, options);
   if (simulationResult === undefined) {
     throw new Error("Transaction simulation returned no numeric result");
   }
-  return { xdr: preparedXdr, fee, simulationResult };
+  return {
+    xdr: preparedXdr,
+    fee,
+    simulationResult,
+    ...(restoreRequired !== undefined && { restoreRequired }),
+    ...(restoreXdr !== undefined && { restoreXdr }),
+    ...(restoreFee !== undefined && { restoreFee }),
+  };
 }
 
 async function prepareSorobanTxInternal(
   network: StellarNetwork,
   caller: string,
   op: xdr.Operation,
-  includeSimulationResult: boolean
-): Promise<{ xdr: string; fee: string; simulationResult?: string }> {
+  includeSimulationResult: boolean,
+  options?: PrepareSorobanTxOptions
+): Promise<PreparedSorobanTx & { simulationResult?: string }> {
   const passphrase = passphraseFor(network);
   const server = getRpcServer(network.rpcUrl, 8_000);
-  const [account, inclusionFee] = await Promise.all([
+  const loadAccount = () =>
     withRetry(
       () => withSorobanTimeout(() => server.getAccount(caller)),
       3,
       200,
       (err) => !(err instanceof SorobanTimeoutError)
-    ),
+    );
+
+  const [initialAccount, inclusionFee] = await Promise.all([
+    loadAccount(),
     getInclusionFee(network),
   ]);
-  const tx = new TransactionBuilder(account, {
+  let account = initialAccount;
+  let tx = new TransactionBuilder(account, {
     fee: inclusionFee,
     networkPassphrase: passphrase,
   })
     .addOperation(op)
     .setTimeout(300)
     .build();
-  const sim = await withSorobanTimeout(() => server.simulateTransaction(tx));
+  let sim = await withSorobanTimeout(() => server.simulateTransaction(tx));
   if (rpc.Api.isSimulationError(sim)) {
     const code = leadingContractErrorCode(sim.error);
     if (code !== undefined && VAULT_CONTRACT_ERROR_MESSAGES[code]) {
@@ -528,6 +628,51 @@ async function prepareSorobanTxInternal(
     error.cause = sim.error;
     throw error;
   }
+
+  const restorePreamble = getRestorePreamble(sim);
+  if (restorePreamble) {
+    const restoreTx = buildRestoreFootprintTx(
+      account,
+      passphrase,
+      restorePreamble
+    );
+    const restoreXdr = restoreTx.toEnvelope().toXDR("base64");
+    const restoreFee = restoreTx.fee;
+
+    if (options?.submitRestore) {
+      await options.submitRestore(restoreXdr);
+      account = await loadAccount();
+      tx = new TransactionBuilder(account, {
+        fee: inclusionFee,
+        networkPassphrase: passphrase,
+      })
+        .addOperation(op)
+        .setTimeout(300)
+        .build();
+      sim = await withSorobanTimeout(() => server.simulateTransaction(tx));
+      if (rpc.Api.isSimulationError(sim)) {
+        const code = leadingContractErrorCode(sim.error);
+        if (code !== undefined && VAULT_CONTRACT_ERROR_MESSAGES[code]) {
+          throw new ContractSimulationError(code, sim.error);
+        }
+        const error = new Error(
+          `Simulation failed: ${simErrorMessage(sim.error)}`
+        ) as Error & { cause?: unknown };
+        error.cause = sim.error;
+        throw error;
+      }
+    } else {
+      return {
+        xdr: restoreXdr,
+        fee: restoreFee,
+        restoreRequired: true,
+        restoreXdr,
+        restoreFee,
+        ...(includeSimulationResult ? { simulationResult: "0" } : {}),
+      };
+    }
+  }
+
   const simulatedValue = includeSimulationResult
     ? rpc.Api.isSimulationSuccess(sim) && sim.result
       ? scValToNative(sim.result.retval)
@@ -804,6 +949,10 @@ export function assertSubmittable(
           "Transaction establishes a trustline to an unrecognised issuer"
         );
       }
+    } else if (op.type === "restoreFootprint") {
+      // Permitted so callers can restore archived contract/position entries
+      // before submitting a deposit or withdraw transaction.
+      continue;
     } else {
       throw new Error(
         `Transaction contains a disallowed operation type: ${op.type}`

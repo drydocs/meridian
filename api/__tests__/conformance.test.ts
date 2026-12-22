@@ -127,7 +127,11 @@ vi.mock("@meridian/stellar-sdk-helpers", async (importOriginal) => {
     loadKeeperHeartbeatStore: vi.fn(() => ({})),
     getKeeperHeartbeat: vi.fn(async () => 1700000000000),
     isKeeperHealthy: vi.fn(() => true),
-    KEEPER_SCHEDULE_MS: { accrual: 15 * 60_000, migration: 60 * 60_000 },
+    KEEPER_SCHEDULE_MS: {
+      accrual: 15 * 60_000,
+      migration: 60 * 60_000,
+      ttl: 24 * 60 * 60_000,
+    },
     KNOWN_POOLS: {
       testnet: {
         "meridian-usdc": {

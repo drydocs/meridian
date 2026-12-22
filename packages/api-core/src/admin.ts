@@ -18,7 +18,7 @@ import type { RouteResult } from "./types";
 import { deadlineResult, withUpstreamDeadline } from "./deadline";
 
 export interface KeeperHealthEntry {
-  id: "accrual" | "migration";
+  id: "accrual" | "migration" | "ttl";
   intervalMs: number;
   lastSuccessMs: number | null;
   healthy: boolean;
@@ -37,7 +37,7 @@ export async function handleGetKeeperHealth(): Promise<RouteResult> {
     });
     const now = Date.now();
     const keepers: KeeperHealthEntry[] = await Promise.all(
-      (["accrual", "migration"] as const).map(async (id) => {
+      (["accrual", "migration", "ttl"] as const).map(async (id) => {
         const lastSuccessMs = await getKeeperHeartbeat(
           store,
           id,

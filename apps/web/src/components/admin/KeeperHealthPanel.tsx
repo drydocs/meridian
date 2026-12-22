@@ -11,6 +11,7 @@ const NOW_TICK_MS = 30_000;
 const KEEPER_LABEL_KEY: Record<KeeperHealthEntry["id"], string> = {
   accrual: "admin.keeperHealth.accrual",
   migration: "admin.keeperHealth.migration",
+  ttl: "admin.keeperHealth.ttl",
 };
 
 export function KeeperHealthPanel() {
