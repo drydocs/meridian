@@ -951,7 +951,7 @@ describe("getRpcAdminHistory", () => {
         { type: "scvAddress", value: VAULT_ID },
         { type: "scvSymbol", value: "cancel_migration" },
       ])
-    ).toBe("migration cancelled");
+    ).toBe("Pending migration cancelled");
   });
 
   it("skips a mig_begin event whose value is not a vec", async () => {

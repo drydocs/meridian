@@ -119,12 +119,8 @@ export function summarizeAction(
         ? `Migration cooldown started for ${adapter.slice(0, 8)}...${adapter.slice(-4)}`
         : "Migration cooldown started";
     }
-    case "cancel_migration": {
-      const adapter = params[2]?.value;
-      return typeof adapter === "string"
-        ? `migration to ${adapter.slice(0, 8)}...${adapter.slice(-4)} cancelled`
-        : "migration cancelled";
-    }
+    case "cancel_migration":
+      return "Pending migration cancelled";
     case "rescue_token": {
       const token = params[2]?.value;
       const to = params[3]?.value;
