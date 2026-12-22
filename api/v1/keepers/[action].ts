@@ -26,7 +26,6 @@ import {
   checkRateLimit,
   isCronAuthorized,
   isCronSecretConfigured,
-  requireGetMethod,
   sendResponse,
 } from "../../_lib/middleware.js";
 import { logError } from "../../_lib/logger.js";
@@ -48,7 +47,6 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
   if (action === "health") {
     if (applyCors(req, res)) return;
-    if (requireGetMethod(req, res)) return;
     try {
       if (!(await checkRateLimit(req, res, { route: "read" }))) return;
     } catch (err) {

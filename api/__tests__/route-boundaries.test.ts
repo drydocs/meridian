@@ -582,14 +582,17 @@ const PUBLIC_ROUTES: PublicRouteSpec[] = [
     fastify: GET_OK_BOTH,
   },
   {
-    // Difference: Vercel guards `action === "health"` with 405 + Allow: GET;
-    // Fastify only registers GET on `/api/v1/keepers/health` and returns 404
-    // for other verbs.
+    // Difference: Vercel's `action === "health"` branch does not check the
+    // method, so other verbs run the same handler and return 200; Fastify only
+    // registers GET on `/api/v1/keepers/health` and returns 404 for other verbs.
     name: "GET /api/v1/keepers/health",
     method: "GET",
     url: "/api/v1/keepers/health",
     unsupportedMethod: "POST",
-    vercel: GET_OK_BOTH,
+    vercel: {
+      ...GET_OK_BOTH,
+      unsupportedMethod: { status: 200 },
+    },
     fastify: {
       ...GET_OK_BOTH,
       unsupportedMethod: { status: 404, errorCode: "NOT_FOUND" },
