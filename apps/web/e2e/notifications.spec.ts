@@ -141,6 +141,9 @@ test.describe("Notification Centre E2E (#1636)", () => {
   test("a second poll with the same event adds no duplicate", async ({
     page,
   }) => {
+    // The notification poll runs every 60 seconds, so the test needs more
+    // time than the default 30 second limit.
+    test.setTimeout(90_000);
     await page.route("**/api/v1/vaults?view=events*", async (route) => {
       await route.fulfill({
         status: 200,
@@ -152,8 +155,11 @@ test.describe("Notification Centre E2E (#1636)", () => {
     await page.goto("./notifications");
     await expect(page.getByTestId("notification-item")).toHaveCount(1);
 
-    // Reload / trigger a second poll with the identical fixture response.
-    await page.reload();
+    // Wait for the next events response from the poll, which sends the same
+    // fixture again.
+    await page.waitForResponse("**/api/v1/vaults?view=events*", {
+      timeout: 75_000,
+    });
     await expect(page.getByTestId("notification-item")).toHaveCount(1);
   });
 
