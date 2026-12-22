@@ -3,6 +3,7 @@ import { renderHook, act } from "@testing-library/react";
 import { APP_NETWORK, STELLAR_NETWORKS } from "@meridian/shared";
 import { useSignAndSubmit } from "../../hooks/useSignAndSubmit";
 import { useWalletStore } from "../../store/wallet";
+import { Account, Operation, TransactionBuilder } from "@stellar/stellar-sdk";
 
 const KEY = "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5";
 
@@ -34,7 +35,10 @@ vi.mock("../../lib/api", () => ({
 
 import { api } from "../../lib/api";
 import { wallet, WalletCancelledError } from "../../lib/wallet";
-import { WALLET_DISCONNECTED_ERROR } from "../../lib/errorMapper";
+import {
+  ReviewExpiredError,
+  WALLET_DISCONNECTED_ERROR,
+} from "../../lib/errorMapper";
 
 describe("useSignAndSubmit (#965)", () => {
   beforeEach(() => {
@@ -321,5 +325,66 @@ describe("useSignAndSubmit — cancellation", () => {
 
       expect(result.current.awaitingMobileWallet).toBe(false);
     });
+  });
+});
+
+describe("useSignAndSubmit expiry guard (#1648)", () => {
+  // An unsigned transaction whose `maxTime` is `secondsFromNow` away.
+  function buildXdr(secondsFromNow: number): string {
+    const maxTime = Math.floor(Date.now() / 1000) + secondsFromNow;
+    return new TransactionBuilder(new Account(KEY, "0"), {
+      fee: "100",
+      networkPassphrase: APP_NETWORK.passphrase,
+      timebounds: { minTime: 0, maxTime },
+    })
+      .addOperation(Operation.bumpSequence({ bumpTo: "1" }))
+      .build()
+      .toXDR();
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(wallet.sign).mockImplementation(async () => "SIGNED_XDR");
+    vi.mocked(wallet.isAuthorized).mockResolvedValue(true);
+    vi.mocked(wallet.getNetwork!).mockResolvedValue(APP_NETWORK.network);
+    useWalletStore.setState({
+      publicKey: KEY,
+      connected: true,
+      network: APP_NETWORK.network,
+      walletNetwork: APP_NETWORK.network,
+    });
+  });
+
+  it.each([5, -30])(
+    "refuses to sign a transaction expiring in %is, without opening the wallet",
+    async (seconds) => {
+      const { result } = renderHook(() => useSignAndSubmit());
+
+      const err = await result.current
+        .signAndSubmit(buildXdr(seconds))
+        .catch((e: unknown) => e);
+
+      expect(err).toBeInstanceOf(ReviewExpiredError);
+      expect(err).toHaveProperty("code", "TX_EXPIRED");
+      expect(wallet.sign).not.toHaveBeenCalled();
+      expect(api.submitTx).not.toHaveBeenCalled();
+    }
+  );
+
+  it("signs and submits a transaction with time to spare", async () => {
+    const { result } = renderHook(() => useSignAndSubmit());
+
+    await expect(result.current.signAndSubmit(buildXdr(300))).resolves.toBe(
+      "TX_HASH"
+    );
+    expect(wallet.sign).toHaveBeenCalledOnce();
+    expect(api.submitTx).toHaveBeenCalledWith({ xdr: "SIGNED_XDR" });
+  });
+
+  it("leaves a transaction it cannot decode to the network", async () => {
+    const { result } = renderHook(() => useSignAndSubmit());
+
+    await expect(result.current.signAndSubmit("XDR")).resolves.toBe("TX_HASH");
+    expect(wallet.sign).toHaveBeenCalledOnce();
   });
 });
