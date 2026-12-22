@@ -697,7 +697,8 @@ describe("runKeeperDoctor default Horizon balance loader", () => {
 });
 
 describe("runKeeperDoctor (alert)", () => {
-  const webhookUrl = "https://hooks.example.com/services/T000/B000/SECRETTOKEN123";
+  const webhookUrl =
+    "https://hooks.example.com/services/T000/B000/SECRETTOKEN123";
   const webhookSecret = "super-secret-signing-key-123456";
   const upstashToken = "upstash-secret-token-xyz";
 
@@ -812,9 +813,9 @@ describe("runKeeperDoctor (alert)", () => {
 
     expect(report.ok).toBe(true);
     expect(fetchImpl).toHaveBeenCalledTimes(1);
-    expect(
-      report.checks.find((c) => c.id === "webhook_probe")?.status
-    ).toBe("pass");
+    expect(report.checks.find((c) => c.id === "webhook_probe")?.status).toBe(
+      "pass"
+    );
     const serialized = JSON.stringify(report);
     expect(serialized).not.toContain(webhookUrl);
     expect(serialized).not.toContain(webhookSecret);

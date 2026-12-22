@@ -69,7 +69,13 @@ describe("handleGetKeeperHealth", () => {
     const store = createInMemoryKeeperHeartbeatStore();
     const logger = { info: vi.fn(), warn: vi.fn(), error: vi.fn() };
     const t0 = 1_700_000_000_000;
-    await recordKeeperHeartbeat(store, "alert", APP_NETWORK.network, logger, t0);
+    await recordKeeperHeartbeat(
+      store,
+      "alert",
+      APP_NETWORK.network,
+      logger,
+      t0
+    );
     await recordKeeperHeartbeat(
       store,
       "snapshot",
@@ -93,7 +99,11 @@ describe("handleGetKeeperHealth", () => {
     });
     const freshKeepers = (
       fresh.body as {
-        keepers: Array<{ id: string; lastSuccessMs: number | null; healthy: boolean }>;
+        keepers: Array<{
+          id: string;
+          lastSuccessMs: number | null;
+          healthy: boolean;
+        }>;
       }
     ).keepers;
     expect(freshKeepers.map((k) => k.id)).toEqual([
@@ -121,7 +131,9 @@ describe("handleGetKeeperHealth", () => {
         keepers: Array<{ id: string; healthy: boolean }>;
       }
     ).keepers;
-    expect(staleAlertKeepers.find((k) => k.id === "alert")?.healthy).toBe(false);
+    expect(staleAlertKeepers.find((k) => k.id === "alert")?.healthy).toBe(
+      false
+    );
     expect(staleAlertKeepers.find((k) => k.id === "snapshot")?.healthy).toBe(
       true
     );

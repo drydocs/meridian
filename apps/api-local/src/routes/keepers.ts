@@ -31,7 +31,9 @@ export const keepersRoute: FastifyPluginAsync = async (app) => {
     if (!isCronSecretConfiguredEnv()) {
       return reply.code(503).send({ error: "CRON_SECRET is not configured" });
     }
-    if (!isCronAuthorizationValid(authorizationHeader(req.headers.authorization))) {
+    if (
+      !isCronAuthorizationValid(authorizationHeader(req.headers.authorization))
+    ) {
       return reply.code(401).send({ error: "Unauthorized" });
     }
     const result = await handleGetKeeperPlan();
@@ -46,7 +48,9 @@ export const keepersRoute: FastifyPluginAsync = async (app) => {
     if (!isCronSecretConfiguredEnv()) {
       return reply.code(503).send({ error: "CRON_SECRET is not configured" });
     }
-    if (!isCronAuthorizationValid(authorizationHeader(req.headers.authorization))) {
+    if (
+      !isCronAuthorizationValid(authorizationHeader(req.headers.authorization))
+    ) {
       return reply.code(401).send({ error: "Unauthorized" });
     }
     const query = (req.query ?? {}) as {

@@ -186,8 +186,7 @@ function collectSecrets(
 
 function scrubSecret(text: string, secrets?: string | string[]): string {
   let sanitized = text;
-  const list =
-    typeof secrets === "string" ? [secrets] : (secrets ?? []);
+  const list = typeof secrets === "string" ? [secrets] : (secrets ?? []);
   for (const secret of list) {
     if (secret && secret.length > 0) {
       sanitized = sanitized.split(secret).join("[REDACTED]");
@@ -875,7 +874,8 @@ function checkAlertWebhookUrl(env: Record<string, string | undefined>): {
       check: {
         id: "webhook_url",
         status: "blocked",
-        summary: "Alert webhook URL (MERIDIAN_ALERT_WEBHOOK_URL) is not configured",
+        summary:
+          "Alert webhook URL (MERIDIAN_ALERT_WEBHOOK_URL) is not configured",
         remediation:
           "Set MERIDIAN_ALERT_WEBHOOK_URL to a valid https:// webhook URL.",
       },
@@ -1056,12 +1056,9 @@ async function checkHorizonCursorRead(options: {
       : await withRaceTimeout(
           async () => {
             const horizon: Horizon.Server = buildHorizonServer(options.network);
-            const page = await horizon
-              .ledgers()
-              .order("desc")
-              .limit(1)
-              .call();
-            const first = page.records?.[0] as { sequence?: number } | undefined;
+            const page = await horizon.ledgers().order("desc").limit(1).call();
+            const first = page.records?.[0] as
+              { sequence?: number } | undefined;
             return {
               ...(typeof first?.sequence === "number" && {
                 latestLedger: first.sequence,
@@ -1109,7 +1106,8 @@ async function checkAlertWebhookProbe(options: {
       id: "webhook_probe",
       status: "blocked",
       summary: "Cannot send test webhook until webhook_url passes",
-      remediation: "Configure a valid https:// MERIDIAN_ALERT_WEBHOOK_URL first.",
+      remediation:
+        "Configure a valid https:// MERIDIAN_ALERT_WEBHOOK_URL first.",
     };
   }
   const message = "[meridian] keeper doctor webhook probe";

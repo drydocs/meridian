@@ -2112,7 +2112,8 @@ describe("GET/POST /api/v1/keepers/doctor", () => {
       expect(disabledRes.body).toMatchObject({ status: "disabled" });
       expect(recordKeeperHeartbeat).not.toHaveBeenCalled();
 
-      process.env.MERIDIAN_ALERT_WEBHOOK_URL = "https://hooks.example.com/alert";
+      process.env.MERIDIAN_ALERT_WEBHOOK_URL =
+        "https://hooks.example.com/alert";
       const okRes = makeRes();
       await keepersHandler(
         fakeReq({
