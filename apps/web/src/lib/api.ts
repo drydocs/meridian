@@ -4,6 +4,7 @@ import type {
   GovernanceState,
   PositionInfo,
   TreasurySummary,
+  VaultEvent,
 } from "@meridian/stellar-sdk-helpers";
 import {
   reportError,
@@ -57,6 +58,27 @@ export interface VaultState {
   totalShares: number;
   totalAssets: number;
   paused: boolean;
+}
+
+type DistributiveOmit<T, K extends PropertyKey> = T extends unknown
+  ? Omit<T, K>
+  : never;
+
+export type SerializedVaultEvent = DistributiveOmit<VaultEvent, "timestamp"> & {
+  timestamp?: string | Date | null;
+};
+
+export interface VaultEventsResponse {
+  vaultId?: string;
+  events: SerializedVaultEvent[];
+  nextCursor?: string | null;
+  latestLedger?: number | null;
+}
+
+export interface GetVaultEventsParams {
+  vaultId: string;
+  fromLedger?: number;
+  account?: string;
 }
 
 const API_BASE = import.meta.env.VITE_API_URL ?? "";
@@ -355,4 +377,14 @@ export const api = {
       }>;
       updatedAt: string;
     }>(`/api/v1/vaults?view=history&vaultId=${encodeURIComponent(vaultId)}`),
+  getVaultEvents: ({ vaultId, fromLedger, account }: GetVaultEventsParams) => {
+    const params = new URLSearchParams({ view: "events", vaultId });
+    if (fromLedger !== undefined) {
+      params.set("fromLedger", String(fromLedger));
+    }
+    if (account !== undefined) {
+      params.set("account", account);
+    }
+    return apiFetch<VaultEventsResponse>(`/api/v1/vaults?${params.toString()}`);
+  },
 };
