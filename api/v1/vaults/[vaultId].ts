@@ -51,7 +51,4 @@ async function handleVaultDetail(
   sendResponse(req, res, result.status, result.body);
 }
 
-export default defineReadHandler(
-  "/api/v1/vaults/{vaultId}",
-  handleVaultDetail
-);
+export default defineReadHandler("/api/v1/vaults/{vaultId}", handleVaultDetail);
