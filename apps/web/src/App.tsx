@@ -10,6 +10,7 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { createQueryClient, setQueryClient } from "./lib/queryClient";
 import { VaultPanel } from "./components/dashboard/VaultPanel";
 import { WalletConnect } from "./components/onboarding/WalletConnect";
+import { NotificationBell } from "./components/ui/NotificationBell";
 import { Toasts } from "./components/ui/Toasts";
 import { ErrorBoundary } from "./components/ui/ErrorBoundary";
 import { APP_NETWORK } from "@meridian/shared";
@@ -178,6 +179,7 @@ function Dashboard({ online }: { online: boolean }) {
               >
                 <Bell aria-hidden="true" size={18} />
               </a>
+              <NotificationBell />
               <button
                 onClick={toggleLanguage}
                 className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-gray-700 bg-paper/[0.04] text-xs font-semibold text-gray-300 hover:text-paper hover:border-gray-600 transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-settled focus-visible:outline-none"

@@ -430,6 +430,67 @@
     }
   },
 
+  "notifications": {
+    "title": "Notifications",
+    "bellAriaLabel_zero": "Notifications, no unread",
+    "bellAriaLabel_one": "Notifications, {{count}} unread",
+    "bellAriaLabel_other": "Notifications, {{count}} unread",
+    "markAllRead": "Mark all as read",
+    "viewAll": "View all",
+    "empty": "No notifications yet.",
+    "viewTx": "View tx",
+    "fallbackVaultName": "the vault",
+    "criticalAnnouncement": "Critical alert. {{title}}. {{body}}",
+    "time": {
+      "justNow": "Just now",
+      "minutesAgo_one": "{{count}} minute ago",
+      "minutesAgo_other": "{{count}} minutes ago",
+      "hoursAgo_one": "{{count}} hour ago",
+      "hoursAgo_other": "{{count}} hours ago",
+      "daysAgo_one": "{{count}} day ago",
+      "daysAgo_other": "{{count}} days ago"
+    },
+    "severity": {
+      "info": "Info",
+      "warning": "Warning",
+      "critical": "Critical"
+    },
+    "kinds": {
+      "vault_paused": {
+        "title": "Vault paused",
+        "body": "Deposits to {{vaultName}} are paused until an admin resumes the vault."
+      },
+      "vault_resumed": {
+        "title": "Vault resumed",
+        "body": "Deposits to {{vaultName}} are open again."
+      },
+      "migration_started": {
+        "title": "Adapter migration started",
+        "body": "{{vaultName}} scheduled a migration to adapter {{newAdapter}} at ledger {{earliestLedger}}."
+      },
+      "migration_completed": {
+        "title": "Adapter migration completed",
+        "body": "{{vaultName}} migrated from {{oldAdapter}} to {{newAdapter}}."
+      },
+      "adapter_changed": {
+        "title": "Vault adapter updated",
+        "body": "{{vaultName}} now routes through adapter {{newAdapter}}."
+      },
+      "admin_changed": {
+        "title": "Vault admin updated",
+        "body": "Admin control for {{vaultName}} moved to {{newAdmin}}."
+      },
+      "deposit_confirmed": {
+        "title": "Deposit confirmed",
+        "body": "Deposited {{amount}} USDC into {{vaultName}}."
+      },
+      "withdraw_confirmed": {
+        "title": "Withdrawal confirmed",
+        "body": "Withdrew {{amount}} USDC from {{vaultName}}."
+      }
+    }
+  },
+
   "a11y": {
     "titles": {
       "dashboard": "Dashboard — Meridian",
