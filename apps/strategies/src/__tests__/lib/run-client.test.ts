@@ -97,10 +97,16 @@ describe("createRunClient & run.worker", () => {
     if (!outcome.ok) return;
 
     // toEqual cannot see FixedPointDecimal values (private #stroops), so compare serialized records.
-    const { id: _workerId, createdAt: _workerCreatedAt, ...workerRecord } =
-      serializeRecord(outcome.record);
-    const { id: _directId, createdAt: _directCreatedAt, ...directRecord } =
-      serializeRecord(createRunRecord(direct.run));
+    const {
+      id: _workerId,
+      createdAt: _workerCreatedAt,
+      ...workerRecord
+    } = serializeRecord(outcome.record);
+    const {
+      id: _directId,
+      createdAt: _directCreatedAt,
+      ...directRecord
+    } = serializeRecord(createRunRecord(direct.run));
     expect(workerRecord).toEqual(directRecord);
     client.dispose();
   });
