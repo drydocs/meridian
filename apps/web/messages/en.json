@@ -18,6 +18,18 @@
     "chooseWallet": "Choose a wallet",
     "installed": "Installed",
     "install": "Install",
+    "openWalletApp": "Open wallet app",
+    "pairingTitle": "Scan to connect",
+    "pairingDescription": "Scan this QR code with your mobile wallet app to connect.",
+    "pairingQrAlt": "WalletConnect pairing QR code",
+    "pairingCopyLink": "Copy link",
+    "pairingLinkCopied": "Pairing link copied",
+    "pairingCopyFailed": "Failed to copy pairing link",
+    "pairingCancel": "Cancel",
+    "confirmInWalletApp": "Confirm the transaction in your wallet app.",
+    "signRejected": "You rejected the transaction in your wallet app.",
+    "chainUnsupported": "Your wallet app does not support this Stellar network.",
+    "sessionExpired": "Your wallet session expired. Reconnect and try again.",
     "timedOut": "Wallet did not respond",
     "timedOutHint": "The wallet window may be behind your browser. Check for it and try again.",
     "accountChanged": "Wallet account switched to {{address}}",
@@ -151,7 +163,8 @@
     "fundingWallet": "Funding testnet wallet with Blend test USDC...",
     "walletFunded": "Testnet wallet funded",
     "faucetFailed": "Failed to fund testnet wallet",
-    "faucetTimeout": "Faucet request timed out"
+    "faucetTimeout": "Faucet request timed out",
+    "accountCheckFailed": "Couldn't check your account on Stellar. Please try again."
   },
 
   "common": {
@@ -179,6 +192,9 @@
       "title": "Keeper Health",
       "accrual": "Accrual Keeper",
       "migration": "Migration Keeper",
+      "alert": "Alert Keeper",
+      "snapshot": "Snapshot Keeper",
+      "ttl": "TTL Keeper",
       "healthy": "Healthy",
       "stalled": "Stalled",
       "lastRun": "Last run",
@@ -186,6 +202,61 @@
       "interval": "Every {{interval}}",
       "overdueBy": "Overdue by {{duration}}",
       "loadError": "Couldn't load keeper health."
+    },
+    "governance": {
+      "title": "Governance",
+      "loadError": "Couldn't load governance state.",
+      "migration": "Pending migration",
+      "noMigration": "No migration is pending.",
+      "status": {
+        "cooling": "Cooling down",
+        "ready": "Ready to execute"
+      },
+      "unrecognised": "This target is not one of the configured adapters. If you did not start this migration, cancel it and follow the incident response guide.",
+      "target": "Target adapter",
+      "snapshotAssets": "Target assets at snapshot (USDC)",
+      "executableLedger": "Executable from ledger",
+      "remaining": "Time remaining",
+      "remainingValue": "{{ledgers}} ledgers (about {{duration}})",
+      "readyNow": "The cooldown has passed. The migration can be executed now.",
+      "pendingAdmin": "Pending admin nominee",
+      "none": "None",
+      "totalDepositCap": "Total deposit cap (USDC)",
+      "depositCap": "Deposit cap (USDC)",
+      "uncapped": "Uncapped",
+      "cancel": "Cancel migration",
+      "confirmCancelPrompt": "Cancelling clears the pending migration. A new one must be started, and wait out the cooldown again, before the vault can move.",
+      "typeToConfirm": "Type {{text}} to confirm.",
+      "buildingTx": "Preparing the transaction...",
+      "signingTx": "Waiting for your wallet to sign...",
+      "cancelSuccess": "The migration was cancelled.",
+      "viewTx": "View transaction",
+      "close": "Close",
+      "cancelFailed": "The cancel transaction failed. Try again."
+    },
+    "treasury": {
+      "title": "Treasury Fees",
+      "treasury": "Treasury address",
+      "balance": "Treasury mUSDC balance",
+      "feeTotal": "Fees (USDC)",
+      "sharesTotal": "Treasury shares (mUSDC)",
+      "loadError": "Couldn't load treasury fees.",
+      "empty": "No performance fee events in this range.",
+      "loadMore": "Load more events",
+      "exporting": "Preparing CSV...",
+      "exportFailed": "Couldn't load every fee row, so no CSV was downloaded. Try again.",
+      "downloadCsv": "Download CSV",
+      "mismatchWarning_one": "{{count}} fee event was paid to an address that is not the current treasury.",
+      "mismatchWarning_other": "{{count}} fee events were paid to an address that is not the current treasury.",
+      "mismatchBadge": "Not current treasury",
+      "columns": {
+        "ledger": "Ledger",
+        "tx": "Transaction",
+        "caller": "Caller",
+        "treasury": "Treasury",
+        "fee": "Fee",
+        "shares": "Shares"
+      }
     },
     "vaultState": {
       "title": "Vault State",
@@ -241,6 +312,12 @@
     "withdrawalSlippage": "Withdrawal returned less than your minimum. Adjust slippage tolerance and retry.",
     "maxSharesExceeded": "That USDC amount needs more shares than the maximum allows. Try a smaller amount or try again.",
     "depositCapExceeded": "This deposit would exceed the vault's deposit cap. Try a smaller amount.",
+    "txExpired": "The transaction expired before it was submitted. Review it again to build a new one.",
+    "txStale": "Your account changed after this transaction was built. Review it again to build a new one.",
+    "txFeeTooLow": "The network fee was too low for current demand. Review it again to build a new one with an updated fee.",
+    "txNoXlm": "Your account doesn't have enough XLM to pay the network fee. Add XLM and try again.",
+    "txFailed": "The transaction failed on the network ({{resultCode}}).",
+    "reviewExpired": "Review expired, rebuilding",
     "adapterLiquidityInsufficient": "The underlying yield protocol doesn't have enough available liquidity for this withdrawal right now. Try a smaller amount or check back shortly.",
     "slippageExceeded": "Slippage tolerance exceeded. Adjust slippage tolerance and retry.",
     "missingUsdcTrustline": "Your wallet is missing the USDC trustline. Add it and try again.",
@@ -278,8 +355,10 @@
     "addresses": {
       "title": "Contract Addresses",
       "vault": "Vault",
+      "vaultForAsset": "{{asset}} Vault",
       "adapter": "Adapter",
       "musdc": "mUSDC",
+      "shareTokenForAsset": "m{{asset}}",
       "usdc": "USDC",
       "eurc": "EURC",
       "notDeployed": "Not yet deployed",
@@ -310,6 +389,67 @@
       "pending": "Pending",
       "confirmed": "Confirmed",
       "failed": "Failed"
+    }
+  },
+
+  "notifications": {
+    "title": "Notifications",
+    "bellAriaLabel_zero": "Notifications, no unread",
+    "bellAriaLabel_one": "Notifications, {{count}} unread",
+    "bellAriaLabel_other": "Notifications, {{count}} unread",
+    "markAllRead": "Mark all as read",
+    "viewAll": "View all",
+    "empty": "No notifications yet.",
+    "viewTx": "View tx",
+    "fallbackVaultName": "the vault",
+    "criticalAnnouncement": "Critical alert. {{title}}. {{body}}",
+    "time": {
+      "justNow": "Just now",
+      "minutesAgo_one": "{{count}} minute ago",
+      "minutesAgo_other": "{{count}} minutes ago",
+      "hoursAgo_one": "{{count}} hour ago",
+      "hoursAgo_other": "{{count}} hours ago",
+      "daysAgo_one": "{{count}} day ago",
+      "daysAgo_other": "{{count}} days ago"
+    },
+    "severity": {
+      "info": "Info",
+      "warning": "Warning",
+      "critical": "Critical"
+    },
+    "kinds": {
+      "vault_paused": {
+        "title": "Vault paused",
+        "body": "Deposits to {{vaultName}} are paused until an admin resumes the vault."
+      },
+      "vault_resumed": {
+        "title": "Vault resumed",
+        "body": "Deposits to {{vaultName}} are open again."
+      },
+      "migration_started": {
+        "title": "Adapter migration started",
+        "body": "{{vaultName}} scheduled a migration to adapter {{newAdapter}} at ledger {{earliestLedger}}."
+      },
+      "migration_completed": {
+        "title": "Adapter migration completed",
+        "body": "{{vaultName}} migrated from {{oldAdapter}} to {{newAdapter}}."
+      },
+      "adapter_changed": {
+        "title": "Vault adapter updated",
+        "body": "{{vaultName}} now routes through adapter {{newAdapter}}."
+      },
+      "admin_changed": {
+        "title": "Vault admin updated",
+        "body": "Admin control for {{vaultName}} moved to {{newAdmin}}."
+      },
+      "deposit_confirmed": {
+        "title": "Deposit confirmed",
+        "body": "Deposited {{amount}} USDC into {{vaultName}}."
+      },
+      "withdraw_confirmed": {
+        "title": "Withdrawal confirmed",
+        "body": "Withdrew {{amount}} USDC from {{vaultName}}."
+      }
     }
   },
 

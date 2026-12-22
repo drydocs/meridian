@@ -106,8 +106,10 @@ The frontend and API discover the vault and mUSDC contract addresses from two pl
 KNOWN_POOLS.testnet["meridian-usdc"].contractId = "..."; // VAULT_CONTRACT_ID
 
 // packages/shared/src/constants.ts
-CONTRACT_ADDRESSES.testnet.vault = "..."; // VAULT_CONTRACT_ID
-CONTRACT_ADDRESSES.testnet.musdc = "..."; // MUSDC_CONTRACT_ID
+VAULT_REGISTRY.testnet.USDC = {
+  vault: "...", // VAULT_CONTRACT_ID
+  shareToken: "...", // MUSDC_CONTRACT_ID
+};
 ```
 
 Review and commit the generated `packages/shared/deployed-contracts.json` change with these address updates. Then run `pnpm verify:contracts -- --live`; it checks the manifest against live bytecode, admin, treasury, USDC, mUSDC, adapter wiring, and pause state.
