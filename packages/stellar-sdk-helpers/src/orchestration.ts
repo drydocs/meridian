@@ -1,6 +1,12 @@
 import { Address, nativeToScVal } from "@stellar/stellar-sdk";
 import { toBigInt } from "./internal";
-import { simulateContractCall, simulateView, toStroops } from "./tx";
+import {
+  simulateContractCall,
+  simulateView,
+  toStroops,
+  type PrepareSorobanTxOptions,
+  type PreparedSorobanTxWithResult,
+} from "./tx";
 import { sharesBurnedFromSimulation } from "./vault-events";
 import {
   buildCoordinatorDepositTx,
@@ -48,14 +54,16 @@ export async function buildDepositTx(
   walletAddress: string,
   amount: string,
   network: StellarNetwork,
-  minSharesOut: string = "0"
-): Promise<{ xdr: string; fee: string; simulationResult: string }> {
+  minSharesOut: string = "0",
+  options?: PrepareSorobanTxOptions
+): Promise<PreparedSorobanTxWithResult> {
   const entry = resolveVaultEntry(vaultId, network);
   return buildCoordinatorDepositTx(
     { contractId: entry.contractId, network },
     walletAddress,
     toStroops(amount),
-    toStroops(minSharesOut)
+    toStroops(minSharesOut),
+    options
   );
 }
 
@@ -71,14 +79,16 @@ export async function buildWithdrawTx(
   walletAddress: string,
   shares: string,
   network: StellarNetwork,
-  minUsdcOut: string = "0"
-): Promise<{ xdr: string; fee: string; simulationResult: string }> {
+  minUsdcOut: string = "0",
+  options?: PrepareSorobanTxOptions
+): Promise<PreparedSorobanTxWithResult> {
   const entry = resolveVaultEntry(vaultId, network);
   return buildCoordinatorWithdrawTx(
     { contractId: entry.contractId, network },
     walletAddress,
     toStroops(shares),
-    toStroops(minUsdcOut)
+    toStroops(minUsdcOut),
+    options
   );
 }
 
@@ -93,14 +103,16 @@ export async function buildWithdrawAssetsTx(
   walletAddress: string,
   assets: string,
   maxSharesIn: string,
-  network: StellarNetwork
-): Promise<{ xdr: string; fee: string; simulationResult: string }> {
+  network: StellarNetwork,
+  options?: PrepareSorobanTxOptions
+): Promise<PreparedSorobanTxWithResult> {
   const entry = resolveVaultEntry(vaultId, network);
   return buildCoordinatorWithdrawAssetsTx(
     { contractId: entry.contractId, network },
     walletAddress,
     toStroops(assets),
-    toStroops(maxSharesIn)
+    toStroops(maxSharesIn),
+    options
   );
 }
 

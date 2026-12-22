@@ -4,11 +4,14 @@ import {
   isAlertKeeperConfigured,
   loadAlertStateStore,
   isMigrationKeeperConfigured,
+  isTtlKeeperConfigured,
   loadAlertKeeperConfig,
   loadBlendAccrualKeeperConfig,
   loadKeeperHeartbeatStore,
+  loadKeeperStateStore,
   loadMigrationKeeperConfig,
   loadPositionSnapshotStore,
+  loadTtlKeeperConfig,
   recordKeeperHeartbeat,
   redactedErrorMessage,
   runAlertKeeper,
@@ -17,6 +20,7 @@ import {
   resolvePositions,
   runMigrationKeeper,
   runPositionSnapshotKeeper,
+  runTtlKeeper,
   planMigrationKeeper,
 } from "@meridian/stellar-sdk-helpers";
 import { handleGetKeeperHealth } from "@meridian/api-core";
@@ -66,6 +70,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     action !== "rebalance" &&
     action !== "alert" &&
     action !== "snapshot" &&
+    action !== "ttl" &&
     action !== "plan" &&
     action !== "doctor"
   ) {
@@ -122,10 +127,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       ? req.query.keeper[0]
       : req.query.keeper;
     const keeper = rawKeeper ?? "migration";
-    if (keeper !== "migration" && keeper !== "accrual") {
-      return res
-        .status(400)
-        .json({ error: "Invalid keeper; expected 'migration' or 'accrual'" });
+    if (keeper !== "migration" && keeper !== "accrual" && keeper !== "ttl") {
+      return res.status(400).json({
+        error: "Invalid keeper; expected 'migration', 'accrual', or 'ttl'",
+      });
     }
     try {
       const report = await runKeeperDoctor({
@@ -194,6 +199,47 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       return sendResponse(req, res, status, result);
     } catch (err) {
       logError("snapshot_keeper.failed", req, err);
+      return sendResponse(req, res, 500, { error: redactedErrorMessage(err) });
+    }
+  }
+
+  if (action === "ttl") {
+    if (!isTtlKeeperConfigured(process.env)) {
+      return sendResponse(req, res, 200, {
+        status: "disabled",
+        message: "MERIDIAN_KEEPER_SECRET_KEY is not configured",
+      });
+    }
+    try {
+      const config = loadTtlKeeperConfig(process.env);
+      const snapshotStore = loadPositionSnapshotStore(process.env, {
+        logger: consoleLogger,
+      });
+      const stateStore = loadKeeperStateStore(process.env, {
+        keeper: "ttl",
+        requireShared: false,
+        logger: consoleLogger,
+      });
+      const result = await runTtlKeeper(config, {
+        snapshotStore,
+        stateStore,
+        logger: consoleLogger,
+      });
+      const status = result.failures.length > 0 ? 500 : 200;
+      if (result.failures.length === 0) {
+        const heartbeatStore = loadKeeperHeartbeatStore(process.env, {
+          logger: consoleLogger,
+        });
+        await recordKeeperHeartbeat(
+          heartbeatStore,
+          "ttl",
+          APP_NETWORK.network,
+          consoleLogger
+        );
+      }
+      return sendResponse(req, res, status, result);
+    } catch (err) {
+      logError("ttl_keeper.failed", req, err);
       return sendResponse(req, res, 500, { error: redactedErrorMessage(err) });
     }
   }
