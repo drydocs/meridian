@@ -8,7 +8,11 @@ import { APP_NETWORK } from "@meridian/shared";
 import { useWalletConnect } from "../../hooks/useWalletConnect";
 import { useRiskDisclosure } from "../../hooks/useRiskDisclosure";
 import { useUsdcBalance } from "../../hooks/useUsdcBalance";
-import { getWalletMeta, hasAcceptedRiskDisclosure } from "../../lib/wallet";
+import {
+  getWalletConnectSessionTopic,
+  getWalletMeta,
+  hasAcceptedRiskDisclosure,
+} from "../../lib/wallet";
 import { PositionSummary } from "./PositionSummary";
 import { PositionPnlCard } from "./PositionPnlCard";
 import { DepositTab } from "./DepositTab";
@@ -93,8 +97,22 @@ export function VaultPanel() {
     isDepositing,
     isWithdrawing,
     isSigning,
+    awaitingMobileWallet,
     cancelPending,
   } = useVaultActions();
+
+  const isTouchDevice =
+    typeof window !== "undefined" &&
+    typeof window.matchMedia === "function" &&
+    window.matchMedia("(pointer: coarse)").matches;
+  const walletConnectTopic = isTouchDevice
+    ? getWalletConnectSessionTopic()
+    : null;
+  const openMobileWalletApp = walletConnectTopic
+    ? () => {
+        window.location.href = `wc:${walletConnectTopic}@2`;
+      }
+    : undefined;
   const reviewOpen = useTransactionReviewStore((s) => s.request !== null);
 
   const [tab, setTab] = useState<Tab>("deposit");
@@ -521,6 +539,23 @@ export function VaultPanel() {
                   isBalanceError={balanceError}
                   onRetryBalance={refetchBalance}
                 />
+                {isDepositing && awaitingMobileWallet && (
+                  <Notice
+                    tone="info"
+                    glyph="partial"
+                    role="status"
+                    testId="mobile-wallet-notice"
+                    className="mt-4"
+                    actionLabel={
+                      walletConnectTopic
+                        ? t("walletConnect.openWalletApp")
+                        : undefined
+                    }
+                    onAction={openMobileWalletApp}
+                  >
+                    {t("walletConnect.confirmInWalletApp")}
+                  </Notice>
+                )}
               </>
             ) : heldPositions.length === 0 ? (
               <p className="text-sm text-gray-400 py-2">
@@ -570,6 +605,22 @@ export function VaultPanel() {
                     </div>
                   );
                 })}
+                {isWithdrawing && awaitingMobileWallet && (
+                  <Notice
+                    tone="info"
+                    glyph="partial"
+                    role="status"
+                    testId="mobile-wallet-notice"
+                    actionLabel={
+                      walletConnectTopic
+                        ? t("walletConnect.openWalletApp")
+                        : undefined
+                    }
+                    onAction={openMobileWalletApp}
+                  >
+                    {t("walletConnect.confirmInWalletApp")}
+                  </Notice>
+                )}
               </div>
             )}
           </div>
@@ -582,7 +633,9 @@ export function VaultPanel() {
         )}
         {reviewOpen && (
           <Suspense fallback={null}>
-            <TransactionSimulationDialog />
+            <TransactionSimulationDialog
+              awaitingMobileWallet={awaitingMobileWallet}
+            />
           </Suspense>
         )}
       </div>
