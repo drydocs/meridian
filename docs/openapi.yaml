@@ -830,6 +830,24 @@ paths:
         - Keepers
       security:
         - cronBearer: []
+      parameters:
+        - name: keeper
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - migration
+              - accrual
+              - alert
+              - snapshot
+        - name: probe
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - webhook
       responses:
         "200":
           description: Keeper run completed
@@ -837,6 +855,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/KeeperRunResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "405":
@@ -856,6 +876,24 @@ paths:
         - Keepers
       security:
         - cronBearer: []
+      parameters:
+        - name: keeper
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - migration
+              - accrual
+              - alert
+              - snapshot
+        - name: probe
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - webhook
       responses:
         "200":
           description: Keeper run completed
@@ -863,6 +901,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/KeeperRunResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "405":
@@ -1598,6 +1638,8 @@ components:
                 enum:
                   - accrual
                   - migration
+                  - alert
+                  - snapshot
                   - ttl
               intervalMs:
                 type: integer

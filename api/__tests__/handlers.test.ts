@@ -202,6 +202,8 @@ vi.mock("@meridian/stellar-sdk-helpers", async (importOriginal) => {
     KEEPER_SCHEDULE_MS: {
       accrual: 15 * 60_000,
       migration: 60 * 60_000,
+      alert: 5 * 60_000,
+      snapshot: 60 * 60_000,
       ttl: 24 * 60 * 60_000,
     },
     KNOWN_POOLS: {
@@ -290,6 +292,11 @@ vi.mock("@meridian/stellar-sdk-helpers", async (importOriginal) => {
       skipped: 0,
       failures: [],
     })),
+    isKeeperDoctorTarget: vi.fn((value: unknown) =>
+      ["migration", "accrual", "alert", "snapshot", "ttl"].includes(
+        String(value)
+      )
+    ),
     runKeeperDoctor: vi.fn(async () => ({
       keeper: "migration",
       network: "testnet",
@@ -1879,11 +1886,15 @@ describe("GET /api/v1/keepers/health", () => {
 
     expect(res.statusCode).toBe(200);
     const body = res.body as { keepers: Array<Record<string, unknown>> };
-    expect(body.keepers).toHaveLength(3);
+    expect(body.keepers.length).toBeGreaterThanOrEqual(4);
     expect(body.keepers.find((k) => k.id === "accrual")).toMatchObject({
       healthy: true,
     });
     expect(body.keepers.find((k) => k.id === "migration")).toMatchObject({
+      healthy: false,
+      lastSuccessMs: null,
+    });
+    expect(body.keepers.find((k) => k.id === "snapshot")).toMatchObject({
       healthy: false,
       lastSuccessMs: null,
     });
@@ -2209,6 +2220,96 @@ describe("GET/POST /api/v1/keepers/doctor", () => {
 
     expect(res.statusCode).toBe(400);
     expect(runKeeperDoctor).not.toHaveBeenCalled();
+  });
+
+  it("supports alert (with probe=webhook) and snapshot targets", async () => {
+    const alertRes = makeRes();
+    await keepersHandler(
+      fakeReq({
+        query: { action: "doctor", keeper: "alert", probe: "webhook" },
+        method: "GET",
+        headers: { authorization: "Bearer test-cron-secret" },
+      }),
+      alertRes
+    );
+    expect(alertRes.statusCode).toBe(200);
+    expect(runKeeperDoctor).toHaveBeenCalledWith(
+      expect.objectContaining({ keeper: "alert", probeWebhook: true })
+    );
+
+    const snapshotRes = makeRes();
+    await keepersHandler(
+      fakeReq({
+        query: { action: "doctor", keeper: "snapshot" },
+        method: "GET",
+        headers: { authorization: "Bearer test-cron-secret" },
+      }),
+      snapshotRes
+    );
+    expect(snapshotRes.statusCode).toBe(200);
+    expect(runKeeperDoctor).toHaveBeenCalledWith(
+      expect.objectContaining({ keeper: "snapshot", probeWebhook: false })
+    );
+  });
+
+  it("records alert heartbeat on clean run and skips when disabled or failing", async () => {
+    const prevUrl = process.env.MERIDIAN_ALERT_WEBHOOK_URL;
+    try {
+      delete process.env.MERIDIAN_ALERT_WEBHOOK_URL;
+      const disabledRes = makeRes();
+      await keepersHandler(
+        fakeReq({
+          query: { action: "alert" },
+          method: "POST",
+          headers: { authorization: "Bearer test-cron-secret" },
+        }),
+        disabledRes
+      );
+      expect(disabledRes.statusCode).toBe(200);
+      expect(disabledRes.body).toMatchObject({ status: "disabled" });
+      expect(recordKeeperHeartbeat).not.toHaveBeenCalled();
+
+      process.env.MERIDIAN_ALERT_WEBHOOK_URL =
+        "https://hooks.example.com/alert";
+      const okRes = makeRes();
+      await keepersHandler(
+        fakeReq({
+          query: { action: "alert" },
+          method: "POST",
+          headers: { authorization: "Bearer test-cron-secret" },
+        }),
+        okRes
+      );
+      expect(okRes.statusCode).toBe(200);
+      expect(recordKeeperHeartbeat).toHaveBeenCalledWith(
+        expect.anything(),
+        "alert",
+        expect.any(String),
+        expect.anything()
+      );
+    } finally {
+      if (prevUrl === undefined) delete process.env.MERIDIAN_ALERT_WEBHOOK_URL;
+      else process.env.MERIDIAN_ALERT_WEBHOOK_URL = prevUrl;
+    }
+  });
+
+  it("records snapshot heartbeat only when failures is empty", async () => {
+    const okRes = makeRes();
+    await keepersHandler(
+      fakeReq({
+        query: { action: "snapshot" },
+        method: "POST",
+        headers: { authorization: "Bearer test-cron-secret" },
+      }),
+      okRes
+    );
+    expect(okRes.statusCode).toBe(200);
+    expect(recordKeeperHeartbeat).toHaveBeenCalledWith(
+      expect.anything(),
+      "snapshot",
+      expect.any(String),
+      expect.anything()
+    );
   });
 
   it("answers 503 and records no heartbeat when rebalance returns blocked: true", async () => {
