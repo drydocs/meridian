@@ -10,6 +10,10 @@ name: Keepers Schedule
 # (github.event.schedule), so a tick where several crons coincide (every
 # hour, on the hour) still calls each matching endpoint exactly once, not
 # one call doing double duty.
+#
+# Every trigger's `if:` includes always() so one failing endpoint does not
+# skip the others on the same tick (#1771). A failed trigger still fails the
+# job, and each trigger adds its HTTP status to the job summary.
 permissions: {}
 
 on:
@@ -31,39 +35,59 @@ jobs:
     timeout-minutes: 10
     env:
       API_BASE_URL: ${{ vars.API_BASE_URL || 'https://usemeridian.vercel.app' }}
+      CRON_SECRET: ${{ secrets.CRON_SECRET }}
     steps:
-      - name: Trigger alert keeper
-        if: github.event.schedule == '*/5 * * * *' || github.event_name == 'workflow_dispatch'
+      - name: Prepare trigger script
         run: |
-          curl -sf -X POST "${API_BASE_URL}/api/v1/keepers/alert" \
-            -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}"
+          {
+            echo "| Trigger | HTTP status | Result |"
+            echo "| --- | --- | --- |"
+          } >> "$GITHUB_STEP_SUMMARY"
+          cat > "$RUNNER_TEMP/trigger-keeper.sh" <<'SCRIPT'
+          set -uo pipefail
+          name="$1"
+          action="$2"
+          body="$(mktemp)"
+          # Endpoints are capped at 60s (vercel.json maxDuration). 90s lets that
+          # surface as an HTTP status, and keeps six hung triggers inside the
+          # job's 10-minute timeout.
+          status="$(curl -sSf --max-time 90 -o "$body" -w '%{http_code}' \
+            -X POST "${API_BASE_URL}/api/v1/keepers/${action}" \
+            -H "Authorization: Bearer ${CRON_SECRET}")"
+          curl_exit=$?
+          cat "$body"
+          result="ok"
+          if [[ "$curl_exit" -ne 0 || "$status" != 2?? ]]; then
+            result="failed (curl exit ${curl_exit})"
+          fi
+          # 000 means curl got no HTTP response (DNS, connection or timeout).
+          echo "| ${name} | ${status} | ${result} |" >> "$GITHUB_STEP_SUMMARY"
+          if [[ "$result" != "ok" ]]; then
+            echo "::error::${name} trigger failed: HTTP ${status}, curl exit ${curl_exit}"
+            exit 1
+          fi
+          SCRIPT
+
+      - name: Trigger alert keeper
+        if: always() && (github.event.schedule == '*/5 * * * *' || github.event_name == 'workflow_dispatch')
+        run: bash "$RUNNER_TEMP/trigger-keeper.sh" "Alert keeper" alert
 
       - name: Trigger vault event indexer
-        if: github.event.schedule == '*/5 * * * *' || github.event_name == 'workflow_dispatch'
-        run: |
-          curl -sf -X POST "${API_BASE_URL}/api/v1/keepers/index-events" \
-            -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}"
+        if: always() && (github.event.schedule == '*/5 * * * *' || github.event_name == 'workflow_dispatch')
+        run: bash "$RUNNER_TEMP/trigger-keeper.sh" "Vault event indexer" index-events
 
       - name: Trigger accrual keeper
-        if: github.event.schedule == '*/15 * * * *' || github.event_name == 'workflow_dispatch'
-        run: |
-          curl -sf -X POST "${API_BASE_URL}/api/v1/keepers/accrue" \
-            -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}"
+        if: always() && (github.event.schedule == '*/15 * * * *' || github.event_name == 'workflow_dispatch')
+        run: bash "$RUNNER_TEMP/trigger-keeper.sh" "Accrual keeper" accrue
 
       - name: Trigger migration keeper
-        if: github.event.schedule == '0 * * * *' || github.event_name == 'workflow_dispatch'
-        run: |
-          curl -sf -X POST "${API_BASE_URL}/api/v1/keepers/rebalance" \
-            -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}"
+        if: always() && (github.event.schedule == '0 * * * *' || github.event_name == 'workflow_dispatch')
+        run: bash "$RUNNER_TEMP/trigger-keeper.sh" "Migration keeper" rebalance
 
       - name: Trigger position snapshot keeper
-        if: github.event.schedule == '0 * * * *' || github.event_name == 'workflow_dispatch'
-        run: |
-          curl -sf -X POST "${API_BASE_URL}/api/v1/keepers/snapshot" \
-            -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}"
+        if: always() && (github.event.schedule == '0 * * * *' || github.event_name == 'workflow_dispatch')
+        run: bash "$RUNNER_TEMP/trigger-keeper.sh" "Position snapshot keeper" snapshot
 
       - name: Trigger TTL keep-alive keeper
-        if: github.event.schedule == '0 4 * * *' || github.event_name == 'workflow_dispatch'
-        run: |
-          curl -sf -X POST "${API_BASE_URL}/api/v1/keepers/ttl" \
-            -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}"
+        if: always() && (github.event.schedule == '0 4 * * *' || github.event_name == 'workflow_dispatch')
+        run: bash "$RUNNER_TEMP/trigger-keeper.sh" "TTL keep-alive keeper" ttl
