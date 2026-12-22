@@ -146,6 +146,121 @@ describe("handleGetVaultEvents", () => {
         .status
     ).toBe(400);
   });
+
+  it("returns 404 for a vault that is neither a contract id nor a known pool", async () => {
+    const store = createInMemoryEventIndexStore();
+    const res = await handleGetVaultEvents(
+      { vault: "not-a-known-pool" },
+      { store }
+    );
+    expect(res.status).toBe(404);
+    expect(res.body).toEqual({
+      error: "vault not found",
+      vault: "not-a-known-pool",
+    });
+  });
+
+  it("rejects limits outside 1 to 200 and non-integer limits", async () => {
+    const store = createInMemoryEventIndexStore();
+    for (const limit of ["0", "201", "abc", "1.5", "-1"]) {
+      const res = await handleGetVaultEvents(
+        { vault: VAULT, limit },
+        { store }
+      );
+      expect(res.status).toBe(400);
+      expect(res.body).toEqual({
+        error: "limit must be an integer between 1 and 200",
+      });
+    }
+  });
+
+  it("rejects cursors with a malformed ledger or id part", async () => {
+    const store = createInMemoryEventIndexStore();
+    for (const cursor of ["abc:0000002001", "0:id", ":id", "2001:"]) {
+      const res = await handleGetVaultEvents(
+        { vault: VAULT, cursor },
+        { store }
+      );
+      expect(res.status).toBe(400);
+      expect(res.body).toEqual({ error: "Invalid cursor" });
+    }
+  });
+
+  it("rejects repeated query parameters that arrive as arrays", async () => {
+    const store = createInMemoryEventIndexStore();
+    const cursorRes = await handleGetVaultEvents(
+      { vault: VAULT, cursor: ["2001:a", "2002:b"] },
+      { store }
+    );
+    expect(cursorRes.status).toBe(400);
+    expect(cursorRes.body).toEqual({ error: "Invalid cursor" });
+
+    const typeRes = await handleGetVaultEvents(
+      { vault: VAULT, type: ["deposit", "withdraw"] },
+      { store }
+    );
+    expect(typeRes.status).toBe(400);
+    expect(typeRes.body).toEqual({ error: "Invalid event type" });
+
+    const accountRes = await handleGetVaultEvents(
+      { vault: VAULT, account: [ALICE, BOB] },
+      { store }
+    );
+    expect(accountRes.status).toBe(400);
+    expect(accountRes.body).toEqual({ error: "Invalid account address" });
+  });
+
+  it("returns 503 when the event store read fails", async () => {
+    const failingStore = {
+      ...createInMemoryEventIndexStore(),
+      listEvents: async () => {
+        throw new Error("store unavailable");
+      },
+    };
+    const res = await handleGetVaultEvents(
+      { vault: VAULT },
+      { store: failingStore }
+    );
+    expect(res.status).toBe(503);
+    expect(res.body).toMatchObject({ error: "Failed to read vault events" });
+  });
+
+  it("returns no nextCursor on the last page and a cursor only when more events exist", async () => {
+    const store = createInMemoryEventIndexStore();
+    for (const event of EVENTS) {
+      await store.putEvent(APP_NETWORK.network, VAULT, event);
+    }
+
+    // Exactly limit events remain: nothing is truncated, so no cursor.
+    const exact = await handleGetVaultEvents(
+      { vault: VAULT, limit: "4" },
+      { store }
+    );
+    expect(exact.status).toBe(200);
+    expect(exact.body).toMatchObject({
+      vault: VAULT,
+      truncated: false,
+      nextCursor: null,
+    });
+    expect((exact.body as { events: unknown[] }).events).toHaveLength(4);
+
+    // One more event than the limit: truncated, cursor points at the last returned event.
+    const short = await handleGetVaultEvents(
+      { vault: VAULT, limit: "3" },
+      { store }
+    );
+    expect(short.body).toMatchObject({
+      truncated: true,
+      nextCursor: "2002:0000002002-0000000001",
+    });
+    expect(
+      (short.body as { events: IndexedVaultEvent[] }).events.map((e) => e.id)
+    ).toEqual([
+      "0000002004-0000000001",
+      "0000002003-0000000001",
+      "0000002002-0000000001",
+    ]);
+  });
 });
 
 describe("handleGetKeeperHealth eventIndex", () => {
@@ -188,5 +303,89 @@ describe("handleGetKeeperHealth eventIndex", () => {
     expect(staleBody.eventIndex.cursorLedger).toBe(5000);
     expect(staleBody.eventIndex.lagLedgers).toBe(721);
     expect(staleBody.eventIndex.healthy).toBe(false);
+  });
+
+  it("reports the index as unhealthy with no lag when no cursor has been stored", async () => {
+    const vault = resolveCoordinatorVault();
+    if (!vault) return;
+
+    const store = createInMemoryEventIndexStore();
+    const res = await handleGetKeeperHealth({
+      eventIndexStore: store,
+      getLedgerWindow: async () => ({ oldestLedger: 4000, latestLedger: 5000 }),
+    });
+    expect(res.status).toBe(200);
+    const body = res.body as {
+      eventIndex: {
+        cursorLedger: number | null;
+        latestLedger: number | null;
+        lagLedgers: number | null;
+        healthy: boolean;
+      };
+    };
+    expect(body.eventIndex.cursorLedger).toBeNull();
+    expect(body.eventIndex.latestLedger).toBe(5000);
+    expect(body.eventIndex.lagLedgers).toBeNull();
+    expect(body.eventIndex.healthy).toBe(false);
+  });
+
+  it("reports the index as unhealthy when the cursor read fails", async () => {
+    const vault = resolveCoordinatorVault();
+    if (!vault) return;
+
+    const store = createInMemoryEventIndexStore();
+    await store.setCursor(APP_NETWORK.network, vault.contractId, {
+      ledger: 5000,
+    });
+    const failingStore = {
+      ...store,
+      getCursor: async () => {
+        throw new Error("cursor unavailable");
+      },
+    };
+    const res = await handleGetKeeperHealth({
+      eventIndexStore: failingStore,
+      getLedgerWindow: async () => ({ oldestLedger: 4000, latestLedger: 5000 }),
+    });
+    expect(res.status).toBe(200);
+    const body = res.body as {
+      eventIndex: {
+        cursorLedger: number | null;
+        lagLedgers: number | null;
+        healthy: boolean;
+      };
+    };
+    expect(body.eventIndex.cursorLedger).toBeNull();
+    expect(body.eventIndex.lagLedgers).toBeNull();
+    expect(body.eventIndex.healthy).toBe(false);
+  });
+
+  it("reports the index as unhealthy when the ledger window read fails", async () => {
+    const vault = resolveCoordinatorVault();
+    if (!vault) return;
+
+    const store = createInMemoryEventIndexStore();
+    await store.setCursor(APP_NETWORK.network, vault.contractId, {
+      ledger: 5000,
+    });
+    const res = await handleGetKeeperHealth({
+      eventIndexStore: store,
+      getLedgerWindow: async () => {
+        throw new Error("rpc unavailable");
+      },
+    });
+    expect(res.status).toBe(200);
+    const body = res.body as {
+      eventIndex: {
+        cursorLedger: number | null;
+        latestLedger: number | null;
+        lagLedgers: number | null;
+        healthy: boolean;
+      };
+    };
+    expect(body.eventIndex.cursorLedger).toBe(5000);
+    expect(body.eventIndex.latestLedger).toBeNull();
+    expect(body.eventIndex.lagLedgers).toBeNull();
+    expect(body.eventIndex.healthy).toBe(false);
   });
 });
