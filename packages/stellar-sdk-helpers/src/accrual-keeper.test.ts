@@ -89,6 +89,10 @@ vi.mock("./tx", () => ({
   simErrorMessage: (error: unknown) => String(error),
   simulateView: stellarMocks.simulateView,
   waitForTransaction: stellarMocks.waitForTransaction,
+  getRestorePreamble: () => undefined,
+  buildRestoreFootprintTx: () => {
+    throw new Error("unexpected RestoreFootprint in accrual tests");
+  },
 }));
 import {
   discoverLiveAdapters,

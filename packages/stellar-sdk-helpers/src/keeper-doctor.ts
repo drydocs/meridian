@@ -15,6 +15,7 @@ import {
   MIGRATION_DEFAULT_SLIPPAGE_BPS,
   withRaceTimeout,
 } from "@meridian/shared";
+import { probeUpstashAlertStateStore } from "./alert-state";
 import { buildHorizonServer } from "./horizon";
 import { getRpcServer } from "./internal";
 import {
@@ -32,10 +33,32 @@ import {
 } from "./keeper-state";
 import { expectString, TX_VALIDITY_WINDOW_MS } from "./keeper-tx";
 import { KNOWN_POOLS, type KnownPoolMeta } from "./known-pools";
+import {
+  createUpstashPositionSnapshotStore,
+  trackedUsersKey,
+  type PositionSnapshotStore,
+} from "./position-snapshots";
 import { simulateView } from "./tx";
 import type { StellarNetwork } from "./types";
 
-export type KeeperDoctorTarget = "migration" | "accrual";
+export const KEEPER_DOCTOR_TARGETS = [
+  "migration",
+  "accrual",
+  "alert",
+  "snapshot",
+  "ttl",
+] as const;
+
+export type KeeperDoctorTarget = (typeof KEEPER_DOCTOR_TARGETS)[number];
+
+export function isKeeperDoctorTarget(
+  value: unknown
+): value is KeeperDoctorTarget {
+  return (
+    typeof value === "string" &&
+    (KEEPER_DOCTOR_TARGETS as readonly string[]).includes(value)
+  );
+}
 
 export type KeeperDoctorCheckStatus = "pass" | "fail" | "blocked";
 
@@ -45,7 +68,14 @@ export type KeeperDoctorCheckId =
   | "vault_admin_match"
   | "state_store_access"
   | "fee_balance"
-  | "strategy_configuration";
+  | "strategy_configuration"
+  | "webhook_url"
+  | "webhook_signing_secret"
+  | "alert_state_store"
+  | "horizon_cursor_read"
+  | "webhook_probe"
+  | "upstash_configuration"
+  | "snapshot_store_access";
 
 export interface KeeperDoctorCheck {
   id: KeeperDoctorCheckId;
@@ -65,6 +95,8 @@ export interface KeeperDoctorReport {
   ok: boolean;
   /** Public key derived from the configured secret key, if derivation succeeded. */
   signerPublicKey?: string;
+  /** Number of tracked users reported by the snapshot keeper doctor, when available. */
+  trackedUsers?: number;
   checks: KeeperDoctorCheck[];
   blockedReasons: string[];
 }
@@ -101,11 +133,23 @@ export interface KeeperDoctorOptions {
   simulate?: typeof simulateView;
   stateStore?: KeeperStateStore;
   loadFeeBalanceXlm?: (publicKey: string) => Promise<number | null>;
+  /** When true on the alert doctor, sends a signed test webhook POST. */
+  probeWebhook?: boolean;
+  /** Minimum accepted length for MERIDIAN_ALERT_WEBHOOK_SECRET. */
+  minWebhookSecretLength?: number;
+  fetchImpl?: typeof fetch;
+  /** Overrides the alert state store throwaway set/get/delete probe; used by tests. */
+  probeAlertStateStore?: () => Promise<void>;
+  /** Overrides the Horizon cursor-window read check; used by tests. */
+  checkHorizonCursor?: () => Promise<{ latestLedger?: number }>;
+  /** Overrides the position snapshot store for snapshot doctor checks; used by tests. */
+  snapshotStore?: PositionSnapshotStore;
   logger?: KeeperLogger;
 }
 
 const DEFAULT_MIN_FEE_BALANCE_XLM = 1;
 const DEFAULT_DOCTOR_RPC_TIMEOUT_MS = 10_000;
+const DEFAULT_MIN_WEBHOOK_SECRET_LENGTH = 16;
 const CANDIDATE_ADAPTER_ENV_PATTERN = /^MERIDIAN_ADAPTER_(.+)_ID$/;
 
 function isValidContractId(id: string): boolean {
@@ -115,13 +159,97 @@ function isValidContractId(id: string): boolean {
   return /^C[A-Z2-7]{55}$/.test(id);
 }
 
-function scrubSecret(text: string, secretKey?: string): string {
-  let sanitized = text;
-  if (secretKey && secretKey.length > 0) {
-    sanitized = sanitized.split(secretKey).join("[REDACTED]");
+function collectSecrets(
+  env: Record<string, string | undefined>,
+  extra?: string
+): string[] {
+  const candidates = [
+    extra,
+    env.MERIDIAN_MIGRATION_KEEPER_SECRET_KEY,
+    env.MERIDIAN_KEEPER_SECRET_KEY,
+    env.KEEPER_SECRET_KEY,
+    env.MERIDIAN_ALERT_WEBHOOK_URL,
+    env.MERIDIAN_ALERT_WEBHOOK_SECRET,
+    env.UPSTASH_REDIS_REST_TOKEN,
+    env.UPSTASH_REDIS_REST_KV_REST_API_TOKEN,
+    env.CRON_SECRET,
+  ];
+  const unique = new Set<string>();
+  for (const item of candidates) {
+    const trimmed = item?.trim();
+    if (trimmed && trimmed.length > 0) {
+      unique.add(trimmed);
+    }
   }
-  // Redact anything shaped like a Stellar Ed25519 secret seed (S + 55 base32 chars).
-  return sanitized.replace(/\bS[A-Z2-7]{55}\b/g, "[REDACTED]");
+  // Longer secrets first so substrings don't partially redact a longer secret.
+  return [...unique].sort((a, b) => b.length - a.length);
+}
+
+function scrubSecret(text: string, secrets?: string | string[]): string {
+  let sanitized = text;
+  const list = typeof secrets === "string" ? [secrets] : (secrets ?? []);
+  for (const secret of list) {
+    if (secret && secret.length > 0) {
+      sanitized = sanitized.split(secret).join("[REDACTED]");
+    }
+  }
+  // Redact anything shaped like a Stellar Ed25519 secret seed (S + 55 base32 chars)
+  // and any Bearer tokens.
+  return sanitized
+    .replace(/\bS[A-Z2-7]{55}\b/g, "[REDACTED]")
+    .replace(/\bBearer\s+\S+/gi, "Bearer [REDACTED]");
+}
+
+function sanitizeValue(value: unknown, secrets: string[]): unknown {
+  if (typeof value === "string") {
+    return scrubSecret(value, secrets);
+  }
+  if (Array.isArray(value)) {
+    return value.map((item) => sanitizeValue(item, secrets));
+  }
+  if (value && typeof value === "object") {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+      out[k] = sanitizeValue(v, secrets);
+    }
+    return out;
+  }
+  return value;
+}
+
+function sanitizeCheck(
+  check: KeeperDoctorCheck,
+  secrets: string[]
+): KeeperDoctorCheck {
+  return {
+    id: check.id,
+    status: check.status,
+    summary: scrubSecret(check.summary, secrets),
+    ...(check.remediation !== undefined && {
+      remediation: scrubSecret(check.remediation, secrets),
+    }),
+    ...(check.details !== undefined && {
+      details: sanitizeValue(check.details, secrets) as Record<string, unknown>,
+    }),
+  };
+}
+
+function resolveUpstashCredentials(env: Record<string, string | undefined>): {
+  url?: string;
+  token?: string;
+  configured: boolean;
+} {
+  const url = (
+    env.UPSTASH_REDIS_REST_URL ?? env.UPSTASH_REDIS_REST_KV_REST_API_URL
+  )?.trim();
+  const token = (
+    env.UPSTASH_REDIS_REST_TOKEN ?? env.UPSTASH_REDIS_REST_KV_REST_API_TOKEN
+  )?.trim();
+  return {
+    ...(url && { url }),
+    ...(token && { token }),
+    configured: Boolean(url && token),
+  };
 }
 
 function parseMinFeeBalanceXlm(
@@ -316,12 +444,11 @@ async function checkVaultAdminMatch(options: {
   simulate: typeof simulateView;
   secretKey?: string | undefined;
 }): Promise<KeeperDoctorCheck> {
-  if (options.keeper === "accrual") {
+  if (options.keeper === "accrual" || options.keeper === "ttl") {
     return {
       id: "vault_admin_match",
       status: "pass",
-      summary:
-        "Accrual keeper is permissionless; vault admin match is not required",
+      summary: `${options.keeper === "ttl" ? "TTL" : "Accrual"} keeper is permissionless; vault admin match is not required`,
     };
   }
 
@@ -671,7 +798,7 @@ function checkStrategyConfiguration(options: {
       return {
         id: "strategy_configuration",
         status: "pass",
-        summary: "Accrual keeper configuration is valid",
+        summary: `${options.keeper === "ttl" ? "TTL" : "Accrual"} keeper configuration is valid`,
         details: {
           maxAttempts,
           baseDelayMs,
@@ -696,6 +823,410 @@ function checkStrategyConfiguration(options: {
   };
 }
 
+function finalizeReport(
+  keeper: KeeperDoctorTarget,
+  network: StellarNetwork,
+  checkedAt: string,
+  rawChecks: KeeperDoctorCheck[],
+  secrets: string[],
+  extra: { signerPublicKey?: string; trackedUsers?: number } = {}
+): KeeperDoctorReport {
+  const checks = rawChecks.map((c) => sanitizeCheck(c, secrets));
+  const hasFail = checks.some((c) => c.status === "fail");
+  const hasBlocked = checks.some((c) => c.status === "blocked");
+  const status: KeeperDoctorOverallStatus = hasFail
+    ? "fail"
+    : hasBlocked
+      ? "blocked"
+      : "pass";
+  const ok = status === "pass";
+
+  const blockedReasons = checks
+    .filter((c) => c.status !== "pass")
+    .map((c) =>
+      c.remediation
+        ? `${c.id}: ${c.summary} (${c.remediation})`
+        : `${c.id}: ${c.summary}`
+    );
+
+  return {
+    keeper,
+    network: network.network,
+    checkedAt,
+    status,
+    ok,
+    ...(extra.signerPublicKey && { signerPublicKey: extra.signerPublicKey }),
+    ...(extra.trackedUsers !== undefined && {
+      trackedUsers: extra.trackedUsers,
+    }),
+    checks,
+    blockedReasons,
+  };
+}
+
+function checkAlertWebhookUrl(env: Record<string, string | undefined>): {
+  check: KeeperDoctorCheck;
+  webhookUrl?: string;
+} {
+  const raw = env.MERIDIAN_ALERT_WEBHOOK_URL?.trim();
+  if (!raw) {
+    return {
+      check: {
+        id: "webhook_url",
+        status: "blocked",
+        summary:
+          "Alert webhook URL (MERIDIAN_ALERT_WEBHOOK_URL) is not configured",
+        remediation:
+          "Set MERIDIAN_ALERT_WEBHOOK_URL to a valid https:// webhook URL.",
+      },
+    };
+  }
+  try {
+    const parsed = new URL(raw);
+    if (parsed.protocol !== "https:" || !parsed.hostname) {
+      return {
+        check: {
+          id: "webhook_url",
+          status: "fail",
+          summary:
+            "Alert webhook URL (MERIDIAN_ALERT_WEBHOOK_URL) must use https://",
+          remediation:
+            "Update MERIDIAN_ALERT_WEBHOOK_URL to a valid https:// webhook URL.",
+        },
+      };
+    }
+    return {
+      webhookUrl: raw,
+      check: {
+        id: "webhook_url",
+        status: "pass",
+        summary: "Alert webhook URL is a valid https endpoint",
+        details: { host: parsed.host },
+      },
+    };
+  } catch {
+    return {
+      check: {
+        id: "webhook_url",
+        status: "fail",
+        summary:
+          "Alert webhook URL (MERIDIAN_ALERT_WEBHOOK_URL) is not a valid URL",
+        remediation:
+          "Set MERIDIAN_ALERT_WEBHOOK_URL to a valid https:// webhook URL.",
+      },
+    };
+  }
+}
+
+function checkAlertSigningSecret(
+  env: Record<string, string | undefined>,
+  minLength: number,
+  webhookUrlConfigured: boolean
+): { check: KeeperDoctorCheck; secret?: string } {
+  const secret = env.MERIDIAN_ALERT_WEBHOOK_SECRET?.trim();
+  if (!secret) {
+    if (!webhookUrlConfigured) {
+      return {
+        check: {
+          id: "webhook_signing_secret",
+          status: "blocked",
+          summary:
+            "Alert webhook signing secret (MERIDIAN_ALERT_WEBHOOK_SECRET) is not configured",
+          remediation: `Set MERIDIAN_ALERT_WEBHOOK_SECRET to a secret of at least ${minLength} characters.`,
+        },
+      };
+    }
+    return {
+      check: {
+        id: "webhook_signing_secret",
+        status: "fail",
+        summary:
+          "Alert webhook signing secret (MERIDIAN_ALERT_WEBHOOK_SECRET) is not configured",
+        remediation: `Set MERIDIAN_ALERT_WEBHOOK_SECRET to a secret of at least ${minLength} characters.`,
+      },
+    };
+  }
+  if (secret.length < minLength) {
+    return {
+      check: {
+        id: "webhook_signing_secret",
+        status: "fail",
+        summary: `Alert webhook signing secret is shorter than the ${minLength}-character minimum`,
+        remediation: `Replace MERIDIAN_ALERT_WEBHOOK_SECRET with a random secret of at least ${minLength} characters.`,
+        details: { minLength },
+      },
+    };
+  }
+  return {
+    secret,
+    check: {
+      id: "webhook_signing_secret",
+      status: "pass",
+      summary: "Alert webhook signing secret meets minimum length requirements",
+      details: { minLength },
+    },
+  };
+}
+
+async function checkAlertStateStoreProbe(options: {
+  env: Record<string, string | undefined>;
+  network: StellarNetwork;
+  rpcTimeoutMs: number;
+  fetchImpl?: typeof fetch | undefined;
+  probeAlertStateStore?: (() => Promise<void>) | undefined;
+  secrets: string[];
+}): Promise<KeeperDoctorCheck> {
+  if (options.probeAlertStateStore) {
+    try {
+      await withRaceTimeout(
+        () => options.probeAlertStateStore!(),
+        options.rpcTimeoutMs,
+        "Alert state store"
+      );
+      return {
+        id: "alert_state_store",
+        status: "pass",
+        summary: "Alert state store passed set, get, and delete probe",
+      };
+    } catch (err) {
+      return {
+        id: "alert_state_store",
+        status: "fail",
+        summary: "Alert state store probe failed",
+        remediation:
+          "Verify UPSTASH_REDIS_REST_URL, UPSTASH_REDIS_REST_TOKEN, and connectivity to the alert state store.",
+        details: {
+          error: scrubSecret(redactedErrorMessage(err), options.secrets),
+        },
+      };
+    }
+  }
+
+  const upstash = resolveUpstashCredentials(options.env);
+  if (!upstash.configured) {
+    return {
+      id: "alert_state_store",
+      status: "fail",
+      summary: "Alert state store (Upstash Redis) is not configured",
+      remediation:
+        "Set UPSTASH_REDIS_REST_URL and UPSTASH_REDIS_REST_TOKEN (or Upstash KV equivalents) for alert cursor and dedupe persistence.",
+    };
+  }
+
+  try {
+    await probeUpstashAlertStateStore({
+      url: upstash.url!,
+      token: upstash.token!,
+      network: options.network.network,
+      ...(options.fetchImpl && { fetchImpl: options.fetchImpl }),
+      timeoutMs: options.rpcTimeoutMs,
+    });
+    return {
+      id: "alert_state_store",
+      status: "pass",
+      summary: "Alert state store passed set, get, and delete probe",
+    };
+  } catch (err) {
+    return {
+      id: "alert_state_store",
+      status: "fail",
+      summary: "Alert state store set/get/delete probe failed",
+      remediation:
+        "Verify UPSTASH_REDIS_REST_URL, UPSTASH_REDIS_REST_TOKEN, and connectivity to Upstash Redis.",
+      details: {
+        error: scrubSecret(redactedErrorMessage(err), options.secrets),
+      },
+    };
+  }
+}
+
+async function checkHorizonCursorRead(options: {
+  network: StellarNetwork;
+  rpcTimeoutMs: number;
+  checkHorizonCursor?: (() => Promise<{ latestLedger?: number }>) | undefined;
+  secrets: string[];
+}): Promise<KeeperDoctorCheck> {
+  try {
+    const result = options.checkHorizonCursor
+      ? await withRaceTimeout(
+          () => options.checkHorizonCursor!(),
+          options.rpcTimeoutMs,
+          "Horizon"
+        )
+      : await withRaceTimeout(
+          async () => {
+            const horizon: Horizon.Server = buildHorizonServer(options.network);
+            const page = await horizon.ledgers().order("desc").limit(1).call();
+            const first = page.records?.[0] as
+              { sequence?: number } | undefined;
+            return {
+              ...(typeof first?.sequence === "number" && {
+                latestLedger: first.sequence,
+              }),
+            };
+          },
+          options.rpcTimeoutMs,
+          "Horizon"
+        );
+    return {
+      id: "horizon_cursor_read",
+      status: "pass",
+      summary: "Horizon cursor window read succeeded",
+      details: {
+        network: options.network.network,
+        ...(result.latestLedger !== undefined && {
+          latestLedger: result.latestLedger,
+        }),
+      },
+    };
+  } catch (err) {
+    return {
+      id: "horizon_cursor_read",
+      status: "fail",
+      summary: "Horizon cursor window read failed",
+      remediation:
+        "Verify Horizon connectivity for the target network and MERIDIAN_KEEPER_RPC_TIMEOUT_MS.",
+      details: {
+        network: options.network.network,
+        error: scrubSecret(redactedErrorMessage(err), options.secrets),
+      },
+    };
+  }
+}
+
+async function checkAlertWebhookProbe(options: {
+  webhookUrl?: string | undefined;
+  webhookSecret?: string | undefined;
+  rpcTimeoutMs: number;
+  fetchImpl: typeof fetch;
+  secrets: string[];
+}): Promise<KeeperDoctorCheck> {
+  if (!options.webhookUrl) {
+    return {
+      id: "webhook_probe",
+      status: "blocked",
+      summary: "Cannot send test webhook until webhook_url passes",
+      remediation:
+        "Configure a valid https:// MERIDIAN_ALERT_WEBHOOK_URL first.",
+    };
+  }
+  const message = "[meridian] keeper doctor webhook probe";
+  const body = JSON.stringify({ text: message, content: message });
+  const headers: Record<string, string> = {
+    "Content-Type": "application/json",
+  };
+  if (options.webhookSecret) {
+    const {
+      ALERT_WEBHOOK_DELIVERY_HEADER,
+      ALERT_WEBHOOK_SIGNATURE_HEADER,
+      ALERT_WEBHOOK_TIMESTAMP_HEADER,
+      createAlertWebhookSignature,
+    } = await import("./alert-keeper");
+    const timestamp = Math.floor(Date.now() / 1000).toString();
+    const deliveryId =
+      typeof globalThis !== "undefined" && globalThis.crypto?.randomUUID
+        ? globalThis.crypto.randomUUID()
+        : `doctor-${Date.now()}`;
+    headers[ALERT_WEBHOOK_SIGNATURE_HEADER] = createAlertWebhookSignature(
+      timestamp,
+      deliveryId,
+      body,
+      options.webhookSecret
+    );
+    headers[ALERT_WEBHOOK_TIMESTAMP_HEADER] = timestamp;
+    headers[ALERT_WEBHOOK_DELIVERY_HEADER] = deliveryId;
+  }
+  try {
+    const response = await withRaceTimeout(
+      () =>
+        options.fetchImpl(options.webhookUrl!, {
+          method: "POST",
+          headers,
+          body,
+          signal: AbortSignal.timeout(options.rpcTimeoutMs),
+        }),
+      options.rpcTimeoutMs,
+      "alert webhook"
+    );
+    if (!response.ok) {
+      return {
+        id: "webhook_probe",
+        status: "fail",
+        summary: `Test webhook probe failed with HTTP ${response.status}`,
+        remediation:
+          "Verify the alert webhook endpoint accepts signed Meridian POST payloads and returns 2xx.",
+        details: { httpStatus: response.status },
+      };
+    }
+    return {
+      id: "webhook_probe",
+      status: "pass",
+      summary: "Test webhook probe succeeded",
+      details: { httpStatus: response.status },
+    };
+  } catch (err) {
+    return {
+      id: "webhook_probe",
+      status: "fail",
+      summary: "Test webhook probe failed",
+      remediation:
+        "Verify network reachability to MERIDIAN_ALERT_WEBHOOK_URL and retry.",
+      details: {
+        error: scrubSecret(redactedErrorMessage(err), options.secrets),
+      },
+    };
+  }
+}
+
+async function checkSnapshotRpcLatestLedger(
+  server: KeeperDoctorRpcServer,
+  network: StellarNetwork,
+  rpcTimeoutMs: number,
+  secrets: string[]
+): Promise<KeeperDoctorCheck> {
+  try {
+    if (typeof server.getLatestLedger === "function") {
+      const ledger = await withRaceTimeout(
+        () => server.getLatestLedger!(),
+        rpcTimeoutMs,
+        "Soroban RPC"
+      );
+      if (typeof ledger?.sequence !== "number") {
+        return {
+          id: "rpc_reachability",
+          status: "fail",
+          summary: "Soroban RPC returned no latest ledger sequence",
+          remediation:
+            "Verify the configured Soroban RPC endpoint supports getLatestLedger().",
+          details: { network: network.network },
+        };
+      }
+      return {
+        id: "rpc_reachability",
+        status: "pass",
+        summary: "Soroban RPC latest ledger read succeeded",
+        details: {
+          network: network.network,
+          latestLedger: ledger.sequence,
+        },
+      };
+    }
+    return checkRpcReachability(server, network, rpcTimeoutMs, secrets[0]);
+  } catch (err) {
+    return {
+      id: "rpc_reachability",
+      status: "fail",
+      summary: "Soroban RPC latest ledger read failed",
+      remediation:
+        "Verify network connectivity, Soroban RPC endpoint availability, and MERIDIAN_KEEPER_RPC_TIMEOUT_MS.",
+      details: {
+        network: network.network,
+        error: scrubSecret(redactedErrorMessage(err), secrets),
+      },
+    };
+  }
+}
+
 /**
  * Runs all preflight checks for a Meridian keeper and returns a structured
  * report with pass/fail/blocked statuses and remediation hints.
@@ -716,11 +1247,143 @@ export async function runKeeperDoctor(
     (keeper === "migration"
       ? env.MERIDIAN_MIGRATION_KEEPER_SECRET_KEY
       : env.MERIDIAN_KEEPER_SECRET_KEY?.trim() || env.KEEPER_SECRET_KEY);
+  const secrets = collectSecrets(env, rawSecretKey);
 
   const rpcTimeoutMs =
     options.rpcTimeoutMs ??
     options.strategyConfig?.rpcTimeoutMs ??
     DEFAULT_DOCTOR_RPC_TIMEOUT_MS;
+
+  if (keeper === "alert") {
+    const minSecretLength =
+      options.minWebhookSecretLength ?? DEFAULT_MIN_WEBHOOK_SECRET_LENGTH;
+    const urlResult = checkAlertWebhookUrl(env);
+    const secretResult = checkAlertSigningSecret(
+      env,
+      minSecretLength,
+      Boolean(env.MERIDIAN_ALERT_WEBHOOK_URL?.trim())
+    );
+    const [stateStoreCheck, horizonCheck] = await Promise.all([
+      checkAlertStateStoreProbe({
+        env,
+        network,
+        rpcTimeoutMs,
+        fetchImpl: options.fetchImpl,
+        probeAlertStateStore: options.probeAlertStateStore,
+        secrets,
+      }),
+      checkHorizonCursorRead({
+        network,
+        rpcTimeoutMs,
+        checkHorizonCursor: options.checkHorizonCursor,
+        secrets,
+      }),
+    ]);
+
+    const checks: KeeperDoctorCheck[] = [
+      urlResult.check,
+      secretResult.check,
+      stateStoreCheck,
+      horizonCheck,
+    ];
+
+    if (options.probeWebhook) {
+      const probeCheck = await checkAlertWebhookProbe({
+        webhookUrl: urlResult.webhookUrl,
+        webhookSecret: secretResult.secret,
+        rpcTimeoutMs,
+        fetchImpl: options.fetchImpl ?? fetch,
+        secrets,
+      });
+      checks.push(probeCheck);
+    }
+
+    return finalizeReport(keeper, network, checkedAt, checks, secrets);
+  }
+
+  if (keeper === "snapshot") {
+    const upstash = resolveUpstashCredentials(env);
+    const upstashCheck: KeeperDoctorCheck = upstash.configured
+      ? {
+          id: "upstash_configuration",
+          status: "pass",
+          summary: "Upstash Redis is configured for position snapshots",
+        }
+      : {
+          id: "upstash_configuration",
+          status: "fail",
+          summary: "Upstash Redis is not configured for position snapshots",
+          remediation:
+            "Set UPSTASH_REDIS_REST_URL and UPSTASH_REDIS_REST_TOKEN (or Upstash KV equivalents).",
+        };
+
+    const server: KeeperDoctorRpcServer =
+      options.server ?? getRpcServer(network.rpcUrl, rpcTimeoutMs);
+
+    let trackedUsers: number | undefined;
+    const snapshotStoreCheckPromise = (async (): Promise<KeeperDoctorCheck> => {
+      const store =
+        options.snapshotStore ??
+        (upstash.configured
+          ? createUpstashPositionSnapshotStore({
+              url: upstash.url!,
+              token: upstash.token!,
+              ...(options.fetchImpl && { fetchImpl: options.fetchImpl }),
+              timeoutMs: rpcTimeoutMs,
+            })
+          : undefined);
+      if (!store) {
+        return {
+          id: "snapshot_store_access",
+          status: "blocked",
+          summary:
+            "Cannot query tracked users until Upstash Redis is configured",
+          remediation:
+            "Resolve upstash_configuration first, then re-run doctor.",
+        };
+      }
+      try {
+        const count = await withRaceTimeout(
+          () => store.countTracked(trackedUsersKey(network.network)),
+          rpcTimeoutMs,
+          "Position snapshot store"
+        );
+        trackedUsers = count;
+        return {
+          id: "snapshot_store_access",
+          status: "pass",
+          summary: `Position snapshot store is accessible (${count} tracked user(s))`,
+          details: { trackedUsers: count },
+        };
+      } catch (err) {
+        return {
+          id: "snapshot_store_access",
+          status: "fail",
+          summary: "Position snapshot store countTracked probe failed",
+          remediation:
+            "Verify UPSTASH_REDIS_REST_URL, UPSTASH_REDIS_REST_TOKEN, and connectivity to Upstash Redis.",
+          details: {
+            error: scrubSecret(redactedErrorMessage(err), secrets),
+          },
+        };
+      }
+    })();
+
+    const [snapshotStoreCheck, rpcCheck] = await Promise.all([
+      snapshotStoreCheckPromise,
+      checkSnapshotRpcLatestLedger(server, network, rpcTimeoutMs, secrets),
+    ]);
+
+    return finalizeReport(
+      keeper,
+      network,
+      checkedAt,
+      [upstashCheck, snapshotStoreCheck, rpcCheck],
+      secrets,
+      { ...(trackedUsers !== undefined && { trackedUsers }) }
+    );
+  }
+
   const server: KeeperDoctorRpcServer =
     options.server ?? getRpcServer(network.rpcUrl, rpcTimeoutMs);
   const simulate = options.simulate ?? simulateView;
@@ -784,31 +1447,7 @@ export async function runKeeperDoctor(
     strategyCheck,
   ];
 
-  const hasFail = checks.some((c) => c.status === "fail");
-  const hasBlocked = checks.some((c) => c.status === "blocked");
-  const status: KeeperDoctorOverallStatus = hasFail
-    ? "fail"
-    : hasBlocked
-      ? "blocked"
-      : "pass";
-  const ok = status === "pass";
-
-  const blockedReasons = checks
-    .filter((c) => c.status !== "pass")
-    .map((c) =>
-      c.remediation
-        ? `${c.id}: ${c.summary} (${c.remediation})`
-        : `${c.id}: ${c.summary}`
-    );
-
-  return {
-    keeper,
-    network: network.network,
-    checkedAt,
-    status,
-    ok,
+  return finalizeReport(keeper, network, checkedAt, checks, secrets, {
     ...(signerResult.publicKey && { signerPublicKey: signerResult.publicKey }),
-    checks,
-    blockedReasons,
-  };
+  });
 }

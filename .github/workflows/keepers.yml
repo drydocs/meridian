@@ -17,6 +17,7 @@ on:
     - cron: "*/5 * * * *" # admin-event alert keeper
     - cron: "*/15 * * * *" # accrual keeper
     - cron: "0 * * * *" # migration keeper
+    - cron: "0 4 * * *" # TTL keep-alive keeper
   workflow_dispatch: # manual trigger for debugging
 
 concurrency:
@@ -37,6 +38,12 @@ jobs:
           curl -sf -X POST "${API_BASE_URL}/api/v1/keepers/alert" \
             -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}"
 
+      - name: Trigger vault event indexer
+        if: github.event.schedule == '*/5 * * * *' || github.event_name == 'workflow_dispatch'
+        run: |
+          curl -sf -X POST "${API_BASE_URL}/api/v1/keepers/index-events" \
+            -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}"
+
       - name: Trigger accrual keeper
         if: github.event.schedule == '*/15 * * * *' || github.event_name == 'workflow_dispatch'
         run: |
@@ -53,4 +60,10 @@ jobs:
         if: github.event.schedule == '0 * * * *' || github.event_name == 'workflow_dispatch'
         run: |
           curl -sf -X POST "${API_BASE_URL}/api/v1/keepers/snapshot" \
+            -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}"
+
+      - name: Trigger TTL keep-alive keeper
+        if: github.event.schedule == '0 4 * * *' || github.event_name == 'workflow_dispatch'
+        run: |
+          curl -sf -X POST "${API_BASE_URL}/api/v1/keepers/ttl" \
             -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}"

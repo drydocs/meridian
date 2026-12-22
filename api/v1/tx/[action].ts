@@ -5,6 +5,7 @@ import {
   handleWithdrawAssetsRequest,
   handleSubmitRequest,
   handleSetPausedRequest,
+  handleCancelMigrationRequest,
   handleAddTrustlineRequest,
   handleQuoteRequest,
 } from "@meridian/api-core";
@@ -28,6 +29,7 @@ const ACTIONS = {
   submit: handleSubmitRequest,
   "add-trustline": handleAddTrustlineRequest,
   "set-paused": handleSetPausedRequest,
+  "cancel-migration": handleCancelMigrationRequest,
   quote: handleQuoteRequest,
 } as const;
 
@@ -52,8 +54,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       error: "Rate limiter unavailable; refusing to run",
     });
   }
-  if (req.method !== "POST")
+  if (req.method !== "POST") {
+    res.setHeader("Allow", "POST");
     return sendResponse(req, res, 405, { error: "Method not allowed" });
+  }
 
   const { action } = req.query;
   if (!isAction(action)) {
