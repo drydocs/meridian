@@ -160,6 +160,39 @@ describe("getVaultEvents", () => {
     });
   });
 
+  it("decodes a schema version 2 mig_begin event with its expiry ledger", async () => {
+    vi.spyOn(rpc.Server.prototype, "getEvents").mockResolvedValueOnce({
+      events: [
+        event(
+          [
+            xdr.ScVal.scvSymbol("admin"),
+            xdr.ScVal.scvSymbol("mig_begin"),
+            xdr.ScVal.scvU32(2),
+          ],
+          xdr.ScVal.scvVec([
+            Address.fromString(CALLER).toScVal(),
+            nativeToScVal(17_380, { type: "u32" }),
+            nativeToScVal(121_060, { type: "u32" }),
+          ])
+        ),
+      ],
+      cursor: "",
+    } as never);
+
+    const result = await getVaultEvents(RPC_URL, VAULT_ID, {
+      startLedger: 100,
+      endLedger: 200,
+    });
+
+    expect(result.events).toMatchObject([
+      {
+        type: "migration_started",
+        newAdapter: CALLER,
+        earliestLedger: 17_380,
+      },
+    ]);
+  });
+
   it("preserves events with unknown topics as raw records", async () => {
     const raw = event(
       [xdr.ScVal.scvSymbol("future_event"), xdr.ScVal.scvU32(9)],
