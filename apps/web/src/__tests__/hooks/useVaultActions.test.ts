@@ -118,6 +118,7 @@ vi.mock("react-i18next", () => {
     "vaultActions.depositFailed": "Deposit failed",
     "vaultActions.withdrawalFailed": "Withdrawal failed",
     "vaultActions.vaultStateUnavailable": "Vault state unavailable",
+    "vaultActions.accountCheckFailed": "Account check failed",
   };
 
   return {
@@ -787,6 +788,69 @@ describe("useVaultActions — fresh vault state slippage", () => {
       kind: "error",
       message: "Vault state unavailable",
     });
+  });
+
+  describe("when the account check cannot be completed", () => {
+    async function depositOnce() {
+      const { result } = renderHook(() => useVaultActions());
+      let ok: boolean | undefined;
+      await act(async () => {
+        ok = await result.current.deposit(
+          "10",
+          "blend-usdc-fixed",
+          "USDC",
+          undefined,
+          true
+        );
+      });
+      return ok;
+    }
+
+    function expectNothingWasSigned(ok: boolean | undefined) {
+      expect(ok).toBe(false);
+      expect(api.addTrustline).not.toHaveBeenCalled();
+      expect(api.buildDeposit).not.toHaveBeenCalled();
+      expect(wallet.sign).not.toHaveBeenCalled();
+      expect(useToastStore.getState().toasts[0]).toMatchObject({
+        kind: "error",
+        message: "Account check failed",
+      });
+    }
+
+    it("stops before signing anything when the trustline read throws", async () => {
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async () => {
+          throw new TypeError("Failed to fetch");
+        })
+      );
+      expectNothingWasSigned(await depositOnce());
+    });
+
+    it("stops before signing anything when Horizon answers 503 for the trustline read", async () => {
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async () => new Response("{}", { status: 503 }))
+      );
+      expectNothingWasSigned(await depositOnce());
+    });
+
+    it.runIf(APP_NETWORK.network === "testnet")(
+      "stops before the faucet and before signing when the USDC balance read fails",
+      async () => {
+        vi.stubGlobal(
+          "fetch",
+          vi
+            .fn()
+            .mockResolvedValueOnce(bothTrustlinesHorizonResponse())
+            .mockResolvedValueOnce(new Response("{}", { status: 500 }))
+        );
+        const ok = await depositOnce();
+        expectNothingWasSigned(ok);
+        // Only the two Horizon reads happened; the faucet was never called.
+        expect(fetch).toHaveBeenCalledTimes(2);
+      }
+    );
   });
 });
 

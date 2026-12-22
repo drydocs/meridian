@@ -151,7 +151,8 @@
     "fundingWallet": "Funding testnet wallet with Blend test USDC...",
     "walletFunded": "Testnet wallet funded",
     "faucetFailed": "Failed to fund testnet wallet",
-    "faucetTimeout": "Faucet request timed out"
+    "faucetTimeout": "Faucet request timed out",
+    "accountCheckFailed": "Couldn't check your account on Stellar. Please try again."
   },
 
   "common": {
