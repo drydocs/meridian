@@ -11,8 +11,8 @@ pub use errors::ContractError;
 pub use storage::{
     clear_position_records, DataKey, MigrationSnapshot, PositionSummary, ADAPTER, ADMIN, ADPT_SH,
     DEPOSIT_VALUE_TOLERANCE_BPS, DEPOSIT_VALUE_TOLERANCE_STROOPS, DEP_CAP, LOCKED,
-    MAX_ADMIN_SLIPPAGE_BPS, MIG_ACTIVE, MIG_SNAP, MIN_LEDGER_GAP, MUSDC, OFFSET, PAUSED, PEND_ADM,
-    TOTAL_SH, TREASURY, USDC,
+    MAX_ADMIN_SLIPPAGE_BPS, MAX_SNAPSHOT_AGE_LEDGERS, MIG_ACTIVE, MIG_SNAP, MIN_LEDGER_GAP, MUSDC,
+    OFFSET, PAUSED, PEND_ADM, TOTAL_SH, TREASURY, USDC,
 };
 
 use soroban_sdk::{
@@ -41,8 +41,12 @@ const ACCEPT_EVT: (Symbol, Symbol, u32) =
     (ADMIN_EVT, symbol_short!("accept"), EVENT_SCHEMA_VERSION);
 const ADAPTER_EVT: (Symbol, Symbol, u32) =
     (ADMIN_EVT, symbol_short!("adapter"), EVENT_SCHEMA_VERSION);
-const MIG_BEGIN_EVT: (Symbol, Symbol, u32) =
-    (ADMIN_EVT, symbol_short!("mig_begin"), EVENT_SCHEMA_VERSION);
+const MIG_BEGIN_EVENT_SCHEMA_VERSION: u32 = 2;
+const MIG_BEGIN_EVT: (Symbol, Symbol, u32) = (
+    ADMIN_EVT,
+    symbol_short!("mig_begin"),
+    MIG_BEGIN_EVENT_SCHEMA_VERSION,
+);
 const MIG_CANCEL_EVT: (Symbol, Symbol, u32) =
     (ADMIN_EVT, symbol_short!("mig_canc"), EVENT_SCHEMA_VERSION);
 const MIGRATE_EVT: (Symbol, Symbol, u32) =
@@ -1775,7 +1779,11 @@ impl MeridianVault {
         env.storage().instance().set(&MIG_ACTIVE, &1_i128);
         env.events().publish(
             MIG_BEGIN_EVT,
-            (new_adapter, snapshot_ledger + MIN_LEDGER_GAP),
+            (
+                new_adapter,
+                snapshot_ledger + MIN_LEDGER_GAP,
+                snapshot_ledger + MAX_SNAPSHOT_AGE_LEDGERS,
+            ),
         );
 
         Ok(())
@@ -1918,6 +1926,9 @@ impl MeridianVault {
         let current_ledger = env.ledger().sequence();
         if current_ledger < snapshot.ledger_seq + MIN_LEDGER_GAP {
             return Err(ContractError::MigrationCooldownNotMet);
+        }
+        if current_ledger > snapshot.ledger_seq + MAX_SNAPSHOT_AGE_LEDGERS {
+            return Err(ContractError::MigrationSnapshotExpired);
         }
 
         let usdc = Self::usdc(&env)?;
@@ -5934,10 +5945,11 @@ mod tests {
 
         let event = find_admin_event(&env, &vault.address, symbol_short!("mig_begin"))
             .expect("mig_begin event not found");
-        let (target_adapter, earliest_ledger): (Address, u32) =
+        let (target_adapter, earliest_ledger, expires_at): (Address, u32, u32) =
             soroban_sdk::TryIntoVal::try_into_val(&event.2, &env).unwrap();
         assert_eq!(target_adapter, new_adapter_id);
         assert_eq!(earliest_ledger, current_ledger + MIN_LEDGER_GAP);
+        assert_eq!(expires_at, current_ledger + MAX_SNAPSHOT_AGE_LEDGERS);
     }
 
     mod accounting_properties;
@@ -8082,5 +8094,72 @@ mod tests {
         );
         // Holder's shares remain untouched after the failed preflight.
         assert_eq!(vault.get_position(&user), shares);
+    }
+
+    #[test]
+    fn migrate_adapter_enforces_cooldown_and_expiry_boundaries() {
+        // 1. Age 0 -> MigrationCooldownNotMet
+        {
+            let (env, _treasury, user, usdc_id, _musdc_id, _adapter_id, vault) = setup();
+            vault.deposit(&user, &100_0000000_i128, &0);
+            let new_adapter = env.register(MockAdapter, ());
+            MockAdapterClient::new(&env, &new_adapter)
+                .initialize_with_vault(&usdc_id, &vault.address);
+
+            vault.begin_migration(&new_adapter);
+            assert_eq!(
+                vault.try_migrate_adapter(&new_adapter, &100),
+                Err(Ok(ContractError::MigrationCooldownNotMet))
+            );
+        }
+
+        // 2. Cooldown boundary (snapshot.ledger_seq + MIN_LEDGER_GAP) -> succeeds
+        {
+            let (env, _treasury, user, usdc_id, _musdc_id, _adapter_id, vault) = setup();
+            vault.deposit(&user, &100_0000000_i128, &0);
+            let new_adapter = env.register(MockAdapter, ());
+            MockAdapterClient::new(&env, &new_adapter)
+                .initialize_with_vault(&usdc_id, &vault.address);
+
+            let start = env.ledger().sequence();
+            vault.begin_migration(&new_adapter);
+            env.ledger().set_sequence_number(start + MIN_LEDGER_GAP);
+            vault.migrate_adapter(&new_adapter, &100);
+            assert_eq!(vault.get_adapter(), new_adapter);
+        }
+
+        // 3. Expiry boundary (snapshot.ledger_seq + MAX_SNAPSHOT_AGE_LEDGERS) -> succeeds
+        {
+            let (env, _treasury, user, usdc_id, _musdc_id, _adapter_id, vault) = setup();
+            vault.deposit(&user, &100_0000000_i128, &0);
+            let new_adapter = env.register(MockAdapter, ());
+            MockAdapterClient::new(&env, &new_adapter)
+                .initialize_with_vault(&usdc_id, &vault.address);
+
+            let start = env.ledger().sequence();
+            vault.begin_migration(&new_adapter);
+            env.ledger()
+                .set_sequence_number(start + MAX_SNAPSHOT_AGE_LEDGERS);
+            vault.migrate_adapter(&new_adapter, &100);
+            assert_eq!(vault.get_adapter(), new_adapter);
+        }
+
+        // 4. After expiry (snapshot.ledger_seq + MAX_SNAPSHOT_AGE_LEDGERS + 1) -> MigrationSnapshotExpired
+        {
+            let (env, _treasury, user, usdc_id, _musdc_id, _adapter_id, vault) = setup();
+            vault.deposit(&user, &100_0000000_i128, &0);
+            let new_adapter = env.register(MockAdapter, ());
+            MockAdapterClient::new(&env, &new_adapter)
+                .initialize_with_vault(&usdc_id, &vault.address);
+
+            let start = env.ledger().sequence();
+            vault.begin_migration(&new_adapter);
+            env.ledger()
+                .set_sequence_number(start + MAX_SNAPSHOT_AGE_LEDGERS + 1);
+            assert_eq!(
+                vault.try_migrate_adapter(&new_adapter, &100),
+                Err(Ok(ContractError::MigrationSnapshotExpired))
+            );
+        }
     }
 }

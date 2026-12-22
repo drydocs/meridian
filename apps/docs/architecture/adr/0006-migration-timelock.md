@@ -27,3 +27,12 @@ Observers and automated monitoring have time to detect and react before funds
 move, and sustaining a valuation manipulation through the delay is harder. A
 migration takes at least about a day, so the keeper must handle the pending
 cooldown as a normal multi-run operation.
+
+### Snapshot expiry
+
+To ensure a single `begin_migration` snapshot cannot remain executable
+indefinitely, `migrate_adapter` also enforces a maximum snapshot age of
+`MAX_SNAPSHOT_AGE_LEDGERS = 7 * 17_280` ledgers (approximately 7 days). Once
+`current_ledger > snapshot.ledger_seq + MAX_SNAPSHOT_AGE_LEDGERS`,
+`migrate_adapter` rejects the call with `MigrationSnapshotExpired`, and the
+migration keeper cancels stale or expired snapshots via `cancel_migration`.

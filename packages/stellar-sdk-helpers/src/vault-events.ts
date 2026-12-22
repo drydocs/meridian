@@ -165,13 +165,16 @@ function parseVaultEvent(event: rpc.Api.EventResponse): VaultEvent {
   const action = topicSymbol(topics[isAdminEvent ? 1 : 0]);
   const schemaVersion = topics[isAdminEvent ? 2 : 1];
   const legacy = isAdminEvent ? topics.length === 2 : topics.length === 1;
+  // mig_begin gained a third payload field (expires_at) in schema version 2;
+  // every other event still ships schema version 1.
+  const supportedVersions = action === "mig_begin" ? [1, 2] : [1];
   if (
     !action ||
     (!legacy &&
       (topics.length !== (isAdminEvent ? 3 : 2) ||
         !schemaVersion ||
         schemaVersion.switch().name !== "scvU32" ||
-        schemaVersion.u32() !== 1))
+        !supportedVersions.includes(schemaVersion.u32())))
   ) {
     return { ...base, type: "unknown", raw: event };
   }

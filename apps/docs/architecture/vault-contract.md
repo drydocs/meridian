@@ -245,7 +245,7 @@ All topic segments are `Symbol` values unless shown as `u32(1)`. Soroban encodes
 | `transfer`  | `(admin, transfer, u32(1))`  | `new_admin: Address`                                                                  |
 | `accept`    | `(admin, accept, u32(1))`    | `new_admin: Address`                                                                  |
 | `adapter`   | `(admin, adapter, u32(1))`   | `new_adapter: Address`                                                                |
-| `mig_begin` | `(admin, mig_begin, u32(1))` | `(new_adapter: Address, earliest_ledger: u32)`                                        |
+| `mig_begin` | `(admin, mig_begin, u32(2))` | `(new_adapter: Address, earliest_ledger: u32, expires_at: u32)`                       |
 | `mig_canc`  | `(admin, mig_canc, u32(1))`  | `cancelled_adapter: Address`                                                          |
 | `migrate`   | `(admin, migrate, u32(1))`   | `(old_adapter: Address, new_adapter: Address)`                                        |
 | `cap`       | `(admin, cap, u32(1))`       | `cap: i128`                                                                           |

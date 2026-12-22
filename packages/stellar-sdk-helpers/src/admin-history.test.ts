@@ -726,19 +726,19 @@ describe("getRpcAdminHistory", () => {
           "paused",
           xdr.ScVal.scvBool(true),
           "2026-08-27T20:00:00Z",
-          2
-        ),
-        adminEvent(
-          "paused",
-          xdr.ScVal.scvBool(true),
-          "2026-08-27T20:00:00Z",
-          2
+          3
         ),
         adminEvent(
           "paused",
           xdr.ScVal.scvBool(true),
           "2026-08-27T20:00:00Z",
           3
+        ),
+        adminEvent(
+          "paused",
+          xdr.ScVal.scvBool(true),
+          "2026-08-27T20:00:00Z",
+          4
         ),
         adminEvent("paused", xdr.ScVal.scvBool(false)),
       ],
@@ -750,12 +750,12 @@ describe("getRpcAdminHistory", () => {
     expect(actions).toHaveLength(1);
     expect(warn).toHaveBeenCalledTimes(2);
     expect(warn).toHaveBeenCalledWith(
-      expect.stringContaining("schema version 2"),
-      { version: 2, count: 2 }
+      expect.stringContaining("schema version 3"),
+      { version: 3, count: 2 }
     );
     expect(warn).toHaveBeenCalledWith(
-      expect.stringContaining("schema version 3"),
-      { version: 3, count: 1 }
+      expect.stringContaining("schema version 4"),
+      { version: 4, count: 1 }
     );
   });
 
@@ -866,6 +866,40 @@ describe("getRpcAdminHistory", () => {
     expect(actions[0]).toMatchObject({
       action: "mig_begin",
       payload: { newAdapter: NEW_ADAPTER, earliestLedger: 17380 },
+    });
+  });
+
+  it("parses a v2 mig_begin event with target adapter, earliest ledger, and expiresAt", async () => {
+    vi.spyOn(rpc.Server.prototype, "getEvents").mockResolvedValueOnce({
+      events: [
+        {
+          ...adminEvent(
+            "mig_begin",
+            xdr.ScVal.scvVec([
+              Address.fromString(NEW_ADAPTER).toScVal(),
+              xdr.ScVal.scvU32(17380),
+              xdr.ScVal.scvU32(121060),
+            ])
+          ),
+          topic: [
+            xdr.ScVal.scvSymbol("admin"),
+            xdr.ScVal.scvSymbol("mig_begin"),
+            xdr.ScVal.scvU32(2),
+          ],
+        },
+      ],
+      latestLedger: 100,
+    } as never);
+
+    const { actions } = await getRpcAdminHistory(network.rpcUrl, VAULT_ID);
+
+    expect(actions[0]).toMatchObject({
+      action: "mig_begin",
+      payload: {
+        newAdapter: NEW_ADAPTER,
+        earliestLedger: 17380,
+        expiresAt: 121060,
+      },
     });
   });
 
