@@ -9,7 +9,35 @@ import {
   loadRunHistory,
   saveRunHistory,
 } from "../../lib/run-history";
+import { summarizeRiskMetrics } from "../../lib/risk-series";
 import type { ScenarioRun } from "../../lib/scenario-run";
+
+/** A run whose snapshots hold the given values, one day apart. */
+function makeSeriesRun(...values: string[]): ScenarioRun {
+  const run = makeRun("100");
+  const snapshots = values.map((value, index): BacktestSnapshot => {
+    const decimal = FixedPointDecimal.fromString(value);
+    return {
+      index,
+      timestamp: Date.UTC(2025, 0, 1 + index),
+      cash: decimal,
+      positions: [],
+      value: decimal,
+    };
+  });
+  return { ...run, result: { ...run.result, snapshots } };
+}
+
+type StoredRecord = Record<string, unknown>;
+
+/** Edits the single stored record in place, as an older build left it. */
+function rewriteStoredRecord(edit: (record: StoredRecord) => StoredRecord) {
+  const stored = JSON.parse(
+    localStorage.getItem(RUN_HISTORY_STORAGE_KEY) ?? "{}"
+  ) as { version: number; records: StoredRecord[] };
+  stored.records = stored.records.map(edit);
+  localStorage.setItem(RUN_HISTORY_STORAGE_KEY, JSON.stringify(stored));
+}
 
 function makeRun(value: string): ScenarioRun {
   const decimal = FixedPointDecimal.fromString(value);
@@ -79,7 +107,7 @@ describe("run history storage", () => {
     expect(loaded.records[0]?.result.snapshots[1]?.value.toString()).toBe(
       "110"
     );
-    expect(loaded.records[0]?.riskMetrics.maxDrawdown).toMatch(/^0(?:\.0+)?$/);
+    expect(loaded.records[0]?.riskMetrics).toEqual(record.riskMetrics);
   });
 
   it("evicts the oldest run when the store exceeds its cap", () => {
@@ -138,7 +166,7 @@ describe("run history storage", () => {
     const stored = JSON.parse(
       localStorage.getItem(RUN_HISTORY_STORAGE_KEY) ?? "{}"
     ) as { version: number; records: unknown[] };
-    stored.records.push({ id: "from-newer-build", version: 2 });
+    stored.records.push({ id: "from-newer-build", version: 3 });
     localStorage.setItem(RUN_HISTORY_STORAGE_KEY, JSON.stringify(stored));
 
     saveRunHistory([valid, createRunRecord(makeRun("120"))]);
@@ -216,5 +244,112 @@ describe("run history storage", () => {
     expect(loadRunHistory().records.map((record) => record.id)).toEqual([
       second.id,
     ]);
+  });
+});
+
+describe("run history risk metrics", () => {
+  // Returns +10%, -10%, +10%, +10%.
+  const SERIES = ["100", "110", "99", "108.9", "119.79"] as const;
+
+  it("stores the same summary the risk panel shows", () => {
+    const run = makeSeriesRun(...SERIES);
+    const { step } = run.scenario.window;
+
+    expect(createRunRecord(run).riskMetrics).toEqual({
+      step,
+      summary: summarizeRiskMetrics({
+        snapshots: run.result.snapshots,
+        step,
+      }),
+    });
+  });
+
+  it.each([
+    ["every metric", SERIES],
+    ["metrics without enough data", ["100", "90"]],
+    ["an identical return every step", ["100", "110", "121", "133.1"]],
+    ["a run that reached zero", ["100", "0", "5"]],
+    ["a run without snapshots", []],
+  ])("restores %s exactly", (_name, values) => {
+    const record = createRunRecord(makeSeriesRun(...values));
+    saveRunHistory([record]);
+
+    const loaded = loadRunHistory();
+
+    expect(loaded.dropped).toBe(false);
+    expect(loaded.records[0]?.riskMetrics).toEqual(record.riskMetrics);
+  });
+
+  it("migrates a version 1 record to the numbers of a fresh record", () => {
+    const record = createRunRecord(makeSeriesRun(...SERIES));
+    saveRunHistory([record]);
+    // Version 1 measured from the starting cash and did not annualize.
+    rewriteStoredRecord((stored) => ({
+      ...stored,
+      version: 1,
+      riskMetrics: {
+        maxDrawdown: "0.100000000000000000",
+        sharpeRatio: "0.500000000000000000",
+        valueAtRisk: "0.100000000000000000",
+      },
+    }));
+
+    const loaded = loadRunHistory();
+
+    expect(loaded.dropped).toBe(false);
+    expect(loaded.records).toEqual([record]);
+  });
+
+  it("writes a migrated record back once, as version 2", () => {
+    const record = createRunRecord(makeSeriesRun(...SERIES));
+    saveRunHistory([record]);
+    rewriteStoredRecord((stored) => ({ ...stored, version: 1 }));
+
+    saveRunHistory(loadRunHistory().records);
+
+    const { records } = JSON.parse(
+      localStorage.getItem(RUN_HISTORY_STORAGE_KEY) ?? "{}"
+    ) as { records: StoredRecord[] };
+    expect(records.map(({ id, version }) => ({ id, version }))).toEqual([
+      { id: record.id, version: 2 },
+    ]);
+  });
+
+  it.each([
+    ["is missing", () => undefined],
+    ["has no summary", () => ({ step: "PT1H" })],
+    ["names another step", (risk: StoredRecord) => ({ ...risk, step: "P7D" })],
+    [
+      "has an unknown kind",
+      (risk: StoredRecord) => ({
+        ...risk,
+        summary: { ...(risk.summary as StoredRecord), kind: "other" },
+      }),
+    ],
+    [
+      "has an unknown invalid reason",
+      (risk: StoredRecord) => ({
+        ...risk,
+        summary: { kind: "invalid", reason: "other" },
+      }),
+    ],
+    [
+      "has a malformed metric",
+      (risk: StoredRecord) => ({
+        ...risk,
+        summary: {
+          ...(risk.summary as StoredRecord),
+          calmarRatio: { status: "ok", value: "NaN" },
+        },
+      }),
+    ],
+  ])("skips a version 2 record whose summary %s", (_name, edit) => {
+    saveRunHistory([createRunRecord(makeSeriesRun(...SERIES))]);
+    rewriteStoredRecord((stored) => ({
+      ...stored,
+      riskMetrics: edit(stored.riskMetrics as StoredRecord),
+    }));
+
+    expect(loadRunHistory()).toEqual({ records: [], dropped: true });
   });
 });
