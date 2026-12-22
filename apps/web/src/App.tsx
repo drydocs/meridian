@@ -20,6 +20,7 @@ import { useTranslation } from "react-i18next";
 import { Bell } from "lucide-react";
 import { NotFound } from "./pages/NotFound";
 import { useConnectivity } from "./hooks/useConnectivity";
+import { useNotificationPolling } from "./hooks/useNotificationPolling";
 
 // The banner only matters on a mismatch, so its code stays out of the initial
 // bundle and loads when the gate below first renders it.
@@ -52,6 +53,11 @@ const AdminLogin = lazy(() =>
 const StatusPage = lazy(() =>
   import("./pages/StatusPage").then((m) => ({ default: m.StatusPage }))
 );
+
+function NotificationPoller() {
+  useNotificationPolling();
+  return null;
+}
 
 const queryClient = createQueryClient();
 setQueryClient(queryClient);
@@ -325,6 +331,7 @@ export default function App() {
 
   return (
     <QueryClientProvider client={queryClient}>
+      <NotificationPoller />
       <a
         href="#main-content"
         onClick={handleSkipToMain}
