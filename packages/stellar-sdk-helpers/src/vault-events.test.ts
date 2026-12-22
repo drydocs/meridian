@@ -363,4 +363,71 @@ describe("sharesBurnedFromSimulation", () => {
       { type: "migration_cancelled", cancelledAdapter: adapter },
     ]);
   });
+
+  it("keeps malformed rescue, cap, and mig_canc admin events as unknown", async () => {
+    vi.spyOn(rpc.Server.prototype, "getEvents").mockResolvedValueOnce({
+      events: [
+        {
+          id: "200-0",
+          ledger: 200,
+          txHash: "TX4",
+          topic: [
+            xdr.ScVal.scvSymbol("admin"),
+            xdr.ScVal.scvSymbol("rescue"),
+            xdr.ScVal.scvU32(1),
+          ],
+          value: xdr.ScVal.scvVec([Address.fromString(VAULT_ID).toScVal()]),
+        },
+        {
+          id: "201-0",
+          ledger: 201,
+          txHash: "TX5",
+          topic: [
+            xdr.ScVal.scvSymbol("admin"),
+            xdr.ScVal.scvSymbol("rescue"),
+            xdr.ScVal.scvU32(1),
+          ],
+          value: xdr.ScVal.scvVec([
+            Address.fromString(VAULT_ID).toScVal(),
+            Address.fromString(CALLER).toScVal(),
+            xdr.ScVal.scvSymbol("not-an-amount"),
+          ]),
+        },
+        {
+          id: "202-0",
+          ledger: 202,
+          txHash: "TX6",
+          topic: [
+            xdr.ScVal.scvSymbol("admin"),
+            xdr.ScVal.scvSymbol("cap"),
+            xdr.ScVal.scvU32(1),
+          ],
+          value: xdr.ScVal.scvSymbol("not-an-amount"),
+        },
+        {
+          id: "203-0",
+          ledger: 203,
+          txHash: "TX7",
+          topic: [
+            xdr.ScVal.scvSymbol("admin"),
+            xdr.ScVal.scvSymbol("mig_canc"),
+            xdr.ScVal.scvU32(1),
+          ],
+          value: xdr.ScVal.scvU32(1),
+        },
+      ],
+    } as never);
+
+    const page = await getVaultEvents("https://rpc.example", VAULT_ID, {
+      startLedger: 200,
+      endLedger: 210,
+    });
+
+    expect(page.events.map((event) => event.type)).toEqual([
+      "unknown",
+      "unknown",
+      "unknown",
+      "unknown",
+    ]);
+  });
 });

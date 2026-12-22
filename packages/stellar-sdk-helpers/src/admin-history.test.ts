@@ -72,6 +72,13 @@ describe("decodeScVal", () => {
     expect(result?.value).toBe("31686458");
   });
 
+  it("decodes an i128 from base64", () => {
+    const base64 = nativeToScVal(50_000_000n, { type: "i128" }).toXDR("base64");
+    const result = decodeScVal(base64);
+    expect(result?.switchName).toBe("scvI128");
+    expect(result?.value).toBe("50000000");
+  });
+
   it("returns null for invalid base64", () => {
     expect(decodeScVal("not-valid-base64!!!")).toBeNull();
   });
@@ -952,6 +959,48 @@ describe("getRpcAdminHistory", () => {
         { type: "scvSymbol", value: "cancel_migration" },
       ])
     ).toBe("Pending migration cancelled");
+  });
+
+  it("falls back to generic summaries when rescue or cap params are missing", () => {
+    expect(
+      summarizeAction("rescue_token", [
+        { type: "scvAddress", value: VAULT_ID },
+        { type: "scvSymbol", value: "rescue_token" },
+      ])
+    ).toBe("tokens rescued");
+    expect(
+      summarizeAction("set_total_deposit_cap", [
+        { type: "scvAddress", value: VAULT_ID },
+        { type: "scvSymbol", value: "set_total_deposit_cap" },
+      ])
+    ).toBe("total deposit cap updated");
+  });
+
+  it("skips malformed rescue, cap, and mig_canc RPC admin events", async () => {
+    vi.spyOn(rpc.Server.prototype, "getEvents").mockResolvedValueOnce({
+      events: [
+        adminEvent(
+          "rescue",
+          xdr.ScVal.scvVec([Address.fromString(OLD_ADAPTER).toScVal()])
+        ),
+        adminEvent(
+          "rescue",
+          xdr.ScVal.scvVec([
+            Address.fromString(OLD_ADAPTER).toScVal(),
+            Address.fromString(NEW_ADMIN).toScVal(),
+            xdr.ScVal.scvSymbol("not-an-amount"),
+          ])
+        ),
+        adminEvent("rescue", xdr.ScVal.scvBool(true)),
+        adminEvent("cap", xdr.ScVal.scvSymbol("not-an-amount")),
+        adminEvent("mig_canc", xdr.ScVal.scvU32(1)),
+      ],
+      latestLedger: 100,
+    } as never);
+
+    const { actions } = await getRpcAdminHistory(network.rpcUrl, VAULT_ID);
+
+    expect(actions).toHaveLength(0);
   });
 
   it("skips a mig_begin event whose value is not a vec", async () => {
