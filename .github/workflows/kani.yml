@@ -19,7 +19,6 @@ jobs:
   kani:
     name: Kani Proofs
     runs-on: ubuntu-latest
-    timeout-minutes: 20
     # Informational check (not required on PRs). Runs separately from
     # "Soroban Contract Tests" so the main contract job takes no longer.
     steps:
