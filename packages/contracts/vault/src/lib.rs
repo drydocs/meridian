@@ -9,7 +9,8 @@ pub mod storage;
 
 pub use errors::ContractError;
 pub use storage::{
-    clear_position_records, DataKey, MigrationSnapshot, PositionSummary, ADAPTER, ADMIN, ADPT_SH,
+    clear_position_records, DataKey, MigrationSnapshot, MigrationStatus, PositionSummary, ADAPTER,
+    ADMIN, ADPT_SH,
     DEPOSIT_VALUE_TOLERANCE_BPS, DEPOSIT_VALUE_TOLERANCE_STROOPS, DEP_CAP, LOCKED,
     MAX_ADMIN_SLIPPAGE_BPS, MIG_ACTIVE, MIG_SNAP, MIN_LEDGER_GAP, MUSDC, OFFSET, PAUSED, PEND_ADM,
     TOTAL_SH, TREASURY, USDC,
@@ -1812,6 +1813,25 @@ impl MeridianVault {
     /// cooldown is progressing.
     pub fn get_migration_snapshot(env: Env) -> Result<MigrationSnapshot, ContractError> {
         Self::require_migration_snapshot(&env)
+    }
+
+    /// Returns a read-only view of the pending migration — the recorded
+    /// snapshot, the earliest ledger at which `migrate_adapter` can execute,
+    /// and the remaining ledgers — or `None` when no migration is pending.
+    pub fn get_migration_status(env: Env) -> Option<MigrationStatus> {
+        let active: i128 = env.storage().instance().get(&MIG_ACTIVE).unwrap_or(0);
+        if active == 0 {
+            return None;
+        }
+        let snapshot: MigrationSnapshot = env.storage().instance().get(&MIG_SNAP)?;
+        let earliest_executable_ledger = snapshot.ledger_seq.saturating_add(MIN_LEDGER_GAP);
+        let current_ledger = env.ledger().sequence();
+        let remaining_ledgers = earliest_executable_ledger.saturating_sub(current_ledger);
+        Some(MigrationStatus {
+            snapshot,
+            earliest_executable_ledger,
+            remaining_ledgers,
+        })
     }
 
     /// Phase 2 of a two-phase migration. Must be preceded by
@@ -5010,6 +5030,75 @@ mod tests {
         // Snapshot must be cleared after successful migration.
         let result = vault.try_get_migration_snapshot();
         assert_eq!(result, Err(Ok(ContractError::MigrationNotInitialized)));
+    }
+
+    #[test]
+    fn migration_status_reports_empty_pending_ready_and_cleared_states() {
+        let (env, _admin, user, usdc, _musdc, _adapter, vault) = setup();
+        vault.deposit(&user, &100_0000000_i128, &0);
+
+        // Empty state before any migration is initiated.
+        assert_eq!(vault.get_migration_status(), None);
+
+        let new_adapter_id = env.register(MockAdapter, ());
+        MockAdapterClient::new(&env, &new_adapter_id).initialize(&usdc);
+
+        let start_ledger = env.ledger().sequence();
+        vault.begin_migration(&new_adapter_id);
+
+        // Pending immediately after begin_migration: full cooldown remaining.
+        let status = vault
+            .get_migration_status()
+            .expect("pending migration status");
+        assert_eq!(status.snapshot, vault.get_migration_snapshot());
+        assert_eq!(status.snapshot.adapter, new_adapter_id);
+        assert_eq!(status.snapshot.ledger_seq, start_ledger);
+        assert_eq!(
+            status.earliest_executable_ledger,
+            start_ledger + MIN_LEDGER_GAP
+        );
+        assert_eq!(status.remaining_ledgers, MIN_LEDGER_GAP);
+
+        // Pending partway through cooldown.
+        let elapsed = 100_u32;
+        env.ledger()
+            .with_mut(|li| li.sequence_number += elapsed);
+        let mid_status = vault
+            .get_migration_status()
+            .expect("mid-cooldown migration status");
+        assert_eq!(
+            mid_status.earliest_executable_ledger,
+            start_ledger + MIN_LEDGER_GAP
+        );
+        assert_eq!(mid_status.remaining_ledgers, MIN_LEDGER_GAP - elapsed);
+
+        // Ready exactly at earliest_executable_ledger.
+        env.ledger()
+            .with_mut(|li| li.sequence_number = start_ledger + MIN_LEDGER_GAP);
+        let ready_status = vault
+            .get_migration_status()
+            .expect("ready migration status");
+        assert_eq!(ready_status.remaining_ledgers, 0);
+
+        // Still ready past the earliest executable ledger (saturates at 0).
+        env.ledger()
+            .with_mut(|li| li.sequence_number += 50);
+        let past_ready = vault
+            .get_migration_status()
+            .expect("past-ready migration status");
+        assert_eq!(past_ready.remaining_ledgers, 0);
+
+        // Empty again after cancel_migration.
+        vault.cancel_migration();
+        assert_eq!(vault.get_migration_status(), None);
+
+        // Empty again after a completed migrate_adapter.
+        vault.begin_migration(&new_adapter_id);
+        assert!(vault.get_migration_status().is_some());
+        env.ledger()
+            .with_mut(|li| li.sequence_number += MIN_LEDGER_GAP);
+        vault.migrate_adapter(&new_adapter_id, &0);
+        assert_eq!(vault.get_migration_status(), None);
     }
 
     #[test]
