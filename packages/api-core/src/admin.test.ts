@@ -64,12 +64,16 @@ import { verifyAdmin } from "./admin-auth";
 beforeEach(() => vi.clearAllMocks());
 
 describe("handleGetKeeperHealth", () => {
-  it("reports both keepers as unhealthy when no heartbeat has ever been recorded", async () => {
+  it("reports all keepers as unhealthy when no heartbeat has ever been recorded", async () => {
     vi.mocked(getKeeperHeartbeat).mockResolvedValue(null);
     const result = await handleGetKeeperHealth();
     expect(result.status).toBe(200);
     const body = result.body as { keepers: Array<Record<string, unknown>> };
-    expect(body.keepers).toHaveLength(2);
+    expect(body.keepers.map((k) => k.id)).toEqual([
+      "accrual",
+      "migration",
+      "ttl",
+    ]);
     for (const keeper of body.keepers) {
       expect(keeper.lastSuccessMs).toBeNull();
       expect(keeper.healthy).toBe(false);

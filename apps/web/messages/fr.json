@@ -192,6 +192,7 @@
       "title": "État des keepers",
       "accrual": "Keeper d'accumulation",
       "migration": "Keeper de migration",
+      "ttl": "Keeper TTL",
       "healthy": "Sain",
       "stalled": "Bloqué",
       "lastRun": "Dernière exécution",

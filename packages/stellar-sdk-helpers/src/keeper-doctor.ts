@@ -35,7 +35,7 @@ import { KNOWN_POOLS, type KnownPoolMeta } from "./known-pools";
 import { simulateView } from "./tx";
 import type { StellarNetwork } from "./types";
 
-export type KeeperDoctorTarget = "migration" | "accrual";
+export type KeeperDoctorTarget = "migration" | "accrual" | "ttl";
 
 export type KeeperDoctorCheckStatus = "pass" | "fail" | "blocked";
 
@@ -316,12 +316,11 @@ async function checkVaultAdminMatch(options: {
   simulate: typeof simulateView;
   secretKey?: string | undefined;
 }): Promise<KeeperDoctorCheck> {
-  if (options.keeper === "accrual") {
+  if (options.keeper === "accrual" || options.keeper === "ttl") {
     return {
       id: "vault_admin_match",
       status: "pass",
-      summary:
-        "Accrual keeper is permissionless; vault admin match is not required",
+      summary: `${options.keeper === "ttl" ? "TTL" : "Accrual"} keeper is permissionless; vault admin match is not required`,
     };
   }
 
@@ -671,7 +670,7 @@ function checkStrategyConfiguration(options: {
       return {
         id: "strategy_configuration",
         status: "pass",
-        summary: "Accrual keeper configuration is valid",
+        summary: `${options.keeper === "ttl" ? "TTL" : "Accrual"} keeper configuration is valid`,
         details: {
           maxAttempts,
           baseDelayMs,

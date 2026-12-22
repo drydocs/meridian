@@ -192,6 +192,7 @@
       "title": "Keeper Health",
       "accrual": "Accrual Keeper",
       "migration": "Migration Keeper",
+      "ttl": "TTL Keeper",
       "healthy": "Healthy",
       "stalled": "Stalled",
       "lastRun": "Last run",
