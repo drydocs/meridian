@@ -191,7 +191,7 @@ function hydrateSnapshots(serialized: unknown): readonly BacktestSnapshot[] {
       timestamp: item.timestamp,
       cash: FixedPointDecimal.fromString(item.cash),
       positions,
-      venues: venues ?? [],
+      ...(venues && venues.length > 0 ? { venues } : {}),
       value: FixedPointDecimal.fromString(item.value),
     };
   });
@@ -572,4 +572,3 @@ export function toScenarioRun(record: RunRecord): ScenarioRun {
     result: record.result,
   };
 }
-
