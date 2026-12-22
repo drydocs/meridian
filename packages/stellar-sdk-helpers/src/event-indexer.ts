@@ -34,6 +34,9 @@ export const INDEXED_VAULT_EVENT_TYPES = [
   "adapter_changed",
   "migration_started",
   "migration_completed",
+  "rescue",
+  "cap_changed",
+  "migration_cancelled",
 ] as const;
 
 export type IndexedVaultEvent = Exclude<VaultEvent, { type: "unknown" }>;
