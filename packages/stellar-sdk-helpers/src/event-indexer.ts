@@ -662,7 +662,8 @@ export async function runEventIndexer(
 ): Promise<EventIndexerRunResult> {
   const { store, network, rpcUrl, vaults, logger } = options;
   const clock = options.clock ?? Date.now;
-  const deadlineAt = options.deadlineAt ?? clock() + EVENT_INDEX_RUN_DEADLINE_MS;
+  const deadlineAt =
+    options.deadlineAt ?? clock() + EVENT_INDEX_RUN_DEADLINE_MS;
   const pageSize = options.pageSize ?? VAULT_EVENTS_DEFAULT_PAGE_SIZE;
   const getLedgerWindow =
     options.getLedgerWindow ?? (() => fetchRpcLedgerWindow(rpcUrl));

@@ -134,8 +134,12 @@ describe("handleGetVaultEvents", () => {
         .status
     ).toBe(400);
     expect(
-      (await handleGetVaultEvents({ vault: VAULT, type: "transfer" }, { store }))
-        .status
+      (
+        await handleGetVaultEvents(
+          { vault: VAULT, type: "transfer" },
+          { store }
+        )
+      ).status
     ).toBe(400);
     expect(
       (await handleGetVaultEvents({ vault: VAULT, cursor: "bad" }, { store }))
