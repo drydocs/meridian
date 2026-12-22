@@ -707,7 +707,7 @@ describe("getInclusionFee", () => {
       prepareSorobanTx(
         TESTNET,
         caller,
-        new Contract(CONTRACT_ADDRESSES.testnet.vault).call("deposit")
+        new Contract(VAULT_REGISTRY.testnet.USDC!.vault).call("deposit")
       )
     ).resolves.toMatchObject({ fee: "3650" });
   });
@@ -787,7 +787,7 @@ describe("submitTx submit-time rejection", () => {
       networkPassphrase: TESTNET.passphrase,
     })
       .addOperation(
-        new Contract(CONTRACT_ADDRESSES.testnet.vault).call("deposit")
+        new Contract(VAULT_REGISTRY.testnet.USDC!.vault).call("deposit")
       )
       .setTimeout(30)
       .build();
