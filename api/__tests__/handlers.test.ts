@@ -188,6 +188,17 @@ vi.mock("@meridian/stellar-sdk-helpers", async (importOriginal) => {
         },
       },
     },
+    fetchGovernanceState: vi.fn(async () => ({
+      migration: null,
+      pendingAdmin: null,
+      totalDepositCap: "0",
+      depositCap: "0",
+    })),
+    listConfiguredAdapterIds: vi.fn(() => []),
+    buildCancelMigrationTx: vi.fn(async () => ({
+      xdr: "CANCEL_XDR",
+      fee: "100",
+    })),
     fetchTreasurySummary: vi.fn(async () => ({
       treasury: "GTREASURY",
       treasuryShareBalance: "5",
@@ -281,6 +292,7 @@ import {
   getKeeperHeartbeat,
   isKeeperHealthy,
   fetchCoordinatorState,
+  fetchGovernanceState,
   fetchTreasurySummary,
   runAlertKeeper,
   assertRequiredTrustlines,
@@ -784,6 +796,44 @@ describe("POST /api/v1/tx/add-trustline", () => {
       res
     );
     expect(res.body).toEqual({ xdr: "TRUST_XDR" });
+  });
+});
+
+describe("POST /api/v1/tx/cancel-migration", () => {
+  it("returns 400 without a vault", async () => {
+    const res = makeRes();
+    await txHandler(
+      fakeReq({
+        query: { action: "cancel-migration" },
+        method: "POST",
+        body: { walletAddress: PUBKEY },
+      }),
+      res
+    );
+    expect(res.statusCode).toBe(400);
+  });
+
+  it("returns the unsigned cancel transaction", async () => {
+    const res = makeRes();
+    await txHandler(
+      fakeReq({
+        query: { action: "cancel-migration" },
+        method: "POST",
+        body: { walletAddress: PUBKEY, vaultId: "meridian-usdc" },
+      }),
+      res
+    );
+    expect(res.statusCode).toBe(200);
+    expect(res.body).toEqual({ xdr: "CANCEL_XDR", fee: "100" });
+  });
+
+  it("rejects GET with 405", async () => {
+    const res = makeRes();
+    await txHandler(
+      fakeReq({ query: { action: "cancel-migration" }, method: "GET" }),
+      res
+    );
+    expect(res.statusCode).toBe(405);
   });
 });
 
@@ -1904,6 +1954,47 @@ describe("GET /api/v1/admin/vault-state", () => {
     expect(res.statusCode).toBe(405);
     expect(res.headers["Allow"]).toBe("GET");
     expect(fetchCoordinatorState).not.toHaveBeenCalled();
+  });
+});
+
+describe("GET /api/v1/admin/governance", () => {
+  const req = (method = "GET") =>
+    fakeReq({ query: { resource: "governance" }, method, headers: {} });
+
+  it("returns 503 when the upstream rate limiter fails", async () => {
+    vi.mocked(checkRateLimit).mockRejectedValueOnce(new Error("timeout"));
+    const res = makeRes();
+    await adminHandler(req(), res);
+    expect(res.statusCode).toBe(503);
+    expectErrorResponse(res, "Rate limiter unavailable; refusing to run");
+  });
+
+  it.each([401, 403])("refuses a non-admin with %i", async (status) => {
+    verifyAdminMock.mockResolvedValueOnce({
+      status,
+      body: { error: "denied" },
+    });
+    const res = makeRes();
+    await adminHandler(req(), res);
+    expect(res.statusCode).toBe(status);
+    expect(res.headers["Cache-Control"]).toBe("no-store");
+    expect(fetchGovernanceState).not.toHaveBeenCalled();
+  });
+
+  it("returns the governance state, never cached", async () => {
+    const res = makeRes();
+    await adminHandler(req(), res);
+    expect(res.statusCode).toBe(200);
+    expect(res.headers["Cache-Control"]).toBe("no-store");
+    expect(res.body).toMatchObject({ migration: null, pendingAdmin: null });
+  });
+
+  it("rejects non-GET methods with 405", async () => {
+    const res = makeRes();
+    await adminHandler(req("POST"), res);
+    expect(res.statusCode).toBe(405);
+    expect(res.headers["Allow"]).toBe("GET");
+    expect(fetchGovernanceState).not.toHaveBeenCalled();
   });
 });
 

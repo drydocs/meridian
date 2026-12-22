@@ -9,6 +9,7 @@ vi.mock("@meridian/api-core", async (importOriginal) => {
     ...actual,
     handleGetProtectedAdminHistory: vi.fn(),
     handleGetVaultState: vi.fn(),
+    handleGetGovernanceState: vi.fn(),
     handleGetTreasurySummary: vi.fn(),
     handleGetKeeperHealth: vi.fn(),
     handleGetKeeperPlan: vi.fn(),
@@ -21,6 +22,7 @@ import {
   createAdminChallenge,
   handleGetProtectedAdminHistory,
   handleGetVaultState,
+  handleGetGovernanceState,
   handleGetTreasurySummary,
   handleGetKeeperHealth,
   handleGetKeeperPlan,
@@ -537,6 +539,45 @@ describe("GET /api/v1/keepers/plan", () => {
     });
     expect(post.statusCode).toBe(404);
     expect(handleGetKeeperPlan).not.toHaveBeenCalled();
+  });
+});
+
+describe("GET /api/v1/admin/governance", () => {
+  it("passes the session header through, uncached", async () => {
+    const app = buildApp();
+    vi.mocked(handleGetGovernanceState).mockResolvedValue({
+      status: 200,
+      body: { migration: null },
+    });
+    const res = await app.inject({
+      method: "GET",
+      url: "/api/v1/admin/governance",
+      headers: { authorization: "Bearer t" },
+    });
+    expect(res.statusCode).toBe(200);
+    expect(res.headers["cache-control"]).toBe("no-store");
+    expect(handleGetGovernanceState).toHaveBeenCalledWith("Bearer t");
+  });
+
+  it("returns the auth failure for a non-admin", async () => {
+    vi.mocked(handleGetGovernanceState).mockResolvedValue({
+      status: 403,
+      body: { error: "Admin access required" },
+    });
+    const res = await buildApp().inject({
+      method: "GET",
+      url: "/api/v1/admin/governance",
+    });
+    expect(res.statusCode).toBe(403);
+  });
+
+  it("rejects POST with 405 and Allow: GET", async () => {
+    const res = await buildApp().inject({
+      method: "POST",
+      url: "/api/v1/admin/governance",
+    });
+    expect(res.statusCode).toBe(405);
+    expect(res.headers["allow"]).toBe("GET");
   });
 });
 

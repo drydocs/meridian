@@ -2,11 +2,13 @@ import { APP_NETWORK } from "@meridian/shared";
 import {
   consoleLogger,
   fetchCoordinatorState,
+  fetchGovernanceState,
   fetchTreasurySummary,
   getKeeperHeartbeat,
   isKeeperHealthy,
   KEEPER_SCHEDULE_MS,
   KNOWN_POOLS,
+  listConfiguredAdapterIds,
   loadKeeperHeartbeatStore,
 } from "@meridian/stellar-sdk-helpers";
 import { verifyAdmin } from "./admin-auth";
@@ -137,6 +139,64 @@ export async function handleGetVaultState(
     return {
       ...deadlineResult(err, "Failed to read vault state", 503),
     };
+  }
+}
+
+function configuredAdapterIds(): string[] {
+  try {
+    return listConfiguredAdapterIds(process.env);
+  } catch {
+    // Conflicting MERIDIAN_ADAPTER_* names: nothing can be vouched for, so
+    // the pending target is reported as unrecognised.
+    return [];
+  }
+}
+
+/**
+ * The vault's governance state for the admin dashboard's Governance panel:
+ * the pending migration with its cooldown, the pending admin nominee and the
+ * deposit caps. Behind the same admin session check as `handleGetVaultState`.
+ * A pending migration target is marked `adapterRecognised: false` when it is
+ * not one of the configured MERIDIAN_ADAPTER_* adapters.
+ */
+export async function handleGetGovernanceState(
+  authorization: string | undefined
+): Promise<RouteResult> {
+  const vault = resolveCoordinatorVault();
+  if (!vault) {
+    return {
+      status: 404,
+      body: {
+        error: "No Meridian coordinator vault configured for this network",
+      },
+    };
+  }
+
+  const authError = await verifyAdmin(vault.contractId, authorization);
+  if (authError) return authError;
+
+  try {
+    const state = await withUpstreamDeadline(
+      () =>
+        fetchGovernanceState({
+          contractId: vault.contractId,
+          network: APP_NETWORK,
+        }),
+      "governance state"
+    );
+    const known = new Set(configuredAdapterIds());
+    return {
+      status: 200,
+      body: {
+        ...state,
+        migration: state.migration && {
+          ...state.migration,
+          adapterRecognised: known.has(state.migration.adapter),
+        },
+      },
+    };
+  } catch (err) {
+    return { ...deadlineResult(err, "Failed to read governance state", 503) };
   }
 }
 

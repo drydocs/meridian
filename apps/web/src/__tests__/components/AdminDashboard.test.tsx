@@ -8,6 +8,9 @@ vi.mock("../../components/admin/KeeperHealthPanel", () => ({
 vi.mock("../../components/admin/VaultStatePanel", () => ({
   VaultStatePanel: () => <div data-testid="vault-state-panel" />,
 }));
+vi.mock("../../components/admin/GovernancePanel", () => ({
+  GovernancePanel: () => <div data-testid="governance-panel" />,
+}));
 vi.mock("../../components/admin/TreasuryPanel", () => ({
   TreasuryPanel: () => <div data-testid="treasury-panel" />,
 }));
@@ -34,6 +37,7 @@ describe("AdminDashboard", () => {
 
     expect(screen.getByTestId("keeper-health-panel")).toBeDefined();
     expect(screen.getByTestId("vault-state-panel")).toBeDefined();
+    expect(screen.getByTestId("governance-panel")).toBeDefined();
     expect(screen.getByTestId("treasury-panel")).toBeDefined();
     expect(screen.getByTestId("admin-action-history")).toBeDefined();
   });
