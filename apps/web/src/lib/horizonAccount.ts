@@ -10,17 +10,29 @@ const HORIZON_TIMEOUT_MS = 15_000;
  * Reads an account from Horizon. A 404 means the account does not exist on
  * that network yet; it resolves to an empty balance list when
  * `missingAsEmpty` is set and to null otherwise.
+ *
+ * Any other non-OK answer resolves to null, unless `throwOnError` is set, in
+ * which case it throws. Callers that act on the result as a requirement check
+ * set it, so an outage can't be mistaken for "nothing to do".
  */
 export async function fetchBalances(
   publicKey: string,
   network: string,
-  { missingAsEmpty = false }: { missingAsEmpty?: boolean } = {}
+  {
+    missingAsEmpty = false,
+    throwOnError = false,
+  }: { missingAsEmpty?: boolean; throwOnError?: boolean } = {}
 ) {
   const res = await fetch(`${horizonUrlFor(network)}/accounts/${publicKey}`, {
     signal: AbortSignal.timeout(HORIZON_TIMEOUT_MS),
   });
   if (res.status === 404 && missingAsEmpty) return { balances: [] };
-  if (!res.ok) return null;
+  if (!res.ok) {
+    if (throwOnError && res.status !== 404) {
+      throw new Error(`Horizon returned ${res.status}`);
+    }
+    return null;
+  }
   return (await res.json()) as {
     balances: {
       asset_type: string;
