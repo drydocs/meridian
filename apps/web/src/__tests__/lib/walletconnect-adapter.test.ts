@@ -111,9 +111,9 @@ describe("WalletConnectWallet", () => {
       "uri:wc:pair-123@2?relay-protocol=irn&symKey=abc",
       `resolved:${VALID_ADDRESS}`,
     ]);
-    expect(
-      window.localStorage.getItem(WALLETCONNECT_SESSION_STORAGE_KEY)
-    ).toBe("topic-abc-123");
+    expect(window.localStorage.getItem(WALLETCONNECT_SESSION_STORAGE_KEY)).toBe(
+      "topic-abc-123"
+    );
   });
 
   it("connect rejects with WalletTimeoutError after deadline and stores no session", async () => {

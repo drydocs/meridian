@@ -164,6 +164,12 @@ async function withMockWallet<T>(
   return real();
 }
 
+/**
+ * Deadline for checking that a stored WalletConnect session is still live
+ * before a signing request is sent.
+ */
+export const PING_TIMEOUT_MS = 5_000;
+
 /** The wallet interactions that can hang and therefore need a deadline. */
 export type WalletOperation = "install" | "authorize" | "connect" | "sign";
 
@@ -187,7 +193,7 @@ export interface WalletCallOptions {
   signal?: AbortSignal;
   /** Overrides {@link WALLET_TIMEOUTS} for this call. */
   timeoutMs?: number;
-  /** Invoked with the WalletConnect pairing URI when pairing starts. */
+  /** Receives the WalletConnect pairing URI while awaiting mobile approval. */
   onPairingUri?: (uri: string) => void;
 }
 
@@ -802,6 +808,18 @@ export function getSelectedWalletId(): WalletId {
 export function setSelectedWalletId(id: WalletId): void {
   if (typeof window === "undefined") return;
   window.localStorage.setItem(SELECTED_WALLET_STORAGE_KEY, id);
+}
+
+const WALLETCONNECT_SESSION_TOPIC_STORAGE_KEY = "meridian-wc-session-topic";
+
+/** Returns the stored WalletConnect v2 session topic, if any. */
+export function getWalletConnectSessionTopic(): string | null {
+  if (typeof window === "undefined") return null;
+  try {
+    return window.localStorage.getItem(WALLETCONNECT_SESSION_TOPIC_STORAGE_KEY);
+  } catch {
+    return null;
+  }
 }
 
 // A general usage acknowledgement (#720), shown before any wallet is

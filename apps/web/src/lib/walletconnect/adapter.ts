@@ -6,7 +6,11 @@ import {
   type WalletAdapter,
   type WalletCallOptions,
 } from "../wallet";
-import { getSignClient, isWalletConnectConfigured } from "./client";
+import {
+  getSignClient,
+  isWalletConnectConfigured,
+  type WalletConnectSignClient,
+} from "./client";
 import {
   accountFromSession,
   chainIdForNetwork,
@@ -40,8 +44,8 @@ export class WalletConnectWallet implements WalletAdapter {
     return readStoredSessionTopic() !== null;
   }
 
-  async connect(options?: WalletCallOptions): Promise<string> {
-    if (options?.signal?.aborted) {
+  async connect(options: WalletCallOptions = {}): Promise<string> {
+    if (options.signal?.aborted) {
       throw new WalletCancelledError("connect");
     }
 
@@ -51,10 +55,14 @@ export class WalletConnectWallet implements WalletAdapter {
     });
 
     if (uri) {
-      options?.onPairingUri?.(uri);
+      options.onPairingUri?.(uri);
     }
 
-    const session = await withWalletDeadline("connect", () => approval(), options);
+    const session = await withWalletDeadline(
+      "connect",
+      () => approval(),
+      options
+    );
     const address = accountFromSession(session, APP_NETWORK.network);
     if (!address) {
       throw new Error(
@@ -69,60 +77,52 @@ export class WalletConnectWallet implements WalletAdapter {
   async sign(
     xdr: string,
     networkPassphrase: string,
-    options?: WalletCallOptions
+    options: WalletCallOptions = {}
   ): Promise<string> {
-    if (options?.signal?.aborted) {
-      throw new WalletCancelledError("sign");
-    }
-
     if (networkPassphrase !== APP_NETWORK.passphrase) {
-      throw new Error(
-        `Network passphrase mismatch for ${APP_NETWORK.network}`
-      );
+      throw new Error("Network passphrase does not match the app network");
     }
 
     const topic = readStoredSessionTopic();
-    if (!topic) {
+    if (topic === null) {
       throw new Error("Wallet is not connected");
     }
 
     const client = await getSignClient();
+    await assertSessionAlive(client, topic, options);
 
-    try {
-      await withWalletDeadline("sign", () => client.ping({ topic }), {
-        signal: options?.signal,
-        timeoutMs: PING_TIMEOUT_MS,
-      });
-    } catch (err) {
-      if (err instanceof WalletCancelledError) {
-        throw err;
-      }
-      // eslint-disable-next-line preserve-caught-error
-      throw new Error("Wallet is not connected");
-    }
-
-    const result = await withWalletDeadline(
+    return withWalletDeadline(
       "sign",
-      () =>
-        client.request<{ signedXDR?: unknown }>({
-        topic,
-        chainId: chainIdForNetwork(APP_NETWORK.network),
-        request: {
-          method: "stellar_signXDR",
-          params: { xdr },
-        },
-      }),
+      async () => {
+        const result = await client.request({
+          topic,
+          chainId: chainIdForNetwork(APP_NETWORK.network),
+          request: { method: "stellar_signXDR", params: { xdr } },
+        });
+        if (typeof result?.signedXDR !== "string") {
+          throw new Error("WalletConnect returned no signed transaction");
+        }
+        return result.signedXDR;
+      },
       options
     );
-
-    if (
-      !result ||
-      typeof result.signedXDR !== "string" ||
-      result.signedXDR.length === 0
-    ) {
-      throw new Error("Wallet returned no signed XDR");
-    }
-
-    return result.signedXDR;
   }
+}
+
+/**
+ * Pings the stored session before a signing request so a dead session fails
+ * fast as "not connected" instead of hanging until the sign deadline.
+ */
+async function assertSessionAlive(
+  client: WalletConnectSignClient,
+  topic: string,
+  options: WalletCallOptions
+): Promise<void> {
+  await withWalletDeadline("sign", () => client.ping({ topic }), {
+    timeoutMs: PING_TIMEOUT_MS,
+    signal: options.signal,
+  }).catch((err: unknown) => {
+    if (err instanceof WalletCancelledError) throw err;
+    throw new Error("Wallet is not connected");
+  });
 }

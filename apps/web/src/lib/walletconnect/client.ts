@@ -18,14 +18,11 @@ export interface WalletConnectSignClient {
     requiredNamespaces: StellarRequiredNamespaces;
   }): Promise<WalletConnectConnectResult>;
   ping(params: { topic: string }): Promise<void>;
-  request<T = unknown>(params: {
+  request(params: {
     topic: string;
     chainId: StellarChainId;
-    request: {
-      method: "stellar_signXDR";
-      params: { xdr: string };
-    };
-  }): Promise<T>;
+    request: { method: "stellar_signXDR"; params: { xdr: string } };
+  }): Promise<{ signedXDR?: unknown }>;
 }
 
 export function isWalletConnectConfigured(): boolean {
