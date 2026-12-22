@@ -42,16 +42,6 @@ function parseEventCursor(
   return { ledgerSequence, id: idPart };
 }
 
-function isStrictlyOlderThanCursor(
-  event: IndexedVaultEvent,
-  cursor: { ledgerSequence: number; id: string }
-): boolean {
-  if (event.ledgerSequence !== cursor.ledgerSequence) {
-    return event.ledgerSequence < cursor.ledgerSequence;
-  }
-  return event.id.localeCompare(cursor.id) < 0;
-}
-
 /**
  * Returns stored, indexed events for a vault, ordered newest first, filtered
  * by optional `account` and `type` query parameters, with cursor pagination
@@ -134,20 +124,20 @@ export async function handleGetVaultEvents(
     const store =
       options.store ??
       loadEventIndexStore(process.env, { logger: consoleLogger });
-    const allEvents = await withUpstreamDeadline(
+    // Asking for one extra event tells the handler whether a next page exists.
+    const fetched = await withUpstreamDeadline(
       () =>
         store.listEvents(APP_NETWORK.network, vault, {
           ...(account !== undefined && { account }),
           ...(type !== undefined && { type }),
+          limit: limit + 1,
+          ...(cursor !== undefined && { before: cursor }),
         }),
       "vault events"
     );
 
-    const eligible = cursor
-      ? allEvents.filter((event) => isStrictlyOlderThanCursor(event, cursor))
-      : allEvents;
-    const page = eligible.slice(0, limit);
-    const truncated = eligible.length > page.length;
+    const page = fetched.slice(0, limit);
+    const truncated = fetched.length > page.length;
     const nextCursor =
       truncated && page.length > 0
         ? encodeEventCursor(page[page.length - 1]!)

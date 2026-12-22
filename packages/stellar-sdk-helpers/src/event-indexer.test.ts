@@ -242,3 +242,84 @@ describe("event-indexer", () => {
     ).toThrow(/MERIDIAN_EVENT_INDEX_START_LEDGER/);
   });
 });
+
+describe("event-indexer listEvents paging", () => {
+  function depositAt(
+    ledgerSequence: number,
+    id: string,
+    caller: string
+  ): IndexedVaultEvent {
+    return {
+      id,
+      ledgerSequence,
+      transactionHash: `tx-${id}`,
+      type: "deposit",
+      caller,
+      amount: "1000",
+      adapterSharesCredited: "1000",
+      sharesMinted: "1000",
+    };
+  }
+
+  it("pages across two events that share a ledger, each returned exactly once in order", async () => {
+    const store = createInMemoryEventIndexStore();
+    const older = depositAt(2000, "0000002000-0000000001", ALICE);
+    const tieLow = depositAt(2001, "0000002001-0000000001", BOB);
+    const tieHigh = depositAt(2001, "0000002001-0000000002", ALICE);
+    for (const event of [older, tieLow, tieHigh]) {
+      await store.putEvent("testnet", VAULT, event);
+    }
+
+    const first = await store.listEvents("testnet", VAULT, { limit: 1 });
+    expect(first.map((e) => e.id)).toEqual([tieHigh.id]);
+
+    const second = await store.listEvents("testnet", VAULT, {
+      limit: 1,
+      before: { ledgerSequence: first[0]!.ledgerSequence, id: first[0]!.id },
+    });
+    expect(second.map((e) => e.id)).toEqual([tieLow.id]);
+
+    const third = await store.listEvents("testnet", VAULT, {
+      limit: 1,
+      before: { ledgerSequence: second[0]!.ledgerSequence, id: second[0]!.id },
+    });
+    expect(third.map((e) => e.id)).toEqual([older.id]);
+
+    const fourth = await store.listEvents("testnet", VAULT, {
+      limit: 1,
+      before: { ledgerSequence: third[0]!.ledgerSequence, id: third[0]!.id },
+    });
+    expect(fourth).toEqual([]);
+  });
+
+  it("pages an account-filtered listing without skipping or repeating events", async () => {
+    const store = createInMemoryEventIndexStore();
+    const aliceOld = depositAt(3000, "0000003000-0000000001", ALICE);
+    const bobMid = depositAt(3001, "0000003001-0000000001", BOB);
+    const aliceTie = depositAt(3001, "0000003001-0000000002", ALICE);
+    const bobNew = depositAt(3002, "0000003002-0000000001", BOB);
+    for (const event of [aliceOld, bobMid, aliceTie, bobNew]) {
+      await store.putEvent("testnet", VAULT, event);
+    }
+
+    const first = await store.listEvents("testnet", VAULT, {
+      account: ALICE,
+      limit: 1,
+    });
+    expect(first.map((e) => e.id)).toEqual([aliceTie.id]);
+
+    const second = await store.listEvents("testnet", VAULT, {
+      account: ALICE,
+      limit: 1,
+      before: { ledgerSequence: first[0]!.ledgerSequence, id: first[0]!.id },
+    });
+    expect(second.map((e) => e.id)).toEqual([aliceOld.id]);
+
+    const third = await store.listEvents("testnet", VAULT, {
+      account: ALICE,
+      limit: 1,
+      before: { ledgerSequence: second[0]!.ledgerSequence, id: second[0]!.id },
+    });
+    expect(third).toEqual([]);
+  });
+});

@@ -53,6 +53,12 @@ export interface EventIndexCursor {
   rpcCursor?: string;
 }
 
+/** An event's position in the newest-first ordering, used as a page cursor. */
+export interface EventIndexPosition {
+  ledgerSequence: number;
+  id: string;
+}
+
 export interface EventIndexStore {
   /**
    * Stores a decoded vault event in the vault sorted set (scored by ledger
@@ -67,12 +73,20 @@ export interface EventIndexStore {
   ): Promise<boolean>;
   /**
    * Returns stored events for `vault`, ordered newest first, optionally
-   * filtered by `account` and/or `type`.
+   * filtered by `account` and/or `type`. When `limit` is set, at most `limit`
+   * events are returned. When `before` is set, only events strictly older
+   * than that ordering position are returned, so passing the last event of a
+   * page as `before` yields the next page.
    */
   listEvents(
     network: string,
     vault: string,
-    options?: { account?: string; type?: IndexedVaultEventType }
+    options?: {
+      account?: string;
+      type?: IndexedVaultEventType;
+      limit?: number;
+      before?: EventIndexPosition;
+    }
   ): Promise<IndexedVaultEvent[]>;
   getCursor(network: string, vault: string): Promise<EventIndexCursor | null>;
   setCursor(
@@ -220,6 +234,17 @@ function compareEventsNewestFirst(
   return b.id.localeCompare(a.id);
 }
 
+/** True when `event` sorts strictly after `position` in newest-first order. */
+function isEventOlderThanPosition(
+  event: IndexedVaultEvent,
+  position: EventIndexPosition
+): boolean {
+  if (event.ledgerSequence !== position.ledgerSequence) {
+    return event.ledgerSequence < position.ledgerSequence;
+  }
+  return event.id.localeCompare(position.id) < 0;
+}
+
 /** Per-process store for tests and local dev. */
 export function createInMemoryEventIndexStore(): InMemoryEventIndexStore {
   const vaultSets = new Map<
@@ -275,9 +300,17 @@ export function createInMemoryEventIndexStore(): InMemoryEventIndexStore {
         const decoded = deserializeEvent(entry.raw);
         if (!decoded) continue;
         if (options.type && decoded.type !== options.type) continue;
+        if (
+          options.before &&
+          !isEventOlderThanPosition(decoded, options.before)
+        )
+          continue;
         events.push(decoded);
       }
-      return events.sort(compareEventsNewestFirst);
+      events.sort(compareEventsNewestFirst);
+      return options.limit === undefined
+        ? events
+        : events.slice(0, options.limit);
     },
 
     async getCursor(network, vault) {
@@ -332,6 +365,9 @@ export function createInMemoryEventIndexStore(): InMemoryEventIndexStore {
     },
   };
 }
+
+const UPSTASH_UNBOUNDED_BATCH_SIZE = 500;
+const UPSTASH_MIN_PAGE_BATCH_SIZE = 20;
 
 /**
  * Upstash Redis store over the REST API, following position-snapshots.ts.
@@ -401,52 +437,78 @@ export function createUpstashEventIndexStore(options: {
 
     async listEvents(network, vault, options = {}) {
       const vKey = vaultEventsKey(network, vault);
-      let rawEvents: unknown;
-      let allowedIds: Set<string> | null = null;
+      const { account, type, limit, before } = options;
+      if (limit !== undefined && limit < 1) return [];
 
-      if (options.account) {
-        const aKey = accountVaultEventsKey(network, vault, options.account);
-        const withScores = await command([
-          "ZREVRANGE",
-          aKey,
-          0,
-          -1,
-          "WITHSCORES",
-        ]);
-        if (!Array.isArray(withScores) || withScores.length === 0) return [];
-        allowedIds = new Set<string>();
-        let minScore = Number.POSITIVE_INFINITY;
-        let maxScore = Number.NEGATIVE_INFINITY;
-        for (let i = 0; i < withScores.length; i += 2) {
-          const id = withScores[i];
-          const score = Number(withScores[i + 1]);
-          if (typeof id === "string" && Number.isFinite(score)) {
-            allowedIds.add(id);
-            if (score < minScore) minScore = score;
-            if (score > maxScore) maxScore = score;
-          }
-        }
+      let allowedIds: Set<string> | null = null;
+      if (account) {
+        const aKey = accountVaultEventsKey(network, vault, account);
+        const ids = await command(["ZREVRANGE", aKey, 0, -1]);
+        if (!Array.isArray(ids)) return [];
+        allowedIds = new Set(
+          ids.filter((id): id is string => typeof id === "string")
+        );
         if (allowedIds.size === 0) return [];
-        rawEvents = await command([
+      }
+
+      // Pages walk the vault set by score (ledger sequence) from the newest
+      // end, inclusive of `before.ledgerSequence` so that a ledger split across
+      // a page boundary is never skipped. Redis orders members that share a
+      // score by their raw bytes rather than by id, so the loop keeps reading
+      // until no unread event can rank above the page cut.
+      const batchSize =
+        limit === undefined
+          ? UPSTASH_UNBOUNDED_BATCH_SIZE
+          : Math.max(limit + 1, UPSTASH_MIN_PAGE_BATCH_SIZE);
+      const upper = before ? before.ledgerSequence : "+inf";
+      const events: IndexedVaultEvent[] = [];
+      let offset = 0;
+
+      while (true) {
+        const raw = await command([
           "ZREVRANGEBYSCORE",
           vKey,
-          maxScore,
-          minScore,
+          upper,
+          "-inf",
+          "WITHSCORES",
+          "LIMIT",
+          offset,
+          batchSize,
         ]);
-      } else {
-        rawEvents = await command(["ZREVRANGE", vKey, 0, -1]);
+        if (!Array.isArray(raw) || raw.length < 2) break;
+
+        const count = Math.floor(raw.length / 2);
+        offset += count;
+        let lowestScore = Number.POSITIVE_INFINITY;
+        for (let i = 0; i + 1 < raw.length; i += 2) {
+          const score = Number(raw[i + 1]);
+          if (Number.isFinite(score) && score < lowestScore) {
+            lowestScore = score;
+          }
+          const decoded = deserializeEvent(raw[i]);
+          if (!decoded) continue;
+          if (before && !isEventOlderThanPosition(decoded, before)) continue;
+          if (allowedIds && !allowedIds.has(decoded.id)) continue;
+          if (type && decoded.type !== type) continue;
+          events.push(decoded);
+        }
+
+        if (count < batchSize) break;
+        if (limit !== undefined) {
+          events.sort(compareEventsNewestFirst);
+          // Every unread event has a score at or below `lowestScore`, so once
+          // the (limit + 1)th event sits above that score the page is final.
+          if (
+            events.length > limit &&
+            events[limit]!.ledgerSequence > lowestScore
+          ) {
+            break;
+          }
+        }
       }
 
-      if (!Array.isArray(rawEvents)) return [];
-      const events: IndexedVaultEvent[] = [];
-      for (const item of rawEvents) {
-        const decoded = deserializeEvent(item);
-        if (!decoded) continue;
-        if (allowedIds && !allowedIds.has(decoded.id)) continue;
-        if (options.type && decoded.type !== options.type) continue;
-        events.push(decoded);
-      }
-      return events.sort(compareEventsNewestFirst);
+      events.sort(compareEventsNewestFirst);
+      return limit === undefined ? events : events.slice(0, limit);
     },
 
     async getCursor(network, vault) {
