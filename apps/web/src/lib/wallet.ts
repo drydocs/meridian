@@ -164,6 +164,12 @@ async function withMockWallet<T>(
   return real();
 }
 
+/**
+ * Deadline for checking that a stored WalletConnect session is still live
+ * before a signing request is sent.
+ */
+export const PING_TIMEOUT_MS = 5_000;
+
 /** The wallet interactions that can hang and therefore need a deadline. */
 export type WalletOperation = "install" | "authorize" | "connect" | "sign";
 
@@ -185,6 +191,8 @@ export interface WalletCallOptions {
   signal?: AbortSignal;
   /** Overrides {@link WALLET_TIMEOUTS} for this call. */
   timeoutMs?: number;
+  /** Receives the WalletConnect pairing URI while awaiting mobile approval. */
+  onPairingUri?: (uri: string) => void;
 }
 
 /** Typed timeout so callers can distinguish "slow wallet" from a real error. */
@@ -213,7 +221,7 @@ export class WalletCancelledError extends Error {
  * settles first wins; the underlying wallet promise may keep running (the
  * SDKs expose no cancellation API), but its eventual result is ignored.
  */
-function withWalletDeadline<T>(
+export function withWalletDeadline<T>(
   operation: WalletOperation,
   task: () => T | Promise<T>,
   options: WalletCallOptions = {}
