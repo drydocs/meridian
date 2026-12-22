@@ -1081,4 +1081,62 @@ describe("getRpcAdminHistory", () => {
       ])
     ).toContain("Revoked adapter");
   });
+
+  it("drops op_set and adapter approval events whose value is not an address", async () => {
+    vi.spyOn(rpc.Server.prototype, "getEvents").mockResolvedValueOnce({
+      events: [
+        adminEvent("op_set", xdr.ScVal.scvU32(1)),
+        adminEvent("adpt_appr", xdr.ScVal.scvVoid()),
+        adminEvent("adpt_rev", xdr.ScVal.scvU32(1)),
+      ],
+      latestLedger: 100,
+    } as never);
+
+    const { actions } = await getRpcAdminHistory(network.rpcUrl, VAULT_ID);
+
+    expect(actions).toHaveLength(0);
+  });
+
+  it("reads the value argument after the caller in the summaries of caller-first calls", () => {
+    const caller = { type: "Address", value: NEW_ADMIN };
+    const sym = (name: string) => ({ type: "Sym", value: name });
+    expect(
+      summarizeAction("set_paused", [
+        { type: "Address", value: VAULT_ID },
+        sym("set_paused"),
+        caller,
+        { type: "Bool", value: true },
+      ])
+    ).toBe("Vault deposits paused");
+    expect(
+      summarizeAction("migrate_adapter", [
+        { type: "Address", value: VAULT_ID },
+        sym("migrate_adapter"),
+        caller,
+        { type: "Address", value: NEW_ADAPTER },
+      ])
+    ).toBe(
+      `Migrated adapter to ${NEW_ADAPTER.slice(0, 8)}...${NEW_ADAPTER.slice(-4)}`
+    );
+    expect(
+      summarizeAction("begin_migration", [
+        { type: "Address", value: VAULT_ID },
+        sym("begin_migration"),
+        caller,
+        { type: "Address", value: NEW_ADAPTER },
+      ])
+    ).toContain("Migration cooldown started for");
+  });
+
+  it("falls back to generic summaries when the operator or adapter param is not a string", () => {
+    expect(
+      summarizeAction("set_operator", [
+        { type: "Address", value: VAULT_ID },
+        { type: "Sym", value: "set_operator" },
+        { type: "Bool", value: true },
+      ])
+    ).toBe("Operator updated");
+    expect(summarizeAction("approve_adapter", [])).toBe("Adapter approved");
+    expect(summarizeAction("revoke_adapter", [])).toBe("Adapter revoked");
+  });
 });
