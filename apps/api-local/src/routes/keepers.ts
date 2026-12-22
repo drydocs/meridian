@@ -53,7 +53,7 @@ export const keepersRoute: FastifyPluginAsync = async (app) => {
     ) {
       return reply.code(401).send({ error: "Unauthorized" });
     }
-    const query = (req.query ?? {}) as {
+    const query = req.query as {
       keeper?: string | string[] | undefined;
       probe?: string | string[] | undefined;
     };
