@@ -1,20 +1,15 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import type { VaultEvent } from "@meridian/stellar-sdk-helpers";
-import { NotificationsPage, groupNotificationsByDay } from "../../pages/NotificationsPage";
+import { fireEvent, render, screen } from "@testing-library/react";
+import type { Notification } from "@meridian/stellar-sdk-helpers";
 import {
-  useNotificationStore,
-  type StoredNotification,
+  NotificationsPage,
+  groupNotificationsByDay,
+} from "../../pages/NotificationsPage";
+import {
+  NOTIFICATION_STORAGE_KEY,
+  useNotificationsStore,
 } from "../../store/notifications";
 
-const mocks = vi.hoisted(() => ({
-  getVaultEvents: vi.fn(),
-}));
-
-vi.mock("../../lib/api", () => ({
-  api: { getVaultEvents: mocks.getVaultEvents },
-}));
 vi.mock("../../hooks/useVaults", () => ({
   useVaults: () => ({
     data: {
@@ -37,16 +32,9 @@ vi.mock("react-i18next", () => ({
   }),
 }));
 
-const initialPage = {
-  vaultId: "meridian-usdc",
-  startLedger: 100,
-  endLedger: 200,
-  events: [] as VaultEvent[],
-};
-
-function storedNotification(
-  overrides: Partial<StoredNotification> & Pick<StoredNotification, "id">
-): StoredNotification {
+function notification(
+  overrides: Partial<Notification> & Pick<Notification, "id">
+): Notification {
   return {
     kind: "deposit_confirmed",
     severity: "info",
@@ -56,48 +44,28 @@ function storedNotification(
     timestamp: "2026-12-18T12:00:00.000Z",
     txHash: "tx",
     data: {},
-    read: false,
     ...overrides,
   };
 }
 
-function renderPage() {
-  const queryClient = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
-  return {
-    ...render(
-      <QueryClientProvider client={queryClient}>
-        <NotificationsPage />
-      </QueryClientProvider>
-    ),
-    queryClient,
-  };
-}
-
 afterEach(() => {
-  useNotificationStore.setState({
-    notifications: [],
-    oldestLedgerByVault: {},
-    muted: {},
-  });
-  localStorage.removeItem("meridian-notifications");
-  mocks.getVaultEvents.mockReset();
+  useNotificationsStore.setState({ accounts: {}, muted: {} });
+  localStorage.removeItem(NOTIFICATION_STORAGE_KEY);
 });
 
 describe("notifications page", () => {
   it("groups items by date, newest day first", () => {
     const groups = groupNotificationsByDay(
       [
-        storedNotification({
+        notification({
           id: "older",
           timestamp: "2026-12-17T08:00:00.000Z",
         }),
-        storedNotification({
+        notification({
           id: "newer",
           timestamp: "2026-12-18T08:00:00.000Z",
         }),
-        storedNotification({
+        notification({
           id: "same-day",
           timestamp: "2026-12-18T07:00:00.000Z",
         }),
@@ -113,46 +81,54 @@ describe("notifications page", () => {
     expect(groups[1].items.map((item) => item.id)).toEqual(["older"]);
   });
 
-  it("combines kind and read-state filters", async () => {
-    useNotificationStore.setState({
-      notifications: [
-        storedNotification({ id: "deposit" }),
-        storedNotification({
-          id: "paused",
-          kind: "vault_paused",
-          severity: "critical",
-          audience: "all",
-          read: true,
-        }),
-      ],
-      oldestLedgerByVault: { "meridian-usdc": 1 },
+  it("combines kind and read-state filters", () => {
+    useNotificationsStore.setState({
+      accounts: {
+        anonymous: {
+          items: [
+            notification({ id: "deposit" }),
+            notification({
+              id: "paused",
+              kind: "vault_paused",
+              severity: "critical",
+              audience: "all",
+            }),
+          ],
+          readIds: ["paused"],
+          cursor: 120,
+        },
+      },
     });
-    mocks.getVaultEvents.mockResolvedValue(initialPage);
-    const { queryClient } = renderPage();
+    render(<NotificationsPage />);
 
-    const kind = await screen.findByLabelText("notifications.page.kind");
-    fireEvent.change(kind, { target: { value: "vault_paused" } });
-    const readState = screen.getByLabelText("notifications.page.readState");
-    fireEvent.change(readState, { target: { value: "read" } });
+    fireEvent.change(screen.getByLabelText("notifications.page.kind"), {
+      target: { value: "vault_paused" },
+    });
+    fireEvent.change(screen.getByLabelText("notifications.page.readState"), {
+      target: { value: "read" },
+    });
 
     expect(
-      await screen.findByText("notifications.kinds.vault_paused")
+      screen.getByRole("heading", { name: "notifications.kinds.vault_paused" })
     ).toBeTruthy();
-    expect(screen.queryByText("notifications.kinds.deposit_confirmed")).toBeNull();
-    queryClient.clear();
+    expect(
+      screen.queryByRole("heading", {
+        name: "notifications.kinds.deposit_confirmed",
+      })
+    ).toBeNull();
   });
 
-  it("persists mute preferences and keeps critical kinds enabled", async () => {
-    mocks.getVaultEvents.mockResolvedValue(initialPage);
-    const { queryClient } = renderPage();
+  it("persists mute preferences and keeps critical kinds enabled", () => {
+    render(<NotificationsPage />);
 
-    const adapterChanged = await screen.findByRole("checkbox", {
-      name: "notifications.kinds.adapter_changed",
-    });
-    fireEvent.click(adapterChanged);
-    expect(useNotificationStore.getState().muted[""]).toContain(
-      "adapter_changed"
+    fireEvent.click(
+      screen.getByRole("checkbox", {
+        name: "notifications.kinds.adapter_changed",
+      })
     );
+    expect(useNotificationsStore.getState().muted.anonymous).toEqual([
+      "adapter_changed",
+    ]);
 
     const vaultPaused = screen.getByRole("checkbox", {
       name: /notifications\.kinds\.vault_paused/,
@@ -160,121 +136,73 @@ describe("notifications page", () => {
     expect(vaultPaused.disabled).toBe(true);
     expect(vaultPaused.checked).toBe(false);
     expect(screen.getAllByText("notifications.page.alwaysOn")).toHaveLength(2);
-    expect(localStorage.getItem("meridian-notifications")).toContain(
-      '"muted":{"":["adapter_changed"]}'
+    expect(localStorage.getItem(NOTIFICATION_STORAGE_KEY)).toContain(
+      '"muted":{"anonymous":["adapter_changed"]}'
     );
-
-    useNotificationStore
-      .getState()
-      .setMuted("account-a", "adapter_changed", true);
-    useNotificationStore
-      .getState()
-      .setMuted("account-b", "adapter_changed", false);
-    expect(useNotificationStore.getState().muted["account-a"]).toEqual([
-      "adapter_changed",
-    ]);
-    expect(useNotificationStore.getState().muted["account-b"]).toEqual([]);
-    queryClient.clear();
   });
 
-  it("ingests muted kinds as read while preserving them in the notification list", () => {
-    useNotificationStore.getState().setMuted(null, "adapter_changed", true);
-    useNotificationStore.getState().ingest(
-      [
-        {
-          id: "adapter-event",
-          type: "adapter_changed",
-          newAdapter: "adapter",
-          ledgerSequence: 120,
-          transactionHash: "tx-adapter",
-          timestamp: new Date("2026-12-18T12:00:00.000Z"),
-        },
-      ],
-      "meridian-usdc",
-      null,
-      100
+  it("ignores attempts to mute the critical kinds in the store", () => {
+    useNotificationsStore.getState().setMuted(null, "vault_paused", true);
+    useNotificationsStore.getState().setMuted(null, "admin_changed", true);
+
+    expect(useNotificationsStore.getState().muted.anonymous).toBeUndefined();
+  });
+
+  it("stores muted kinds as read on ingest and on mute, keeping them listed", () => {
+    const adapterEvent = notification({
+      id: "adapter-event",
+      kind: "adapter_changed",
+      ledger: 120,
+    });
+    useNotificationsStore.getState().ingest(null, [adapterEvent], {
+      markRead: false,
+    });
+    expect(useNotificationsStore.getState().accounts.anonymous.readIds).toEqual(
+      []
     );
 
-    expect(useNotificationStore.getState().notifications).toMatchObject([
-      { id: "adapter-event", kind: "adapter_changed", read: true },
-    ]);
+    useNotificationsStore.getState().setMuted(null, "adapter_changed", true);
+    expect(useNotificationsStore.getState().accounts.anonymous.readIds).toEqual(
+      ["adapter-event"]
+    );
+
+    useNotificationsStore.getState().ingest(
+      null,
+      [
+        notification({
+          id: "adapter-event-2",
+          kind: "adapter_changed",
+          ledger: 121,
+        }),
+      ],
+      { markRead: false }
+    );
+    const bucket = useNotificationsStore.getState().accounts.anonymous;
+    expect(bucket.items.map((item) => item.id)).toContain("adapter-event-2");
+    expect(bucket.readIds).toContain("adapter-event-2");
   });
 
   it("migrates version-one notification state without dropping existing items", async () => {
-    const existing = storedNotification({ id: "existing" });
+    const existing = notification({ id: "existing" });
     localStorage.setItem(
-      "meridian-notifications",
+      NOTIFICATION_STORAGE_KEY,
       JSON.stringify({
         state: {
-          notifications: [existing],
-          oldestLedgerByVault: { "meridian-usdc": 80 },
+          accounts: {
+            anonymous: { items: [existing], readIds: [], cursor: 120 },
+          },
         },
         version: 1,
       })
     );
 
-    await useNotificationStore.persist.rehydrate();
+    await useNotificationsStore.persist.rehydrate();
 
-    expect(useNotificationStore.getState().notifications).toEqual([existing]);
-    expect(useNotificationStore.getState().oldestLedgerByVault).toEqual({
-      "meridian-usdc": 80,
+    expect(useNotificationsStore.getState().accounts.anonymous).toEqual({
+      items: [existing],
+      readIds: [],
+      cursor: 120,
     });
-    expect(useNotificationStore.getState().muted).toEqual({});
-  });
-
-  it("loads an older ledger window once and stores its notifications as read", async () => {
-    const oldEvent: VaultEvent = {
-      id: "event-old",
-      type: "paused",
-      paused: true,
-      ledgerSequence: 80,
-      transactionHash: "tx-old",
-      timestamp: new Date("2026-12-10T12:00:00.000Z"),
-    };
-    useNotificationStore.setState({
-      notifications: [],
-      oldestLedgerByVault: { "meridian-usdc": 100 },
-    });
-    mocks.getVaultEvents.mockImplementation(
-      (_vaultId: string, beforeLedger?: number) =>
-        Promise.resolve(
-          beforeLedger === undefined
-            ? initialPage
-            : {
-                vaultId: "meridian-usdc",
-                startLedger: 1,
-                endLedger: 99,
-                events: [oldEvent, oldEvent],
-              }
-        )
-    );
-    const { queryClient } = renderPage();
-
-    fireEvent.click(
-      await screen.findByRole("button", {
-        name: "notifications.page.loadOlder",
-      })
-    );
-
-    expect(
-      await screen.findByText("notifications.kinds.vault_paused")
-    ).toBeTruthy();
-    await waitFor(() => {
-      expect(
-        useNotificationStore
-          .getState()
-          .notifications.find((item) => item.id === "event-old")?.read
-      ).toBe(true);
-    });
-    expect(
-      useNotificationStore
-        .getState()
-        .notifications.filter((item) => item.id === "event-old")
-    ).toHaveLength(1);
-    expect(mocks.getVaultEvents).toHaveBeenCalledWith(
-      "meridian-usdc",
-      100
-    );
-    queryClient.clear();
+    expect(useNotificationsStore.getState().muted).toEqual({});
   });
 });

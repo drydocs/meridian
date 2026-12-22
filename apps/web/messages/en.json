@@ -27,13 +27,9 @@
       "count_one": "{{count}} notification",
       "count_other": "{{count}} notifications",
       "loading": "Loading notifications...",
-      "loadError": "Couldn't load events for {{vault}}.",
       "vaultsError": "Couldn't load the vault list.",
       "empty": "No notifications yet.",
       "noMatches": "No notifications match these filters.",
-      "loadOlder": "Load older",
-      "loadingOlder": "Loading older notifications...",
-      "olderError": "Couldn't load older notifications. Try again.",
       "unknownDate": "Date unavailable"
     },
     "kinds": {
@@ -442,7 +438,7 @@
       "dashboard": "Dashboard — Meridian",
       "status": "Protocol Status — Meridian",
       "admin": "Admin Dashboard — Meridian",
-      "notifications": "Notifications — Meridian",
+      "notifications": "Notifications - Meridian",
       "notFound": "Page not found — Meridian"
     }
   }
