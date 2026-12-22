@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { ChangeEvent, FormEvent, ReactNode } from "react";
 import {
   MARKET_REGIMES,
@@ -24,6 +24,7 @@ import type { ScenarioFormValues } from "../lib/scenario-form";
 import { formatDecimal } from "../lib/format";
 import { startScenarioRun } from "../lib/run-client";
 import type { StartedScenarioRun } from "../lib/run-client";
+import { runRiskMetrics } from "../lib/risk-series";
 import { RiskMetricsPanel } from "../components/RiskMetricsPanel";
 import type { ScenarioRun, ScenarioRunError } from "../lib/scenario-run";
 
@@ -169,6 +170,7 @@ export function SingleRunView({
   const [ownRun, setOwnRun] = useState<ScenarioRun | null>(null);
   const activeRunRef = useRef<StartedScenarioRun | null>(null);
   const run = latestRun !== undefined ? latestRun : ownRun;
+  const riskMetrics = useMemo(() => run && runRiskMetrics(run), [run]);
   const strategyIds = registeredStrategyIds();
   const errors = fieldErrors(error);
 
@@ -578,12 +580,10 @@ export function SingleRunView({
         </section>
       )}
 
-      {run && error === null && (
-        <RiskMetricsPanel
-          snapshots={run.result.snapshots}
-          step={run.scenario.window.step}
-        />
+      {riskMetrics && error === null && (
+        <RiskMetricsPanel riskMetrics={riskMetrics} />
       )}
     </div>
   );
 }
+
