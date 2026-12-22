@@ -3,11 +3,21 @@ import { FixedPointDecimal, buildRegimeScenario } from "@meridian/strategies";
 import type { BacktestSnapshot } from "@meridian/strategies";
 import {
   MAX_RUN_HISTORY,
+  MAX_RUN_HISTORY_IMPORT_BYTES,
+  RUN_HISTORY_EXPORT_FORMAT,
+  RUN_HISTORY_EXPORT_VERSION,
   RUN_HISTORY_STORAGE_KEY,
+  RunHistoryImportError,
   createRunRecord,
   deleteRunHistoryRecord,
+  exportRunRecords,
+  importRunRecords,
   loadRunHistory,
+  parseRunRecord,
+  runHistoryExportFilename,
   saveRunHistory,
+  serializeRunRecord,
+  singleRunExportFilename,
 } from "../../lib/run-history";
 import { summarizeRiskMetrics } from "../../lib/risk-series";
 import type { ScenarioRun } from "../../lib/scenario-run";
@@ -351,5 +361,178 @@ describe("run history risk metrics", () => {
     }));
 
     expect(loadRunHistory()).toEqual({ records: [], dropped: true });
+  });
+});
+
+describe("run history export and import", () => {
+  it("exposes serializeRunRecord and parseRunRecord wrappers", () => {
+    const record = createRunRecord(
+      makeRun("115"),
+      new Date("2025-02-01T12:00:00.000Z")
+    );
+    const serialized = serializeRunRecord(record);
+    const parsed = parseRunRecord(serialized);
+
+    expect(parsed).not.toBeNull();
+    expect(parsed?.id).toBe(record.id);
+    expect(parsed?.result.finalValue.toString()).toBe("115");
+    expect(parseRunRecord({ version: 1, id: "" })).toBeNull();
+  });
+
+  it("formats export filenames for all runs and a single run", () => {
+    expect(runHistoryExportFilename(new Date("2025-03-09T23:59:59.000Z"))).toBe(
+      "meridian-runs-2025-03-09.json"
+    );
+    expect(singleRunExportFilename("run-123")).toBe(
+      "meridian-run-run-123.json"
+    );
+  });
+
+  it("exports all runs and imports them into an empty history identically", () => {
+    const first = createRunRecord(
+      makeRun("110"),
+      new Date("2025-01-03T00:00:00.000Z")
+    );
+    const second = createRunRecord(
+      makeRun("125"),
+      new Date("2025-01-04T00:00:00.000Z")
+    );
+
+    const exported = exportRunRecords([second, first]);
+    expect(exported).toContain('\n  "format": "meridian-run-history"');
+    const parsedEnvelope = JSON.parse(exported) as {
+      format: string;
+      version: number;
+      records: unknown[];
+    };
+    expect(parsedEnvelope.format).toBe(RUN_HISTORY_EXPORT_FORMAT);
+    expect(parsedEnvelope.version).toBe(RUN_HISTORY_EXPORT_VERSION);
+    expect(parsedEnvelope.records).toHaveLength(2);
+
+    const imported = importRunRecords(exported, []);
+    expect(imported.imported).toBe(2);
+    expect(imported.skippedInvalid).toBe(0);
+    expect(imported.skippedDuplicate).toBe(0);
+    expect(imported.records.map(serializeRunRecord)).toEqual(
+      [second, first].map(serializeRunRecord)
+    );
+    expect(loadRunHistory().records.map(serializeRunRecord)).toEqual(
+      [second, first].map(serializeRunRecord)
+    );
+  });
+
+  it("reports every record as a duplicate on a second import and leaves history unchanged", () => {
+    const first = createRunRecord(
+      makeRun("110"),
+      new Date("2025-01-03T00:00:00.000Z")
+    );
+    const second = createRunRecord(
+      makeRun("120"),
+      new Date("2025-01-04T00:00:00.000Z")
+    );
+    const exported = exportRunRecords([second, first]);
+
+    const firstImport = importRunRecords(exported, []);
+    const storedAfterFirst = localStorage.getItem(RUN_HISTORY_STORAGE_KEY);
+
+    const secondImport = importRunRecords(exported, firstImport.records);
+    expect(secondImport.imported).toBe(0);
+    expect(secondImport.skippedInvalid).toBe(0);
+    expect(secondImport.skippedDuplicate).toBe(2);
+    expect(secondImport.records).toBe(firstImport.records);
+    expect(localStorage.getItem(RUN_HISTORY_STORAGE_KEY)).toBe(
+      storedAfterFirst
+    );
+  });
+
+  it("imports valid records while skipping corrupted entries", () => {
+    const valid = createRunRecord(
+      makeRun("110"),
+      new Date("2025-01-03T00:00:00.000Z")
+    );
+    const payload = JSON.stringify(
+      {
+        format: RUN_HISTORY_EXPORT_FORMAT,
+        version: RUN_HISTORY_EXPORT_VERSION,
+        records: [
+          serializeRunRecord(valid),
+          { ...serializeRunRecord(valid), id: "corrupt", result: "bad" },
+        ],
+      },
+      null,
+      2
+    );
+
+    const result = importRunRecords(payload, []);
+    expect(result.imported).toBe(1);
+    expect(result.skippedInvalid).toBe(1);
+    expect(result.skippedDuplicate).toBe(0);
+    expect(result.records.map((record) => record.id)).toEqual([valid.id]);
+  });
+
+  it("throws RunHistoryImportError for invalid files without modifying storage", () => {
+    const existing = saveRunHistory([
+      createRunRecord(makeRun("110"), new Date("2025-01-03T00:00:00.000Z")),
+    ]);
+    const before = localStorage.getItem(RUN_HISTORY_STORAGE_KEY);
+
+    const expectImportFailure = (
+      input: string,
+      code: RunHistoryImportError["code"]
+    ) => {
+      try {
+        importRunRecords(input, existing);
+        expect.unreachable("expected importRunRecords to throw");
+      } catch (error) {
+        expect(error).toBeInstanceOf(RunHistoryImportError);
+        expect((error as RunHistoryImportError).code).toBe(code);
+      }
+      expect(localStorage.getItem(RUN_HISTORY_STORAGE_KEY)).toBe(before);
+    };
+
+    expectImportFailure("{not json", "invalid-json");
+    expectImportFailure(
+      JSON.stringify({ format: "wrong-format", version: 1, records: [] }),
+      "invalid-format"
+    );
+    expectImportFailure(
+      JSON.stringify({
+        format: RUN_HISTORY_EXPORT_FORMAT,
+        version: 2,
+        records: [],
+      }),
+      "unsupported-version"
+    );
+    expectImportFailure(
+      JSON.stringify({
+        format: RUN_HISTORY_EXPORT_FORMAT,
+        version: 1,
+        records: "not-an-array",
+      }),
+      "invalid-format"
+    );
+    expectImportFailure(
+      "x".repeat(MAX_RUN_HISTORY_IMPORT_BYTES + 1),
+      "too-large"
+    );
+  });
+
+  it("keeps only the 50 newest records when importing 60 runs into an empty history", () => {
+    const sixty = Array.from({ length: 60 }, (_, index) =>
+      createRunRecord(
+        makeRun(String(100 + index)),
+        new Date(Date.UTC(2025, 0, 1) + index * 60_000)
+      )
+    );
+    const exported = exportRunRecords(sixty);
+
+    const result = importRunRecords(exported, []);
+    expect(result.imported).toBe(60);
+    expect(result.records).toHaveLength(MAX_RUN_HISTORY);
+    expect(result.records[0]?.id).toBe(sixty[59]?.id);
+    expect(result.records[MAX_RUN_HISTORY - 1]?.id).toBe(sixty[10]?.id);
+    expect(result.records.some((record) => record.id === sixty[9]?.id)).toBe(
+      false
+    );
   });
 });
