@@ -349,8 +349,6 @@ export const api = {
     if (account !== undefined) {
       params.set("account", account);
     }
-    return apiFetch<VaultEventsResponse>(
-      `/api/v1/vaults?${params.toString()}`
-    );
+    return apiFetch<VaultEventsResponse>(`/api/v1/vaults?${params.toString()}`);
   },
 };

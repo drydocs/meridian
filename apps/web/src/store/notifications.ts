@@ -63,7 +63,8 @@ function countUnread(bucket: AccountNotifications | undefined): number {
 
 export function selectUnreadCount(account: string | null | undefined) {
   const key = resolveNotificationAccount(account);
-  return (state: NotificationsStore): number => countUnread(state.accounts[key]);
+  return (state: NotificationsStore): number =>
+    countUnread(state.accounts[key]);
 }
 
 export const useNotificationsStore = create<NotificationsStore>()(

@@ -101,9 +101,9 @@ describe("useNotificationsStore", () => {
         ledger: 101,
       }),
     ]);
-    useNotificationsStore.getState().ingest(ACCOUNT_B, [
-      makeNotification({ id: "b-1", ledger: 200 }),
-    ]);
+    useNotificationsStore
+      .getState()
+      .ingest(ACCOUNT_B, [makeNotification({ id: "b-1", ledger: 200 })]);
 
     useNotificationsStore.getState().markAllRead(ACCOUNT_A);
 
@@ -119,11 +119,11 @@ describe("useNotificationsStore", () => {
       200
     );
 
-    useNotificationsStore.getState().ingest(
-      ACCOUNT_A,
-      [makeNotification({ id: "evt-150", ledger: 150 })],
-      { cursor: 120 }
-    );
+    useNotificationsStore
+      .getState()
+      .ingest(ACCOUNT_A, [makeNotification({ id: "evt-150", ledger: 150 })], {
+        cursor: 120,
+      });
     expect(useNotificationsStore.getState().accounts[ACCOUNT_A]?.cursor).toBe(
       200
     );
@@ -144,9 +144,9 @@ describe("useNotificationsStore", () => {
       useNotificationsStore.getState().accounts[ANONYMOUS_ACCOUNT]?.items
     ).toHaveLength(1);
     expect(useNotificationsStore.getState().unreadCount(null)).toBe(1);
-    expect(useNotificationsStore.getState().unreadCount(ANONYMOUS_ACCOUNT)).toBe(
-      1
-    );
+    expect(
+      useNotificationsStore.getState().unreadCount(ANONYMOUS_ACCOUNT)
+    ).toBe(1);
   });
 
   it("persists under meridian-notifications v1, survives rehydrate, and never leaks between accounts", async () => {
