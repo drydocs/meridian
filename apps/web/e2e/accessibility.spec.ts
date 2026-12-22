@@ -100,30 +100,30 @@ test.describe("Automated Accessibility Gate (#1305)", () => {
       await checkA11y(page, "Admin Login Page");
     });
 
-    test.fixme(
-      "Notification popover (open) has zero critical or serious violations",
-      async ({ page, mockWallet }) => {
-        await mockWallet();
-        await page.goto("./");
-        await page.getByRole("button", { name: /notifications/i }).click();
-        await expect(
-          page.getByRole("dialog", { name: /notifications/i })
-        ).toBeVisible();
+    test.fixme("Notification popover (open) has zero critical or serious violations", async ({
+      page,
+      mockWallet,
+    }) => {
+      await mockWallet();
+      await page.goto("./");
+      await page.getByRole("button", { name: /notifications/i }).click();
+      await expect(
+        page.getByRole("dialog", { name: /notifications/i })
+      ).toBeVisible();
 
-        await checkA11y(page, "Notification Popover (open)");
-      }
-    );
+      await checkA11y(page, "Notification Popover (open)");
+    });
 
-    test.fixme(
-      "Notification centre page has zero critical or serious violations",
-      async ({ page, mockWallet }) => {
-        await mockWallet();
-        await page.goto("./notifications");
-        await expect(page.locator("h1")).toBeVisible();
+    test.fixme("Notification centre page has zero critical or serious violations", async ({
+      page,
+      mockWallet,
+    }) => {
+      await mockWallet();
+      await page.goto("./notifications");
+      await expect(page.locator("h1")).toBeVisible();
 
-        await checkA11y(page, "Notification Centre Page");
-      }
-    );
+      await checkA11y(page, "Notification Centre Page");
+    });
   });
 
   test.describe("Keyboard flows and focus management", () => {
