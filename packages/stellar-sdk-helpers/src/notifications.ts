@@ -161,6 +161,9 @@ export function classifyEvent(
       };
 
     case "performance_fee":
+    case "rescue":
+    case "cap_changed":
+    case "migration_cancelled":
     case "unknown":
       return null;
 
