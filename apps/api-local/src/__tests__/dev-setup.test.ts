@@ -26,11 +26,15 @@ VITE_API_URL=http://localhost:3001
 `;
 
 function runSetup(envDir: string) {
-  return spawnSync(TSX_BIN, [SCRIPT_PATH, "--skip-build", "--env-dir", envDir], {
-    cwd: REPO_ROOT,
-    encoding: "utf8",
-    shell: process.platform === "win32",
-  });
+  return spawnSync(
+    TSX_BIN,
+    [SCRIPT_PATH, "--skip-build", "--env-dir", envDir],
+    {
+      cwd: REPO_ROOT,
+      encoding: "utf8",
+      shell: process.platform === "win32",
+    }
+  );
 }
 
 describe("scripts/dev-setup.ts", () => {
