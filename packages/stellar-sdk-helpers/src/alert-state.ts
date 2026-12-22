@@ -193,3 +193,71 @@ export function loadAlertStateStore(
   }
   return createInMemoryAlertStateStore();
 }
+
+/**
+ * Verifies read, write, and delete access against the alert state store using
+ * a throwaway key so keeper-doctor can confirm end-to-end store health without
+ * leaving stale keys behind.
+ */
+export async function probeUpstashAlertStateStore(options: {
+  url: string;
+  token: string;
+  network: string;
+  fetchImpl?: typeof fetch;
+  timeoutMs?: number;
+}): Promise<void> {
+  const url = options.url.replace(/\/+$/, "");
+  const fetchImpl = options.fetchImpl ?? fetch;
+  const timeoutMs = options.timeoutMs ?? DEFAULT_STORE_TIMEOUT_MS;
+  const nonce =
+    typeof globalThis !== "undefined" && globalThis.crypto?.randomUUID
+      ? globalThis.crypto.randomUUID()
+      : `${Date.now()}-${Math.random().toString(16).slice(2)}`;
+  const key = [
+    "meridian",
+    "keeper",
+    "alert",
+    "doctor-probe",
+    options.network,
+    nonce,
+  ].join(":");
+  const value = `probe:${nonce}`;
+
+  async function command(args: (string | number)[]): Promise<unknown> {
+    const response = await withRaceTimeout(
+      () =>
+        fetchImpl(url, {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${options.token}`,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify(args),
+          signal: AbortSignal.timeout(timeoutMs),
+        }),
+      timeoutMs,
+      "Upstash Redis"
+    );
+    if (!response.ok) {
+      throw new Error(
+        `Upstash Redis request failed with HTTP ${response.status}`
+      );
+    }
+    const body = (await response.json()) as {
+      result?: unknown;
+      error?: string;
+    };
+    if (body.error) throw new Error(`Upstash Redis error: ${body.error}`);
+    return body.result ?? null;
+  }
+
+  await command(["SET", key, value, "EX", 60]);
+  try {
+    const readBack = await command(["GET", key]);
+    if (readBack !== value) {
+      throw new Error("Alert state store probe readback mismatch");
+    }
+  } finally {
+    await command(["DEL", key]);
+  }
+}
