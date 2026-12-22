@@ -2,6 +2,7 @@ import type { FastifyPluginAsync } from "fastify";
 import {
   createAdminChallenge,
   handleGetProtectedAdminHistory,
+  handleGetTreasurySummary,
   handleGetVaultState,
   verifyAdminChallenge,
 } from "@meridian/api-core";
@@ -50,6 +51,19 @@ export const adminRoute: FastifyPluginAsync = async (app) => {
       .send(result.body);
   });
 
+  app.get("/treasury", async (req, reply) => {
+    const result = await handleGetTreasurySummary(
+      req.headers.authorization,
+      req.query as Record<string, string | string[] | undefined>
+    );
+    if (result.error)
+      req.log.error(result.error, "[admin] failed to read treasury summary");
+    return reply
+      .header("Cache-Control", "no-store")
+      .code(result.status)
+      .send(result.body);
+  });
+
   app.get("/history", async (req, reply) => {
     const { vaultId, cursor } = req.query as {
       vaultId?: string;
@@ -73,7 +87,7 @@ export const adminRoute: FastifyPluginAsync = async (app) => {
       .send(result.body);
   });
 
-  for (const url of ["/vault-state", "/history"]) {
+  for (const url of ["/vault-state", "/treasury", "/history"]) {
     app.route({
       method: ["POST", "PUT", "PATCH", "DELETE"],
       url,
