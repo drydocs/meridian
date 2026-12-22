@@ -95,6 +95,10 @@ vi.mock("./tx", () => ({
   simErrorMessage: (error: unknown) => String(error),
   simulateView: stellarMocks.simulateView,
   waitForTransaction: stellarMocks.waitForTransaction,
+  getRestorePreamble: () => undefined,
+  buildRestoreFootprintTx: () => {
+    throw new Error("unexpected RestoreFootprint in migration tests");
+  },
 }));
 
 // The real default rate source (rate-sources.ts) is covered by its own

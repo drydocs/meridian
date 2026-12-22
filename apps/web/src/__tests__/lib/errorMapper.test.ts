@@ -1,6 +1,8 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import {
+  isRebuildableError,
   mapError,
+  ReviewExpiredError,
   TransactionNotConfirmedError,
   WALLET_DISCONNECTED_ERROR,
 } from "../../lib/errorMapper";
@@ -32,6 +34,40 @@ describe("mapError", () => {
     expect(
       mapError(new TransactionNotConfirmedError(status, "TX_HASH"), t)
     ).toEqual({ message: `${key}({"hash":"TX_HASH"})` });
+  });
+
+  // ---- WalletConnect v2 numeric error codes ----------------------------------
+
+  const walletConnectCodeCases: Array<[number, string, string]> = [
+    [5000, "User rejected", "walletConnect.signRejected"],
+    [5001, "User disapproved chains", "walletConnect.chainUnsupported"],
+    [6000, "User disconnected", "walletConnect.walletDisconnected"],
+    [8000, "Session expired", "walletConnect.sessionExpired"],
+  ];
+
+  walletConnectCodeCases.forEach(([code, message, expectedKey]) => {
+    it(`maps WalletConnect code ${code} → ${expectedKey}`, () => {
+      const result = mapError({ code, message }, t);
+      expect(result.message).toBe(expectedKey);
+      expect(result.referenceCode).toBeUndefined();
+      expect(console.error).not.toHaveBeenCalled();
+    });
+  });
+
+  it("falls through to existing mapping for an object with an unknown code", () => {
+    const plainUnknown = mapError(
+      { code: 9999, message: "Unknown RPC error" },
+      t
+    );
+    expect(plainUnknown.message).toBe("errors.unknown");
+
+    const errorWithUnknownCode = Object.assign(
+      new Error("User declined request"),
+      { code: 9999 }
+    );
+    expect(mapError(errorWithUnknownCode, t).message).toBe(
+      "errors.walletDeclined"
+    );
   });
 
   // ---- non-Error values -------------------------------------------------------
@@ -297,5 +333,58 @@ describe("mapError — typed wallet errors", () => {
     expect(mapError(new WalletCancelledError("sign"), t)).toEqual({
       message: "errors.walletCancelled",
     });
+  });
+});
+
+describe("mapError submit rejections (#1648)", () => {
+  beforeEach(() => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  const coded = (code: string, resultCode?: string) =>
+    Object.assign(new Error("Failed to submit transaction"), {
+      code,
+      resultCode,
+    });
+
+  // API code -> localized message, never the generic text
+  it.each([
+    ["TX_EXPIRED", "errors.txExpired", true],
+    ["TX_STALE", "errors.txStale", true],
+    ["TX_FEE_TOO_LOW", "errors.txFeeTooLow", true],
+    ["TX_NO_XLM", "errors.txNoXlm", false],
+  ] as const)("maps %s to %s", (code, key, rebuildable) => {
+    const { message } = mapError(coded(code), t, "vaultActions.depositFailed");
+    expect(message).toBe(key);
+    expect(message).not.toBe("vaultActions.depositFailed");
+    expect(isRebuildableError(coded(code))).toBe(rebuildable);
+  });
+
+  it("shows the result code for a failed transaction", () => {
+    const { message } = mapError(
+      coded("TX_FAILED", "invokeHostFunctionTrapped"),
+      t,
+      "vaultActions.depositFailed"
+    );
+    expect(message).toBe(
+      'errors.txFailed({"resultCode":"invokeHostFunctionTrapped"})'
+    );
+    expect(isRebuildableError(coded("TX_FAILED"))).toBe(false);
+  });
+
+  it("maps an expired review to its own message and rebuilds", () => {
+    const err = new ReviewExpiredError();
+    expect(mapError(err, t).message).toBe("errors.reviewExpired");
+    expect(isRebuildableError(err)).toBe(true);
+  });
+
+  it("does not rebuild for unrelated errors", () => {
+    expect(isRebuildableError(new Error("boom"))).toBe(false);
+    expect(isRebuildableError(coded("SOMETHING_ELSE"))).toBe(false);
+    expect(isRebuildableError(null)).toBe(false);
   });
 });
