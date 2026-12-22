@@ -15,8 +15,7 @@ const SECOND_VALID_ADDRESS =
   "GAAZI4TCR3TY5OJHCTJC2A4QSY6CJWJH5IAJTGKIN2ER7LBNVKOCCWN7";
 const MUXED_ADDRESS =
   "MAAAAAAAAAAAJURAAB2X52XFQP6FBXLGT6LWOOWMEXWHEWBDVRZ7V5WH34Y22MPFBHUHY";
-const SECRET_KEY =
-  "SBGWSG6BTNCKCOB3DIFBGCVMUPQFYPA2G4O34RMTB343OYPXU5DJDVMN";
+const SECRET_KEY = "SBGWSG6BTNCKCOB3DIFBGCVMUPQFYPA2G4O34RMTB343OYPXU5DJDVMN";
 
 describe("walletconnect stellar helpers", () => {
   describe("chainIdForNetwork", () => {
@@ -73,22 +72,30 @@ describe("walletconnect stellar helpers", () => {
     it.each<[StellarNetwork, string]>([
       ["mainnet", "stellar:pubnet"],
       ["testnet", "stellar:testnet"],
-    ])("builds requiredNamespaces for %s with only stellar_signXDR", (network, chainId) => {
-      const namespaces = requiredNamespaces(network);
-      expect(namespaces).toEqual({
-        stellar: {
-          chains: [chainId],
-          methods: ["stellar_signXDR"],
-          events: [],
-        },
-      });
-      expect(namespaces.stellar.methods).toEqual(["stellar_signXDR"]);
-    });
+    ])(
+      "builds requiredNamespaces for %s with only stellar_signXDR",
+      (network, chainId) => {
+        const namespaces = requiredNamespaces(network);
+        expect(namespaces).toEqual({
+          stellar: {
+            chains: [chainId],
+            methods: ["stellar_signXDR"],
+            events: [],
+          },
+        });
+        expect(namespaces.stellar.methods).toEqual(["stellar_signXDR"]);
+      }
+    );
   });
 
   describe("accountFromSession", () => {
     it.each<
-      [string, WalletConnectSessionLike | null | undefined, StellarNetwork, string | null]
+      [
+        string,
+        WalletConnectSessionLike | null | undefined,
+        StellarNetwork,
+        string | null,
+      ]
     >([
       [
         "returns first matching mainnet account",
