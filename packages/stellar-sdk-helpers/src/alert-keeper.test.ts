@@ -188,6 +188,17 @@ describe("formatAlertMessage", () => {
   });
 });
 
+describe("formatAlertMessage for a cleared operator", () => {
+  it("reports the operator as cleared when the payload has no address", () => {
+    const message = formatAlertMessage("meridian-usdc", {
+      action: "op_set",
+      ledgerSequence: 300,
+      payload: { operator: null },
+    });
+    expect(message).toContain("operator cleared");
+  });
+});
+
 describe("alert keeper runbook", () => {
   it.each([...ALERTABLE_ACTIONS])(
     "documents the exact payload message for %s",
