@@ -245,7 +245,7 @@ export function useNotificationPolling(): void {
           markRead: isFirstRun,
           ...(cursorFloor !== undefined ? { cursor: cursorFloor } : {}),
         });
-      } catch (error) {
+      } catch {
         if (cancelled) return;
         consecutiveFailures += 1;
       } finally {
