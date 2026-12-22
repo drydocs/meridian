@@ -10,6 +10,7 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { createQueryClient, setQueryClient } from "./lib/queryClient";
 import { VaultPanel } from "./components/dashboard/VaultPanel";
 import { WalletConnect } from "./components/onboarding/WalletConnect";
+import { NotificationBell } from "./components/ui/NotificationBell";
 import { Toasts } from "./components/ui/Toasts";
 import { ErrorBoundary } from "./components/ui/ErrorBoundary";
 import { APP_NETWORK } from "@meridian/shared";
@@ -19,6 +20,7 @@ import { useMediaQuery } from "./hooks/useMediaQuery";
 import { useTranslation } from "react-i18next";
 import { NotFound } from "./pages/NotFound";
 import { useConnectivity } from "./hooks/useConnectivity";
+import { useNotificationPolling } from "./hooks/useNotificationPolling";
 
 // The banner only matters on a mismatch, so its code stays out of the initial
 // bundle and loads when the gate below first renders it.
@@ -45,6 +47,11 @@ const AdminLogin = lazy(() =>
 const StatusPage = lazy(() =>
   import("./pages/StatusPage").then((m) => ({ default: m.StatusPage }))
 );
+
+function NotificationPoller() {
+  useNotificationPolling();
+  return null;
+}
 
 const queryClient = createQueryClient();
 setQueryClient(queryClient);
@@ -151,6 +158,7 @@ function Dashboard({ online }: { online: boolean }) {
             </span>
             <div className="flex min-w-0 items-center justify-end gap-2">
               <WalletConnect />
+              <NotificationBell />
               <button
                 onClick={toggleLanguage}
                 className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-gray-700 bg-paper/[0.04] text-xs font-semibold text-gray-300 hover:text-paper hover:border-gray-600 transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-settled focus-visible:outline-none"
@@ -291,6 +299,7 @@ export default function App() {
 
   return (
     <QueryClientProvider client={queryClient}>
+      <NotificationPoller />
       <a
         href="#main-content"
         onClick={handleSkipToMain}

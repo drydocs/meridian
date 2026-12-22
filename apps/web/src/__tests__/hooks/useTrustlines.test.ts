@@ -132,6 +132,61 @@ describe("useTrustlines", () => {
     expect(result).toBe(false);
   });
 
+  it("does not report the trustlines as present when the Horizon request fails", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => {
+        throw new TypeError("Failed to fetch");
+      })
+    );
+    await expect(hasRequiredTrustlines(KEY, "testnet")).rejects.toThrow(
+      "Failed to fetch"
+    );
+  });
+
+  it("does not report the trustlines as present when the Horizon request times out", async () => {
+    const timeout = new Error("The operation timed out");
+    timeout.name = "TimeoutError";
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => {
+        throw timeout;
+      })
+    );
+    await expect(hasRequiredTrustlines(KEY, "testnet")).rejects.toBe(timeout);
+  });
+
+  it.each([429, 500, 503])(
+    "does not report the trustlines as present when Horizon answers %i",
+    async (status) => {
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async () => new Response("{}", { status }))
+      );
+      await expect(hasRequiredTrustlines(KEY, "testnet")).rejects.toThrow(
+        `Horizon returned ${status}`
+      );
+    }
+  );
+
+  it("does not report the trustlines as present when the response body is not JSON", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(
+        async () => new Response("<html>bad gateway</html>", { status: 200 })
+      )
+    );
+    await expect(hasRequiredTrustlines(KEY, "testnet")).rejects.toThrow();
+  });
+
+  it("still lets an account that does not exist yet through (404 is a read, not a failure)", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response("{}", { status: 404 }))
+    );
+    expect(await hasRequiredTrustlines(KEY, "testnet")).toBe(true);
+  });
+
   it("establishes a missing trustline via addTrustline", async () => {
     const { result } = renderHook(() => useTrustlines());
 

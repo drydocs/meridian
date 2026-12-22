@@ -46,6 +46,15 @@ webhook required):
   explorer's UI isn't giving you what you need (raw event data, a specific
   ledger range), but don't reach for it as step one when the explorer link
   above already answers "did anything happen."
+- The admin dashboard's Governance panel shows a pending `begin_migration`
+  with its target, the ledger it becomes executable and the time left. A
+  target that is not one of the configured `MERIDIAN_ADAPTER_*` adapters is
+  flagged as unrecognised. If you did not start that migration, connect the
+  admin wallet and use the panel's **Cancel migration** button (type
+  `CANCEL MIGRATION` to confirm), which calls `cancel_migration` and clears
+  the snapshot so `migrate_adapter` rejects the target. It must happen
+  before the executable ledger; after that the migration can be executed at
+  any time.
 - `get_migration_snapshot()` is directly callable read-only against the
   vault (any Stellar client, no special authority) and is the fastest way to
   confirm whether a `begin_migration` is currently pending and what it
