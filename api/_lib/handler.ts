@@ -158,9 +158,10 @@ export function defineHandler(options: DefineHandlerOptions) {
       // Use 'finish' event which fires after response is sent
       const logOnFinish = () => {
         const durationMs = Date.now() - startTime;
-        const cacheStatus = typeof res.getHeader === "function"
-          ? (res.getHeader("X-Cache-Status") as string | undefined)
-          : undefined;
+        const cacheStatus =
+          typeof res.getHeader === "function"
+            ? (res.getHeader("X-Cache-Status") as string | undefined)
+            : undefined;
         writeLog("info", "http.request", {
           requestId,
           route,
