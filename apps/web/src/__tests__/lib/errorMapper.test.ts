@@ -1,6 +1,8 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import {
+  isRebuildableError,
   mapError,
+  ReviewExpiredError,
   TransactionNotConfirmedError,
   WALLET_DISCONNECTED_ERROR,
 } from "../../lib/errorMapper";
@@ -314,5 +316,58 @@ describe("mapError — typed wallet errors", () => {
     expect(mapError(new WalletCancelledError("sign"), t)).toEqual({
       message: "errors.walletCancelled",
     });
+  });
+});
+
+describe("mapError submit rejections (#1648)", () => {
+  beforeEach(() => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  const coded = (code: string, resultCode?: string) =>
+    Object.assign(new Error("Failed to submit transaction"), {
+      code,
+      resultCode,
+    });
+
+  // API code -> localized message, never the generic text
+  it.each([
+    ["TX_EXPIRED", "errors.txExpired", true],
+    ["TX_STALE", "errors.txStale", true],
+    ["TX_FEE_TOO_LOW", "errors.txFeeTooLow", true],
+    ["TX_NO_XLM", "errors.txNoXlm", false],
+  ] as const)("maps %s to %s", (code, key, rebuildable) => {
+    const { message } = mapError(coded(code), t, "vaultActions.depositFailed");
+    expect(message).toBe(key);
+    expect(message).not.toBe("vaultActions.depositFailed");
+    expect(isRebuildableError(coded(code))).toBe(rebuildable);
+  });
+
+  it("shows the result code for a failed transaction", () => {
+    const { message } = mapError(
+      coded("TX_FAILED", "invokeHostFunctionTrapped"),
+      t,
+      "vaultActions.depositFailed"
+    );
+    expect(message).toBe(
+      'errors.txFailed({"resultCode":"invokeHostFunctionTrapped"})'
+    );
+    expect(isRebuildableError(coded("TX_FAILED"))).toBe(false);
+  });
+
+  it("maps an expired review to its own message and rebuilds", () => {
+    const err = new ReviewExpiredError();
+    expect(mapError(err, t).message).toBe("errors.reviewExpired");
+    expect(isRebuildableError(err)).toBe(true);
+  });
+
+  it("does not rebuild for unrelated errors", () => {
+    expect(isRebuildableError(new Error("boom"))).toBe(false);
+    expect(isRebuildableError(coded("SOMETHING_ELSE"))).toBe(false);
+    expect(isRebuildableError(null)).toBe(false);
   });
 });
