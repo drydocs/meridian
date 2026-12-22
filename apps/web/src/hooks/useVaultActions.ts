@@ -60,7 +60,8 @@ export function useVaultActions() {
   // cancel control at the point where aborting actually helps.
   const [isSigning, setIsSigning] = useState(false);
 
-  const { signAndSubmit, cancelSign, passphrase } = useSignAndSubmit();
+  const { signAndSubmit, cancelSign, passphrase, awaitingMobileWallet } =
+    useSignAndSubmit();
   const { hasRequiredTrustlines, addTrustline } = useTrustlines();
   const { hasBlendUsdcBalance, fundFromBlendFaucet } = useBlendFaucet();
   const { startPolling } = usePositionPolling();
@@ -417,6 +418,7 @@ export function useVaultActions() {
     isDepositing,
     isWithdrawing,
     isSigning,
+    awaitingMobileWallet,
     cancelPending: cancelSign,
   };
 }
