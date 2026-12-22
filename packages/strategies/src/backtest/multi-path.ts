@@ -100,11 +100,7 @@ export class MultiPathExecutionError extends Error {
 }
 
 function validatePathCount(pathCount: number): void {
-  if (
-    !Number.isInteger(pathCount) ||
-    pathCount < 1 ||
-    pathCount > MAX_PATHS
-  ) {
+  if (!Number.isInteger(pathCount) || pathCount < 1 || pathCount > MAX_PATHS) {
     throw new InvalidPathCountError(pathCount, MAX_PATHS);
   }
 }
