@@ -91,7 +91,9 @@ test.describe("Automated Accessibility Gate (#1305)", () => {
       page,
     }) => {
       await page.goto("/app/notifications");
-      await expect(page.getByRole("heading", { name: "Notification centre" })).toBeVisible();
+      await expect(
+        page.getByRole("heading", { name: "Notification centre" })
+      ).toBeVisible();
 
       await checkA11y(page, "Notifications Page");
     });

@@ -76,12 +76,7 @@ function OfflineBanner({ online }: { online: boolean }) {
   );
 }
 
-type AppRoute =
-  | "admin"
-  | "status"
-  | "notifications"
-  | "dashboard"
-  | "notFound";
+type AppRoute = "admin" | "status" | "notifications" | "dashboard" | "notFound";
 
 // No router dependency for a few extra routes: the app has a handful of
 // pages, and pulling in react-router for a couple of static path splits
@@ -105,7 +100,9 @@ function isStatusRoute(pathname: string): boolean {
 }
 
 function isNotificationsRoute(pathname: string): boolean {
-  return pathname === "/app/notifications" || pathname === "/app/notifications/";
+  return (
+    pathname === "/app/notifications" || pathname === "/app/notifications/"
+  );
 }
 
 // The SPA is served under /app/; only the dashboard root is a real page there.
