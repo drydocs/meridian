@@ -5945,10 +5945,11 @@ mod tests {
 
         let event = find_admin_event(&env, &vault.address, symbol_short!("mig_begin"))
             .expect("mig_begin event not found");
-        let (target_adapter, earliest_ledger): (Address, u32) =
+        let (target_adapter, earliest_ledger, expires_at): (Address, u32, u32) =
             soroban_sdk::TryIntoVal::try_into_val(&event.2, &env).unwrap();
         assert_eq!(target_adapter, new_adapter_id);
         assert_eq!(earliest_ledger, current_ledger + MIN_LEDGER_GAP);
+        assert_eq!(expires_at, current_ledger + MAX_SNAPSHOT_AGE_LEDGERS);
     }
 
     mod accounting_properties;
