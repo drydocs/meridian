@@ -1,11 +1,20 @@
-import type { Notification } from "@meridian/stellar-sdk-helpers";
+import type {
+  Notification,
+  NotificationKind,
+} from "@meridian/stellar-sdk-helpers";
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 
 export const ANONYMOUS_ACCOUNT = "anonymous";
 export const NOTIFICATION_LIMIT = 200;
 export const NOTIFICATION_STORAGE_KEY = "meridian-notifications";
-export const NOTIFICATION_STORAGE_VERSION = 1;
+export const NOTIFICATION_STORAGE_VERSION = 2;
+
+// Kinds that a user cannot mute because they signal vault-wide risk.
+const UNMUTABLE_KINDS = new Set<NotificationKind>([
+  "vault_paused",
+  "admin_changed",
+]);
 
 export interface AccountNotifications {
   items: Notification[];
@@ -20,6 +29,8 @@ export interface IngestOptions {
 
 export interface NotificationsStore {
   accounts: Record<string, AccountNotifications>;
+  /** Muted notification kinds per account key. Muted kinds are stored as read. */
+  muted: Record<string, NotificationKind[]>;
   ingest: (
     account: string | null,
     items: Notification[],
@@ -29,6 +40,11 @@ export interface NotificationsStore {
   markAllRead: (account: string | null) => void;
   clear: (account: string | null) => void;
   unreadCount: (account: string | null) => number;
+  setMuted: (
+    account: string | null,
+    kind: NotificationKind,
+    muted: boolean
+  ) => void;
 }
 
 export function resolveNotificationAccount(
@@ -98,11 +114,13 @@ export const useNotificationsStore = create<NotificationsStore>()(
           const readSet = new Set(
             prev.readIds.filter((id) => retainedIds.has(id))
           );
-          if (options.markRead) {
-            for (const item of incoming) {
-              if (retainedIds.has(item.id)) {
-                readSet.add(item.id);
-              }
+          const mutedKinds = new Set(state.muted[key] ?? []);
+          for (const item of incoming) {
+            if (
+              retainedIds.has(item.id) &&
+              (options.markRead || mutedKinds.has(item.kind))
+            ) {
+              readSet.add(item.id);
             }
           }
 
@@ -190,13 +208,46 @@ export const useNotificationsStore = create<NotificationsStore>()(
         const key = resolveNotificationAccount(account);
         return countUnread(get().accounts[key]);
       },
+      muted: {},
+      setMuted: (account, kind, isMuted) => {
+        if (UNMUTABLE_KINDS.has(kind)) return;
+        const key = resolveNotificationAccount(account);
+        set((state) => {
+          const kinds = new Set(state.muted[key] ?? []);
+          if (isMuted) kinds.add(kind);
+          else kinds.delete(kind);
+          const next: Partial<NotificationsStore> = {
+            muted: { ...state.muted, [key]: Array.from(kinds) },
+          };
+          const bucket = state.accounts[key];
+          if (isMuted && bucket) {
+            const readSet = new Set(bucket.readIds);
+            for (const item of bucket.items) {
+              if (item.kind === kind) readSet.add(item.id);
+            }
+            next.accounts = {
+              ...state.accounts,
+              [key]: { ...bucket, readIds: Array.from(readSet) },
+            };
+          }
+          return next;
+        });
+      },
     }),
     {
       name: NOTIFICATION_STORAGE_KEY,
       version: NOTIFICATION_STORAGE_VERSION,
       storage: createJSONStorage(() => localStorage),
+      migrate: (persistedState, version) => {
+        const state = (persistedState ?? {}) as Partial<NotificationsStore>;
+        if (version < 2) {
+          return { ...state, muted: {} };
+        }
+        return { ...state, muted: state.muted ?? {} };
+      },
       partialize: (state) => ({
         accounts: state.accounts,
+        muted: state.muted,
       }),
     }
   )
