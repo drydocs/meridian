@@ -1,21 +1,26 @@
 import type { VercelRequest, VercelResponse } from "@vercel/node";
 import {
   consoleLogger,
+  fetchVaultTotalAssets,
   isAlertKeeperConfigured,
+  KNOWN_POOLS,
   loadAlertStateStore,
   isMigrationKeeperConfigured,
   isTtlKeeperConfigured,
   loadAlertKeeperConfig,
   loadBlendAccrualKeeperConfig,
+  loadEventIndexStore,
   loadKeeperHeartbeatStore,
   loadKeeperStateStore,
   loadMigrationKeeperConfig,
   loadPositionSnapshotStore,
   loadTtlKeeperConfig,
+  parseEventIndexStartLedger,
   recordKeeperHeartbeat,
   redactedErrorMessage,
   runAlertKeeper,
   runBlendAccrualKeeper,
+  runEventIndexer,
   resolvePositions,
   runMigrationKeeper,
   runPositionSnapshotKeeper,
@@ -72,6 +77,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     action !== "rebalance" &&
     action !== "alert" &&
     action !== "snapshot" &&
+    action !== "index-events" &&
     action !== "ttl" &&
     action !== "plan" &&
     action !== "doctor"
@@ -199,6 +205,39 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       return sendResponse(req, res, status, result);
     } catch (err) {
       logError("snapshot_keeper.failed", req, err);
+      return sendResponse(req, res, 500, { error: redactedErrorMessage(err) });
+    }
+  }
+
+  if (action === "index-events") {
+    try {
+      const store = loadEventIndexStore(process.env, {
+        logger: consoleLogger,
+      });
+      const startLedger = parseEventIndexStartLedger(process.env);
+      const pools =
+        APP_NETWORK.network === "testnet"
+          ? KNOWN_POOLS.testnet
+          : KNOWN_POOLS.mainnet;
+      const vaults = Object.values(pools)
+        .filter((p): p is typeof p & { contractId: string } =>
+          Boolean(p.contractId)
+        )
+        .map((p) => p.contractId);
+
+      const result = await runEventIndexer({
+        store,
+        network: APP_NETWORK.network,
+        rpcUrl: APP_NETWORK.rpcUrl,
+        vaults,
+        ...(startLedger !== undefined && { startLedger }),
+        logger: consoleLogger,
+        getTotalAssets: (vault) => fetchVaultTotalAssets(APP_NETWORK, vault),
+      });
+      const status = result.failures.length > 0 ? 500 : 200;
+      return sendResponse(req, res, status, result);
+    } catch (err) {
+      logError("event_indexer.failed", req, err);
       return sendResponse(req, res, 500, { error: redactedErrorMessage(err) });
     }
   }
