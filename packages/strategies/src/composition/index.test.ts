@@ -875,4 +875,62 @@ describe("ComposedStrategy", () => {
       /cannot clamp member-leverage violation.*member "levered" leverage 1\.6 exceeds limit 1\.5/
     );
   });
+
+  it("keeps a member's realized gain in its equity after the position closes", () => {
+    const hold: Strategy<null> = {
+      name: "hold",
+      init: () => undefined,
+      step: () => undefined,
+      rebalance: () => [],
+      close: () => [],
+    };
+    const strategy = new ComposedStrategy(
+      [
+        {
+          id: "alpha",
+          strategy: hold,
+          allocation: amount("0.5"),
+          config: null,
+        },
+        {
+          id: "cash",
+          strategy: hold,
+          allocation: amount("0.5"),
+          config: null,
+        },
+      ],
+      { constraints: { maxDrawdown: amount("0.1") } }
+    );
+    strategy.init({ startingCapital: amount("1000"), config: undefined });
+    const portfolio = new Portfolio(amount("1000"));
+    const tick = (timestamp: number, price: string) =>
+      strategy.rebalance({
+        market: {
+          timestamp,
+          prices: new Map([[USDC, amount(price)]]),
+        },
+        portfolio,
+      });
+
+    // alpha buys 100 at 1 and marks to 600 equity at price 2 (peak).
+    portfolio.applyFill({
+      asset: USDC,
+      size: amount("100"),
+      price: amount("1"),
+      memberId: "alpha",
+    });
+    tick(1, "1");
+    tick(2, "2");
+
+    // Closing at 2 realizes +100 into alpha's equity; equity stays at 600,
+    // so no drawdown is reported. Dropping the realized gain would show a
+    // 500 trough (about 16.7 percent) and breach maxDrawdown.
+    portfolio.applyFill({
+      asset: USDC,
+      size: amount("-100"),
+      price: amount("2"),
+      memberId: "alpha",
+    });
+    expect(() => tick(3, "2")).not.toThrow();
+  });
 });

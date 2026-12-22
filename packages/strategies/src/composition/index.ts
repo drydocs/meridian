@@ -360,8 +360,11 @@ export class ComposedStrategy implements Strategy<unknown> {
         (position.size.toStroops() * price.toStroops()) / STROOPS_PER_UNIT;
       unrealized += marketValue - position.basis.toStroops();
     }
+    const realized =
+      portfolio.memberRealized?.(namespace) ??
+      FixedPointDecimal.fromStroops(0n);
     return FixedPointDecimal.fromStroops(
-      initialCapital.toStroops() + unrealized
+      initialCapital.toStroops() + unrealized + realized.toStroops()
     );
   }
 }
@@ -416,5 +419,12 @@ class MemberPortfolioView implements PortfolioView, VenuePortfolioView {
     prices: ReadonlyMap<AssetSymbol, FixedPointDecimal>
   ): FixedPointDecimal {
     return this.#portfolio.totalValue(prices);
+  }
+
+  memberRealized(memberId: string): FixedPointDecimal {
+    return (
+      this.#portfolio.memberRealized?.(memberId) ??
+      FixedPointDecimal.fromStroops(0n)
+    );
   }
 }
