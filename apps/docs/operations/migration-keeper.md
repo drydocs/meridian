@@ -32,7 +32,7 @@ is done. What's left on both networks is operational, not code:
   `set_operator(addr)` and `approve_adapter(addr)`. The operator
   (`MERIDIAN_MIGRATION_KEEPER_SECRET_KEY`) can call `begin_migration` and
   `migrate_adapter` only against admin-approved adapters, `cancel_migration`,
-  and pause-only `set_paused(caller, true)` — without holding `ADMIN`
+  and pause-only `set_paused(caller, true)`, all without holding `ADMIN`
   authority (`set_adapter`, `transfer_admin`, `rescue_token`, unpause, and
   `set_operator` remain admin-only). Because deployed vaults are immutable
   (ADR-0004), this takes effect on the next vault deployment. See
