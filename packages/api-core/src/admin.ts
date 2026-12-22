@@ -1,13 +1,18 @@
-import { APP_ADDRESSES, APP_NETWORK } from "@meridian/shared";
+import { APP_NETWORK } from "@meridian/shared";
 import {
   consoleLogger,
   fetchCoordinatorState,
+  fetchGovernanceState,
   fetchTreasurySummary,
   getKeeperHeartbeat,
+  isAlertKeeperConfigured,
   isKeeperHealthy,
   KEEPER_SCHEDULE_MS,
   KNOWN_POOLS,
+  listConfiguredAdapterIds,
   loadKeeperHeartbeatStore,
+  type KeeperHeartbeatStore,
+  type KeeperId,
 } from "@meridian/stellar-sdk-helpers";
 import { verifyAdmin } from "./admin-auth";
 import { resolveCoordinatorVault } from "./coordinator-vault";
@@ -16,26 +21,44 @@ import type { RouteResult } from "./types";
 import { deadlineResult, withUpstreamDeadline } from "./deadline";
 
 export interface KeeperHealthEntry {
-  id: "accrual" | "migration";
+  id: KeeperId;
   intervalMs: number;
   lastSuccessMs: number | null;
   healthy: boolean;
 }
 
+export interface KeeperHealthOptions {
+  env?: Record<string, string | undefined>;
+  store?: KeeperHeartbeatStore;
+  now?: () => number;
+}
+
 /**
- * Reads both keepers' last-recorded success time (see keeper-heartbeat.ts)
+ * Reads each active keeper's last-recorded success time (see keeper-heartbeat.ts)
  * and reports whether each is within its own schedule's overdue window.
  * Read-only and side-effect free: this never runs a keeper, only reports on
- * past runs recorded by api/v1/keepers/accrue.ts and rebalance.ts.
+ * past runs recorded by api/v1/keepers/[action].ts.
+ *
+ * Always includes `accrual`, `migration`, and `snapshot`. Includes `alert` only
+ * when `isAlertKeeperConfigured(env)` is true so a deployment without an alert
+ * webhook does not report a stalled alert keeper.
  */
-export async function handleGetKeeperHealth(): Promise<RouteResult> {
+export async function handleGetKeeperHealth(
+  options: KeeperHealthOptions = {}
+): Promise<RouteResult> {
   try {
-    const store = loadKeeperHeartbeatStore(process.env, {
-      logger: consoleLogger,
-    });
-    const now = Date.now();
+    const env = options.env ?? process.env;
+    const store =
+      options.store ??
+      loadKeeperHeartbeatStore(env, {
+        logger: consoleLogger,
+      });
+    const now = (options.now ?? Date.now)();
+    const ids: KeeperId[] = isAlertKeeperConfigured(env)
+      ? ["accrual", "migration", "alert", "snapshot", "ttl"]
+      : ["accrual", "migration", "snapshot", "ttl"];
     const keepers: KeeperHealthEntry[] = await Promise.all(
-      (["accrual", "migration"] as const).map(async (id) => {
+      ids.map(async (id) => {
         const lastSuccessMs = await getKeeperHeartbeat(
           store,
           id,
@@ -140,6 +163,64 @@ export async function handleGetVaultState(
   }
 }
 
+function configuredAdapterIds(): string[] {
+  try {
+    return listConfiguredAdapterIds(process.env);
+  } catch {
+    // Conflicting MERIDIAN_ADAPTER_* names: nothing can be vouched for, so
+    // the pending target is reported as unrecognised.
+    return [];
+  }
+}
+
+/**
+ * The vault's governance state for the admin dashboard's Governance panel:
+ * the pending migration with its cooldown, the pending admin nominee and the
+ * deposit caps. Behind the same admin session check as `handleGetVaultState`.
+ * A pending migration target is marked `adapterRecognised: false` when it is
+ * not one of the configured MERIDIAN_ADAPTER_* adapters.
+ */
+export async function handleGetGovernanceState(
+  authorization: string | undefined
+): Promise<RouteResult> {
+  const vault = resolveCoordinatorVault();
+  if (!vault) {
+    return {
+      status: 404,
+      body: {
+        error: "No Meridian coordinator vault configured for this network",
+      },
+    };
+  }
+
+  const authError = await verifyAdmin(vault.contractId, authorization);
+  if (authError) return authError;
+
+  try {
+    const state = await withUpstreamDeadline(
+      () =>
+        fetchGovernanceState({
+          contractId: vault.contractId,
+          network: APP_NETWORK,
+        }),
+      "governance state"
+    );
+    const known = new Set(configuredAdapterIds());
+    return {
+      status: 200,
+      body: {
+        ...state,
+        migration: state.migration && {
+          ...state.migration,
+          adapterRecognised: known.has(state.migration.adapter),
+        },
+      },
+    };
+  } catch (err) {
+    return { ...deadlineResult(err, "Failed to read governance state", 503) };
+  }
+}
+
 export type TreasuryQuery = Record<string, string | string[] | undefined>;
 
 /**
@@ -191,7 +272,6 @@ export async function handleGetTreasurySummary(
         fetchTreasurySummary({
           contractId: vault.contractId,
           network: APP_NETWORK,
-          shareTokenId: APP_ADDRESSES.musdc,
           ...(startLedger !== undefined && { startLedger }),
           ...(cursor !== undefined && { cursor }),
         }),

@@ -127,7 +127,13 @@ vi.mock("@meridian/stellar-sdk-helpers", async (importOriginal) => {
     loadKeeperHeartbeatStore: vi.fn(() => ({})),
     getKeeperHeartbeat: vi.fn(async () => 1700000000000),
     isKeeperHealthy: vi.fn(() => true),
-    KEEPER_SCHEDULE_MS: { accrual: 15 * 60_000, migration: 60 * 60_000 },
+    KEEPER_SCHEDULE_MS: {
+      accrual: 15 * 60_000,
+      migration: 60 * 60_000,
+      alert: 5 * 60_000,
+      snapshot: 60 * 60_000,
+      ttl: 24 * 60 * 60_000,
+    },
     KNOWN_POOLS: {
       testnet: {
         "meridian-usdc": {
@@ -692,6 +698,47 @@ describe("Cross-Implementation API Conformance Suite (#1298)", () => {
         expect(vercel.status).toBe(200);
         expect(fastify.status).toBe(200);
         expect(vercel.headers["cache-control"]).toBe("no-store");
+      });
+    });
+
+    describe("9b. /api/v1/keepers/doctor", () => {
+      it("validation: returns 400 for an unknown keeper name on both surfaces", async () => {
+        const { vercel, fastify } = await assertConformance({
+          method: "GET",
+          url: "/api/v1/keepers/doctor?keeper=unknown",
+        });
+        expect(vercel.status).toBe(400);
+        expect(fastify.status).toBe(400);
+      });
+
+      it("alert target: returns 200 or 503 with no-store header and never leaks secrets", async () => {
+        const secret = "super-secret-webhook-key-987654321";
+        const prevSecret = process.env.MERIDIAN_ALERT_WEBHOOK_SECRET;
+        const prevUrl = process.env.MERIDIAN_ALERT_WEBHOOK_URL;
+        process.env.MERIDIAN_ALERT_WEBHOOK_SECRET = secret;
+        delete process.env.MERIDIAN_ALERT_WEBHOOK_URL;
+        try {
+          const { vercel, fastify } = await assertConformance(
+            { method: "GET", url: "/api/v1/keepers/doctor?keeper=alert" },
+            { checkCacheControl: true }
+          );
+          expect([200, 503]).toContain(vercel.status);
+          expect(fastify.status).toBe(vercel.status);
+          expect(vercel.headers["cache-control"]).toBe("no-store");
+          expect(JSON.stringify(vercel.body)).not.toContain(secret);
+          expect(JSON.stringify(fastify.body)).not.toContain(secret);
+        } finally {
+          if (prevSecret === undefined) {
+            delete process.env.MERIDIAN_ALERT_WEBHOOK_SECRET;
+          } else {
+            process.env.MERIDIAN_ALERT_WEBHOOK_SECRET = prevSecret;
+          }
+          if (prevUrl === undefined) {
+            delete process.env.MERIDIAN_ALERT_WEBHOOK_URL;
+          } else {
+            process.env.MERIDIAN_ALERT_WEBHOOK_URL = prevUrl;
+          }
+        }
       });
     });
 
