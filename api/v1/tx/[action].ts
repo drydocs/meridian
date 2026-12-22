@@ -5,6 +5,7 @@ import {
   handleWithdrawAssetsRequest,
   handleSubmitRequest,
   handleSetPausedRequest,
+  handleCancelMigrationRequest,
   handleAddTrustlineRequest,
   handleQuoteRequest,
 } from "@meridian/api-core";
@@ -24,6 +25,7 @@ const ACTIONS = {
   submit: handleSubmitRequest,
   "add-trustline": handleAddTrustlineRequest,
   "set-paused": handleSetPausedRequest,
+  "cancel-migration": handleCancelMigrationRequest,
   quote: handleQuoteRequest,
 } as const;
 
@@ -46,8 +48,7 @@ async function handleTx(
     return;
   }
 
-  const rateLimitRoute =
-    action === "submit" ? "tx-submit" : "tx-build";
+  const rateLimitRoute = action === "submit" ? "tx-submit" : "tx-build";
 
   // Rate limiting with dynamic route
   try {

@@ -3,6 +3,7 @@ import { writeLog } from "@meridian/shared/logger";
 import {
   applyCors,
   checkRateLimit,
+  getRequestId,
   sendResponse,
   type RateLimitOptions,
 } from "./middleware.js";
@@ -54,9 +55,8 @@ export function defineHandler(options: DefineHandlerOptions) {
 
   return async function (req: VercelRequest, res: VercelResponse) {
     const startTime = Date.now();
-    const requestId = typeof res.getHeader === "function"
-      ? (res.getHeader("X-Request-ID") as string | undefined)
-      : undefined;
+    // Resolved up front: the X-Request-ID response header is only set once a response is sent.
+    const requestId = getRequestId(req);
 
     // 1. Apply CORS (handles preflight OPTIONS)
     if (cors) {
@@ -65,7 +65,7 @@ export function defineHandler(options: DefineHandlerOptions) {
         // Preflight handled, log and return
         const durationMs = Date.now() - startTime;
         writeLog("info", "http.request", {
-          requestId: requestId ?? "unknown",
+          requestId,
           route,
           method: req.method,
           status: res.statusCode,
@@ -84,7 +84,7 @@ export function defineHandler(options: DefineHandlerOptions) {
         sendResponse(req, res, 405, { error: "Method not allowed" });
         const durationMs = Date.now() - startTime;
         writeLog("info", "http.request", {
-          requestId: requestId ?? "unknown",
+          requestId,
           route,
           method: req.method ?? "UNKNOWN",
           status: 405,
@@ -99,7 +99,7 @@ export function defineHandler(options: DefineHandlerOptions) {
       if (handled) {
         const durationMs = Date.now() - startTime;
         writeLog("info", "http.request", {
-          requestId: requestId ?? "unknown",
+          requestId,
           route,
           method: req.method ?? "UNKNOWN",
           status: res.statusCode,
@@ -118,7 +118,7 @@ export function defineHandler(options: DefineHandlerOptions) {
           // Rate limited (429) or strict mode 503 already sent by checkRateLimit
           const durationMs = Date.now() - startTime;
           writeLog("info", "http.request", {
-            requestId: requestId ?? "unknown",
+            requestId,
             route,
             method: req.method ?? "UNKNOWN",
             status: res.statusCode,
@@ -134,7 +134,7 @@ export function defineHandler(options: DefineHandlerOptions) {
         });
         const durationMs = Date.now() - startTime;
         writeLog("info", "http.request", {
-          requestId: requestId ?? "unknown",
+          requestId,
           route,
           method: req.method ?? "UNKNOWN",
           status: 503,
@@ -162,7 +162,7 @@ export function defineHandler(options: DefineHandlerOptions) {
           ? (res.getHeader("X-Cache-Status") as string | undefined)
           : undefined;
         writeLog("info", "http.request", {
-          requestId: requestId ?? "unknown",
+          requestId,
           route,
           method: req.method ?? "UNKNOWN",
           status: res.statusCode,

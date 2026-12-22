@@ -1,31 +1,44 @@
 import type { VercelRequest, VercelResponse } from "@vercel/node";
 import {
   consoleLogger,
+  fetchVaultTotalAssets,
   isAlertKeeperConfigured,
+  KNOWN_POOLS,
   loadAlertStateStore,
   isMigrationKeeperConfigured,
+  isTtlKeeperConfigured,
   loadAlertKeeperConfig,
   loadBlendAccrualKeeperConfig,
+  loadEventIndexStore,
   loadKeeperHeartbeatStore,
+  loadKeeperStateStore,
   loadMigrationKeeperConfig,
   loadPositionSnapshotStore,
+  loadTtlKeeperConfig,
+  parseEventIndexStartLedger,
   recordKeeperHeartbeat,
   redactedErrorMessage,
   runAlertKeeper,
   runBlendAccrualKeeper,
-  runKeeperDoctor,
+  runEventIndexer,
   resolvePositions,
   runMigrationKeeper,
   runPositionSnapshotKeeper,
+  runTtlKeeper,
   planMigrationKeeper,
 } from "@meridian/stellar-sdk-helpers";
-import { handleGetKeeperHealth } from "@meridian/api-core";
-import { APP_NETWORK } from "@meridian/shared";
 import {
-  defineHandler,
-  sendResponse,
-} from "../../_lib/handler.js";
-import { checkRateLimit, isCronAuthorized, isCronSecretConfigured } from "../../_lib/middleware.js";
+  handleGetKeeperDoctor,
+  handleGetKeeperHealth,
+} from "@meridian/api-core";
+import { APP_NETWORK } from "@meridian/shared";
+import { defineHandler, sendResponse } from "../../_lib/handler.js";
+import {
+  applyCors,
+  checkRateLimit,
+  isCronAuthorized,
+  isCronSecretConfigured,
+} from "../../_lib/middleware.js";
 import { logError } from "../../_lib/logger.js";
 
 // Consolidated from the former per-keeper files to stay under Vercel's
@@ -72,28 +85,14 @@ async function handleKeeperDoctor(
   req: VercelRequest,
   res: VercelResponse
 ): Promise<void> {
-  const rawKeeper = Array.isArray(req.query.keeper)
-    ? req.query.keeper[0]
-    : req.query.keeper;
-  const keeper = rawKeeper ?? "migration";
-  if (keeper !== "migration" && keeper !== "accrual") {
-    sendResponse(req, res, 400, {
-      error: "Invalid keeper; expected 'migration' or 'accrual'",
-    });
-    return;
-  }
-  try {
-    const report = await runKeeperDoctor({
-      keeper,
-      env: process.env,
-      logger: consoleLogger,
-    });
-    res.setHeader("Cache-Control", "no-store");
-    sendResponse(req, res, report.ok ? 200 : 503, report);
-  } catch (err) {
-    logError("keepers.doctor.failed", req, err);
-    sendResponse(req, res, 500, { error: redactedErrorMessage(err) });
-  }
+  const result = await handleGetKeeperDoctor({
+    keeper: req.query.keeper,
+    probe: req.query.probe,
+    env: process.env,
+  });
+  if (result.error) logError("keeper_doctor.failed", req, result.error);
+  res.setHeader("Cache-Control", "no-store");
+  sendResponse(req, res, result.status, result.body);
 }
 
 async function handleKeeperAccrue(
@@ -152,6 +151,17 @@ async function handleKeeperSnapshot(
       logger: consoleLogger,
     });
     const status = result.failures.length > 0 ? 500 : 200;
+    if (result.failures.length === 0) {
+      const heartbeatStore = loadKeeperHeartbeatStore(process.env, {
+        logger: consoleLogger,
+      });
+      await recordKeeperHeartbeat(
+        heartbeatStore,
+        "snapshot",
+        APP_NETWORK.network,
+        consoleLogger
+      );
+    }
     sendResponse(req, res, status, result);
   } catch (err) {
     logError("snapshot_keeper.failed", req, err);
@@ -184,9 +194,101 @@ async function handleKeeperAlert(
     });
     const result = await runAlertKeeper(config, { stateStore });
     const status = result.failures.length > 0 ? 500 : 200;
+    if (result.failures.length === 0) {
+      const heartbeatStore = loadKeeperHeartbeatStore(process.env, {
+        logger: consoleLogger,
+      });
+      await recordKeeperHeartbeat(
+        heartbeatStore,
+        "alert",
+        APP_NETWORK.network,
+        consoleLogger
+      );
+    }
     sendResponse(req, res, status, result);
   } catch (err) {
     logError("alert_keeper.failed", req, err);
+    sendResponse(req, res, 500, { error: redactedErrorMessage(err) });
+  }
+}
+
+async function handleKeeperIndexEvents(
+  req: VercelRequest,
+  res: VercelResponse
+): Promise<void> {
+  try {
+    const store = loadEventIndexStore(process.env, {
+      logger: consoleLogger,
+    });
+    const startLedger = parseEventIndexStartLedger(process.env);
+    const pools =
+      APP_NETWORK.network === "testnet"
+        ? KNOWN_POOLS.testnet
+        : KNOWN_POOLS.mainnet;
+    const vaults = Object.values(pools)
+      .filter((p): p is typeof p & { contractId: string } =>
+        Boolean(p.contractId)
+      )
+      .map((p) => p.contractId);
+
+    const result = await runEventIndexer({
+      store,
+      network: APP_NETWORK.network,
+      rpcUrl: APP_NETWORK.rpcUrl,
+      vaults,
+      ...(startLedger !== undefined && { startLedger }),
+      logger: consoleLogger,
+      getTotalAssets: (vault) => fetchVaultTotalAssets(APP_NETWORK, vault),
+    });
+    const status = result.failures.length > 0 ? 500 : 200;
+    sendResponse(req, res, status, result);
+  } catch (err) {
+    logError("event_indexer.failed", req, err);
+    sendResponse(req, res, 500, { error: redactedErrorMessage(err) });
+  }
+}
+
+async function handleKeeperTtl(
+  req: VercelRequest,
+  res: VercelResponse
+): Promise<void> {
+  if (!isTtlKeeperConfigured(process.env)) {
+    sendResponse(req, res, 200, {
+      status: "disabled",
+      message: "MERIDIAN_KEEPER_SECRET_KEY is not configured",
+    });
+    return;
+  }
+  try {
+    const config = loadTtlKeeperConfig(process.env);
+    const snapshotStore = loadPositionSnapshotStore(process.env, {
+      logger: consoleLogger,
+    });
+    const stateStore = loadKeeperStateStore(process.env, {
+      keeper: "ttl",
+      requireShared: false,
+      logger: consoleLogger,
+    });
+    const result = await runTtlKeeper(config, {
+      snapshotStore,
+      stateStore,
+      logger: consoleLogger,
+    });
+    const status = result.failures.length > 0 ? 500 : 200;
+    if (result.failures.length === 0) {
+      const heartbeatStore = loadKeeperHeartbeatStore(process.env, {
+        logger: consoleLogger,
+      });
+      await recordKeeperHeartbeat(
+        heartbeatStore,
+        "ttl",
+        APP_NETWORK.network,
+        consoleLogger
+      );
+    }
+    sendResponse(req, res, status, result);
+  } catch (err) {
+    logError("ttl_keeper.failed", req, err);
     sendResponse(req, res, 500, { error: redactedErrorMessage(err) });
   }
 }
@@ -242,6 +344,9 @@ async function handleKeepers(
 ): Promise<void> {
   const { action } = req.query;
 
+  // health is the only browser-facing keeper route, so it alone gets CORS (and preflight handling)
+  if (action === "health" && applyCors(req, res)) return;
+
   // All actions need rate limiting
   // health uses read rate limit, others use strict keeper rate limit
   const isHealth = action === "health";
@@ -250,7 +355,8 @@ async function handleKeepers(
 
   // Rate limiting (before auth, as a volume-abuse backstop for all traffic)
   try {
-    if (!(await checkRateLimit(req, res, { route: rateLimitRoute, strict }))) return;
+    if (!(await checkRateLimit(req, res, { route: rateLimitRoute, strict })))
+      return;
   } catch (err) {
     logError("keepers.rate_limit_failed", req, err, { action });
     sendResponse(req, res, 503, {
@@ -271,6 +377,8 @@ async function handleKeepers(
     action !== "rebalance" &&
     action !== "alert" &&
     action !== "snapshot" &&
+    action !== "index-events" &&
+    action !== "ttl" &&
     action !== "plan" &&
     action !== "doctor"
   ) {
@@ -295,22 +403,28 @@ async function handleKeepers(
   // Route to specific handler
   switch (action) {
     case "plan":
-      handleKeeperPlan(req, res);
+      await handleKeeperPlan(req, res);
       break;
     case "doctor":
-      handleKeeperDoctor(req, res);
+      await handleKeeperDoctor(req, res);
       break;
     case "accrue":
-      handleKeeperAccrue(req, res);
+      await handleKeeperAccrue(req, res);
       break;
     case "snapshot":
-      handleKeeperSnapshot(req, res);
+      await handleKeeperSnapshot(req, res);
+      break;
+    case "index-events":
+      await handleKeeperIndexEvents(req, res);
+      break;
+    case "ttl":
+      await handleKeeperTtl(req, res);
       break;
     case "alert":
-      handleKeeperAlert(req, res);
+      await handleKeeperAlert(req, res);
       break;
     case "rebalance":
-      handleKeeperRebalance(req, res);
+      await handleKeeperRebalance(req, res);
       break;
   }
 }
@@ -320,9 +434,9 @@ export default defineHandler({
   cors: false, // No CORS for any keeper action (health is handled separately)
   checkMethod: (req, res) => {
     const { action } = req.query;
-    // health allows GET, others allow GET/POST
-    const allowedMethods =
-      action === "health" ? ["GET"] : ["GET", "POST"];
+    // health ignores the method (as on main), so preflight and other verbs reach handleKeepers
+    if (action === "health") return false;
+    const allowedMethods = ["GET", "POST"];
     if (!req.method || !allowedMethods.includes(req.method.toUpperCase())) {
       res.setHeader("Allow", allowedMethods.join(", "));
       sendResponse(req, res, 405, { error: "Method not allowed" });

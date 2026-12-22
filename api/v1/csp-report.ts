@@ -106,6 +106,8 @@ async function handleCspReport(
   req: VercelRequest,
   res: VercelResponse
 ): Promise<void> {
+  res.setHeader("Cache-Control", "no-store");
+
   // Apply security headers (like applyCors does)
   res.setHeader("X-Content-Type-Options", "nosniff");
   res.setHeader("X-Frame-Options", "DENY");
@@ -116,14 +118,8 @@ async function handleCspReport(
   );
   res.setHeader("Content-Security-Policy", "default-src 'none'");
 
-  // Handle preflight with Cache-Control: no-store
-  if (req.method === "OPTIONS") {
-    const corsHandled = applyCors(req, res);
-    if (corsHandled) {
-      res.setHeader("Cache-Control", "no-store");
-      return;
-    }
-  }
+  // CORS for every method; preflight is answered here.
+  if (applyCors(req, res)) return;
 
   // Rate limiting - reports are not fund-moving, so this route is not strict,
   // and it gets its own bucket so violation reports never spend the budget of /tx/* routes.
@@ -148,7 +144,10 @@ async function handleCspReport(
 
   const contentLength = Number(headerValue(req.headers["content-length"]));
   if (Number.isFinite(contentLength) && contentLength > MAX_BODY_BYTES) {
-    sendResponse(req, res, 413, { error: "Report payload too large" });
+    sendResponse(req, res, 413, {
+      error: "Report payload too large",
+      code: "PAYLOAD_TOO_LARGE",
+    });
     return;
   }
 
@@ -157,7 +156,10 @@ async function handleCspReport(
     body = await readRequestBody(req);
   } catch (error) {
     if (error instanceof PayloadTooLargeError) {
-      sendResponse(req, res, 413, { error: "Report payload too large" });
+      sendResponse(req, res, 413, {
+        error: "Report payload too large",
+        code: "PAYLOAD_TOO_LARGE",
+      });
       return;
     }
     sendResponse(req, res, 400, { error: "Invalid report payload" });
@@ -181,15 +183,18 @@ async function handleCspReport(
   for (const report of reports) {
     console.info("[csp-report]", report);
   }
-  // Use end() for 204 to match test mock expectations
-  res.setHeader("Cache-Control", "no-store");
   res.status(204).end();
 }
 
 export default defineHandler({
   route: "/api/v1/csp-report",
-  methods: ["POST", "OPTIONS"],
-  cors: false, // Handle CORS manually for preflight Cache-Control
+  cors: false, // CORS and preflight are applied inside the handler
+  checkMethod: (req, res) => {
+    if (req.method === "POST" || req.method === "OPTIONS") return false;
+    res.setHeader("Allow", "POST");
+    sendResponse(req, res, 405, { error: "Method not allowed" });
+    return true;
+  },
   rateLimit: false, // Handled manually inside handler for custom bucket
   handler: handleCspReport,
 });
