@@ -19,12 +19,10 @@ function describePercentiles(summary: PercentileSummary): string[] {
 
 function createTestScenario() {
   return buildRegimeScenario("trending", {
-    window: {
-      start: "2024-01-01T00:00:00Z",
-      end: "2024-01-01T06:00:00Z",
-      step: "PT1H",
-    },
-    startingCapital: "10000",
+    startMs: Date.UTC(2024, 0, 1),
+    steps: 6,
+    stepMs: 3_600_000,
+    capital: "10000",
     seed: "base-seed",
   });
 }
