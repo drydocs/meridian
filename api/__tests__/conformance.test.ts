@@ -132,6 +132,7 @@ vi.mock("@meridian/stellar-sdk-helpers", async (importOriginal) => {
       migration: 60 * 60_000,
       alert: 5 * 60_000,
       snapshot: 60 * 60_000,
+      ttl: 24 * 60 * 60_000,
     },
     KNOWN_POOLS: {
       testnet: {

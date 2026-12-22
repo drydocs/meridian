@@ -55,8 +55,8 @@ export async function handleGetKeeperHealth(
       });
     const now = (options.now ?? Date.now)();
     const ids: KeeperId[] = isAlertKeeperConfigured(env)
-      ? ["accrual", "migration", "alert", "snapshot"]
-      : ["accrual", "migration", "snapshot"];
+      ? ["accrual", "migration", "alert", "snapshot", "ttl"]
+      : ["accrual", "migration", "snapshot", "ttl"];
     const keepers: KeeperHealthEntry[] = await Promise.all(
       ids.map(async (id) => {
         const lastSuccessMs = await getKeeperHeartbeat(

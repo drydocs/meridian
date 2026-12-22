@@ -18,7 +18,12 @@
 import { withRaceTimeout } from "@meridian/shared";
 import { errorMessage, type KeeperLogger } from "./keeper-retry";
 
-export type KeeperId = "accrual" | "migration" | "alert" | "snapshot";
+export type KeeperId =
+  | "accrual"
+  | "migration"
+  | "alert"
+  | "snapshot"
+  | "ttl";
 
 // Matches .github/workflows/keepers.yml's cron schedule. Used by the health
 // endpoint to decide how overdue a keeper's last success is; kept alongside
@@ -29,6 +34,7 @@ export const KEEPER_SCHEDULE_MS: Record<KeeperId, number> = {
   migration: 60 * 60_000,
   alert: 5 * 60_000,
   snapshot: 60 * 60_000,
+  ttl: 24 * 60 * 60_000,
 };
 
 // A keeper isn't "stalled" the instant it's one tick late — a single slow or

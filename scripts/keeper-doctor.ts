@@ -31,7 +31,7 @@ function parseArgs(argv: string[]): CliArgs {
       const value = argv[i + 1];
       if (!isKeeperDoctorTarget(value)) {
         throw new Error(
-          `Invalid --keeper value "${value ?? ""}"; expected "migration", "accrual", "alert", or "snapshot"`
+          `Invalid --keeper value "${value ?? ""}"; expected "migration", "accrual", "alert", "snapshot", or "ttl"`
         );
       }
       keeper = value;
@@ -40,7 +40,7 @@ function parseArgs(argv: string[]): CliArgs {
       const value = arg.slice("--keeper=".length);
       if (!isKeeperDoctorTarget(value)) {
         throw new Error(
-          `Invalid --keeper value "${value}"; expected "migration", "accrual", "alert", or "snapshot"`
+          `Invalid --keeper value "${value}"; expected "migration", "accrual", "alert", "snapshot", or "ttl"`
         );
       }
       keeper = value;
@@ -85,7 +85,7 @@ async function main(): Promise<void> {
   const args = parseArgs(process.argv.slice(2));
   if (args.help) {
     console.log(
-      "Usage: pnpm keeper:doctor [--keeper migration|accrual|alert|snapshot] [--probe-webhook] [--json]"
+      "Usage: pnpm keeper:doctor [--keeper migration|accrual|alert|snapshot|ttl] [--probe-webhook] [--json]"
     );
     return;
   }

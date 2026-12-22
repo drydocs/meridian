@@ -46,6 +46,7 @@ export const KEEPER_DOCTOR_TARGETS = [
   "accrual",
   "alert",
   "snapshot",
+  "ttl",
 ] as const;
 
 export type KeeperDoctorTarget = (typeof KEEPER_DOCTOR_TARGETS)[number];
@@ -297,7 +298,7 @@ function defaultLoadFeeBalanceXlm(
 }
 
 function checkSignerDerivation(
-  keeper: "migration" | "accrual",
+  keeper: KeeperDoctorTarget,
   secretKey: string | undefined
 ): { check: KeeperDoctorCheck; publicKey?: string } {
   const envVar =
@@ -434,7 +435,7 @@ async function checkRpcReachability(
 }
 
 async function checkVaultAdminMatch(options: {
-  keeper: "migration" | "accrual";
+  keeper: KeeperDoctorTarget;
   signerPublicKey?: string | undefined;
   rpcHealthy: boolean;
   network: StellarNetwork;
@@ -443,12 +444,11 @@ async function checkVaultAdminMatch(options: {
   simulate: typeof simulateView;
   secretKey?: string | undefined;
 }): Promise<KeeperDoctorCheck> {
-  if (options.keeper === "accrual") {
+  if (options.keeper === "accrual" || options.keeper === "ttl") {
     return {
       id: "vault_admin_match",
       status: "pass",
-      summary:
-        "Accrual keeper is permissionless; vault admin match is not required",
+      summary: `${options.keeper === "ttl" ? "TTL" : "Accrual"} keeper is permissionless; vault admin match is not required`,
     };
   }
 
@@ -542,7 +542,7 @@ async function checkVaultAdminMatch(options: {
 }
 
 async function checkStateStoreAccess(options: {
-  keeper: "migration" | "accrual";
+  keeper: KeeperDoctorTarget;
   network: StellarNetwork;
   env: Record<string, string | undefined>;
   stateStore?: KeeperStateStore | undefined;
@@ -667,7 +667,7 @@ async function checkFeeBalance(options: {
 }
 
 function checkStrategyConfiguration(options: {
-  keeper: "migration" | "accrual";
+  keeper: KeeperDoctorTarget;
   env: Record<string, string | undefined>;
   strategyConfig?: KeeperDoctorStrategyConfig | undefined;
   secretKey?: string | undefined;
@@ -798,7 +798,7 @@ function checkStrategyConfiguration(options: {
       return {
         id: "strategy_configuration",
         status: "pass",
-        summary: "Accrual keeper configuration is valid",
+        summary: `${options.keeper === "ttl" ? "TTL" : "Accrual"} keeper configuration is valid`,
         details: {
           maxAttempts,
           baseDelayMs,

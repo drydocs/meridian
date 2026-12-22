@@ -66,7 +66,7 @@ import { verifyAdmin } from "./admin-auth";
 beforeEach(() => vi.clearAllMocks());
 
 describe("handleGetKeeperHealth", () => {
-  it("reports accrual, migration, and snapshot when alert webhook is unset", async () => {
+  it("reports all keepers as unhealthy when no heartbeat has ever been recorded", async () => {
     vi.mocked(getKeeperHeartbeat).mockResolvedValue(null);
     const result = await handleGetKeeperHealth({ env: {} });
     expect(result.status).toBe(200);
@@ -75,6 +75,7 @@ describe("handleGetKeeperHealth", () => {
       "accrual",
       "migration",
       "snapshot",
+      "ttl",
     ]);
     for (const keeper of body.keepers) {
       expect(keeper.lastSuccessMs).toBeNull();
@@ -128,6 +129,7 @@ describe("handleGetKeeperHealth", () => {
       "migration",
       "alert",
       "snapshot",
+      "ttl",
     ]);
     expect(freshKeepers.find((k) => k.id === "alert")).toMatchObject({
       lastSuccessMs: t0,

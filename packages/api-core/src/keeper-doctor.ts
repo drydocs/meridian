@@ -59,7 +59,7 @@ export async function handleGetKeeperDoctor(
       status: 400,
       body: {
         error:
-          "Invalid keeper; expected 'migration', 'accrual', 'alert', or 'snapshot'",
+          "Invalid keeper; expected 'migration', 'accrual', 'alert', 'snapshot', or 'ttl'",
       },
     };
   }

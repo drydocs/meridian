@@ -87,6 +87,11 @@ describe("recordKeeperHeartbeat / getKeeperHeartbeat", () => {
     ).toBe(2);
   });
 
+  it("returns null for a key that was never written to the in-memory store", async () => {
+    const store = createInMemoryKeeperHeartbeatStore();
+    expect(await store.get("missing")).toBeNull();
+  });
+
   it("returns null and does not throw when the store read fails", async () => {
     const failing: KeeperHeartbeatStore = {
       get: vi.fn(async () => {
@@ -148,6 +153,33 @@ describe("createUpstashKeeperHeartbeatStore", () => {
       fetchImpl: fetchMock({ result: null }),
     });
     expect(await store.get("k")).toBeNull();
+  });
+
+  it("treats a non-numeric stored value as no heartbeat", async () => {
+    const store = createUpstashKeeperHeartbeatStore({
+      url: "https://redis.example",
+      token: "tok",
+      fetchImpl: fetchMock({ result: "not-a-number" }),
+    });
+    expect(await store.get("k")).toBeNull();
+  });
+
+  it("surfaces HTTP and Redis error responses instead of returning a value", async () => {
+    const http = createUpstashKeeperHeartbeatStore({
+      url: "https://redis.example",
+      token: "tok",
+      fetchImpl: vi.fn(async () => ({
+        ok: false,
+        status: 503,
+      })) as unknown as typeof fetch,
+    });
+    await expect(http.get("k")).rejects.toThrow(/HTTP 503/);
+    const redis = createUpstashKeeperHeartbeatStore({
+      url: "https://redis.example",
+      token: "tok",
+      fetchImpl: fetchMock({ error: "WRONGTYPE" }),
+    });
+    await expect(redis.set("k", 1)).rejects.toThrow(/WRONGTYPE/);
   });
 
   it("writes with an unconditional SET, no NX and no expiry", async () => {

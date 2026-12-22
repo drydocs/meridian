@@ -192,6 +192,38 @@ describe("probeUpstashAlertStateStore", () => {
     expect(sent.at(-1)![0]).toBe("DEL");
   });
 
+  it("reports a readback mismatch when GET returns no result", async () => {
+    const { fetchImpl, sent } = probeFetch(() => undefined);
+    await expect(
+      probeUpstashAlertStateStore({
+        url: "https://redis.example",
+        token: "token",
+        network: "testnet",
+        fetchImpl,
+      })
+    ).rejects.toThrow(/readback mismatch/);
+    expect(sent.at(-1)![0]).toBe("DEL");
+  });
+
+  it("builds a timestamp-based probe key when crypto.randomUUID is unavailable", async () => {
+    vi.stubGlobal("crypto", {});
+    try {
+      const { fetchImpl, sent } = probeFetch();
+      await probeUpstashAlertStateStore({
+        url: "https://redis.example",
+        token: "token",
+        network: "testnet",
+        fetchImpl,
+      });
+      expect(sent.map((args) => args[0])).toEqual(["SET", "GET", "DEL"]);
+      expect(sent[0]![1]).toMatch(
+        /^meridian:keeper:alert:doctor-probe:testnet:\d+-[0-9a-f]+$/
+      );
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("surfaces an HTTP failure on the first write", async () => {
     const { fetchImpl } = probeFetch(undefined, 500);
     await expect(
