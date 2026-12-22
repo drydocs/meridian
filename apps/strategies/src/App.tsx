@@ -67,6 +67,10 @@ export default function App() {
     setSelectedRunIds(new Set());
   };
 
+  const handleImportRuns = (records: readonly RunRecord[]) => {
+    setHistory((current) => ({ ...current, records }));
+  };
+
   const handleOpenRun = (record: RunRecord) => {
     setLatestRun(toScenarioRun(record));
     setActiveView("single-run");
@@ -166,6 +170,7 @@ export default function App() {
             onOpenRun={handleOpenRun}
             onDeleteRun={handleDeleteRun}
             onClearHistory={handleClearHistory}
+            onImportRuns={handleImportRuns}
             onToggleComparison={(id) =>
               setSelectedRunIds((current) => {
                 const next = new Set(current);
