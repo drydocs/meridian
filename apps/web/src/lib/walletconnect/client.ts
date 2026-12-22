@@ -1,4 +1,5 @@
 import type {
+  StellarChainId,
   StellarRequiredNamespaces,
   WalletConnectSessionLike,
 } from "./stellar";
@@ -16,6 +17,12 @@ export interface WalletConnectSignClient {
   connect(params: {
     requiredNamespaces: StellarRequiredNamespaces;
   }): Promise<WalletConnectConnectResult>;
+  ping(params: { topic: string }): Promise<void>;
+  request(params: {
+    topic: string;
+    chainId: StellarChainId;
+    request: { method: "stellar_signXDR"; params: { xdr: string } };
+  }): Promise<{ signedXDR?: unknown }>;
 }
 
 export function isWalletConnectConfigured(): boolean {

@@ -164,6 +164,12 @@ async function withMockWallet<T>(
   return real();
 }
 
+/**
+ * Deadline for checking that a stored WalletConnect session is still live
+ * before a signing request is sent.
+ */
+export const PING_TIMEOUT_MS = 5_000;
+
 /** The wallet interactions that can hang and therefore need a deadline. */
 export type WalletOperation = "install" | "authorize" | "connect" | "sign";
 

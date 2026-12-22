@@ -1,12 +1,21 @@
 import { APP_NETWORK } from "@meridian/shared";
 import {
+  PING_TIMEOUT_MS,
   WalletCancelledError,
   withWalletDeadline,
   type WalletAdapter,
   type WalletCallOptions,
 } from "../wallet";
-import { getSignClient, isWalletConnectConfigured } from "./client";
-import { accountFromSession, requiredNamespaces } from "./stellar";
+import {
+  getSignClient,
+  isWalletConnectConfigured,
+  type WalletConnectSignClient,
+} from "./client";
+import {
+  accountFromSession,
+  chainIdForNetwork,
+  requiredNamespaces,
+} from "./stellar";
 
 export const WALLETCONNECT_SESSION_STORAGE_KEY =
   "meridian-walletconnect-session";
@@ -66,10 +75,54 @@ export class WalletConnectWallet implements WalletAdapter {
   }
 
   async sign(
-    _xdr: string,
-    _networkPassphrase: string,
-    _options?: WalletCallOptions
+    xdr: string,
+    networkPassphrase: string,
+    options: WalletCallOptions = {}
   ): Promise<string> {
-    throw new Error("WalletConnect signing is not yet implemented");
+    if (networkPassphrase !== APP_NETWORK.passphrase) {
+      throw new Error("Network passphrase does not match the app network");
+    }
+
+    const topic = readStoredSessionTopic();
+    if (topic === null) {
+      throw new Error("Wallet is not connected");
+    }
+
+    const client = await getSignClient();
+    await assertSessionAlive(client, topic, options);
+
+    return withWalletDeadline(
+      "sign",
+      async () => {
+        const result = await client.request({
+          topic,
+          chainId: chainIdForNetwork(APP_NETWORK.network),
+          request: { method: "stellar_signXDR", params: { xdr } },
+        });
+        if (typeof result?.signedXDR !== "string") {
+          throw new Error("WalletConnect returned no signed transaction");
+        }
+        return result.signedXDR;
+      },
+      options
+    );
   }
+}
+
+/**
+ * Pings the stored session before a signing request so a dead session fails
+ * fast as "not connected" instead of hanging until the sign deadline.
+ */
+async function assertSessionAlive(
+  client: WalletConnectSignClient,
+  topic: string,
+  options: WalletCallOptions
+): Promise<void> {
+  await withWalletDeadline("sign", () => client.ping({ topic }), {
+    timeoutMs: PING_TIMEOUT_MS,
+    signal: options.signal,
+  }).catch((err: unknown) => {
+    if (err instanceof WalletCancelledError) throw err;
+    throw new Error("Wallet is not connected");
+  });
 }
