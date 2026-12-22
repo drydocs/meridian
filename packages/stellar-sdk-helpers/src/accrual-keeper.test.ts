@@ -89,6 +89,10 @@ vi.mock("./tx", () => ({
   simErrorMessage: (error: unknown) => String(error),
   simulateView: stellarMocks.simulateView,
   waitForTransaction: stellarMocks.waitForTransaction,
+  getRestorePreamble: () => undefined,
+  buildRestoreFootprintTx: () => {
+    throw new Error("unexpected RestoreFootprint in accrual tests");
+  },
 }));
 import {
   discoverLiveAdapters,
@@ -135,6 +139,8 @@ const DIRECT_BLEND: KnownPoolMeta = {
   protocol: "blend",
   label: "Fixed Pool",
   contractId: "CBLENDPOOL",
+  assetId: "CUSDC",
+  asset: "USDC",
 };
 
 const BLEND_ADAPTER: DiscoveredAdapter = {

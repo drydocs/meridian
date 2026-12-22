@@ -16,7 +16,14 @@ import { mapError } from "../lib/errorMapper";
 // "timed-out" is distinct from "idle" so the UI can explain the likely cause
 // (a wallet window hidden behind the browser) and offer a retry.
 export type ConnectStatus =
-  "idle" | "connecting" | "no-extension" | "timed-out";
+  "idle" | "connecting" | "pairing" | "no-extension" | "timed-out";
+
+interface PairingConnectAdapter {
+  connect(options?: {
+    signal?: AbortSignal;
+    onPairingUri?: (uri: string) => void;
+  }): Promise<string>;
+}
 
 interface UseWalletConnectOptions {
   // For call sites where connecting isn't a deposit action, e.g. AdminLogin.
@@ -29,6 +36,7 @@ export function useWalletConnect(options: UseWalletConnectOptions = {}) {
   const { connect } = useWalletStore();
   const { push } = useToastStore();
   const [status, setStatus] = useState<ConnectStatus>("idle");
+  const [pairingUri, setPairingUri] = useState<string | null>(null);
   // The wallet handleConnect most recently attempted — meaningful once
   // status is "connecting", "no-extension" or "timed-out", so the UI knows
   // which wallet's install link to show and which wallet to retry.
@@ -59,6 +67,7 @@ export function useWalletConnect(options: UseWalletConnectOptions = {}) {
     const controller = new AbortController();
     controllerRef.current = controller;
     setAttemptedWalletId(walletId);
+    setPairingUri(null);
     setStatus("connecting");
     try {
       const adapter = getWalletAdapter(walletId);
@@ -70,7 +79,15 @@ export function useWalletConnect(options: UseWalletConnectOptions = {}) {
         return;
       }
 
-      const key = await adapter.connect({ signal: controller.signal });
+      const pairingAdapter = adapter as unknown as PairingConnectAdapter;
+      const key = await pairingAdapter.connect({
+        signal: controller.signal,
+        onPairingUri: (uri: string) => {
+          if (!isCurrent(controller) || controller.signal.aborted) return;
+          setPairingUri(uri);
+          setStatus("pairing");
+        },
+      });
       let reportedNetwork: string | null = null;
       if (typeof adapter.getNetwork === "function") {
         try {
@@ -90,10 +107,12 @@ export function useWalletConnect(options: UseWalletConnectOptions = {}) {
             ? reportedNetwork
             : null,
       });
+      setPairingUri(null);
       setStatus("idle");
       push("success", t("walletConnect.walletConnected"));
     } catch (err) {
       if (!isCurrent(controller)) return;
+      setPairingUri(null);
       // A cancel returns to idle without touching the persisted selection.
       if (err instanceof WalletCancelledError) {
         setStatus("idle");
@@ -106,7 +125,23 @@ export function useWalletConnect(options: UseWalletConnectOptions = {}) {
         push("error", mapError(err, t).message);
         return;
       }
-      const message = err instanceof Error ? err.message : "";
+      const code =
+        typeof err === "object" && err !== null && "code" in err
+          ? (err as { code?: unknown }).code
+          : undefined;
+      if (code === 5000) {
+        setStatus("idle");
+        return;
+      }
+      const message =
+        err instanceof Error
+          ? err.message
+          : typeof err === "object" &&
+              err !== null &&
+              "message" in err &&
+              typeof (err as { message?: unknown }).message === "string"
+            ? (err as { message: string }).message
+            : "";
       // User closed the popup — not an error worth surfacing
       if (!message || /cancel|decline|reject/i.test(message)) {
         setStatus("idle");
@@ -139,6 +174,7 @@ export function useWalletConnect(options: UseWalletConnectOptions = {}) {
   function cancelConnect() {
     controllerRef.current?.abort();
     controllerRef.current = null;
+    setPairingUri(null);
     setStatus("idle");
   }
 
@@ -155,6 +191,7 @@ export function useWalletConnect(options: UseWalletConnectOptions = {}) {
     cancelConnect,
     retryConnect,
     status,
+    pairingUri,
     attemptedWalletId,
     showRiskDisclosure: riskDisclosure.show,
     acceptRiskDisclosure: riskDisclosure.accept,

@@ -16,9 +16,13 @@ import {
   fetchFreshVaultState,
 } from "./useVaultState";
 import { useActivityStore } from "../store/activity";
-import { mapError } from "../lib/errorMapper";
+import { isRebuildableError, mapError } from "../lib/errorMapper";
 import { WalletCancelledError } from "../lib/wallet";
-import { useTransactionReviewStore } from "../store/transactionReview";
+import {
+  useTransactionReviewStore,
+  type BuiltTransaction,
+  type TransactionReviewRequest,
+} from "../store/transactionReview";
 
 /**
  * Live vault totals for pricing a slippage floor, falling back to the cached
@@ -49,6 +53,10 @@ function estimatePrincipal(position: ApiPosition | undefined): number {
   return Math.max(0, position.deposited - position.earned);
 }
 
+// How many times one action rebuilds an expired, stale or underpriced
+// transaction before it gives up and reports the failure.
+const MAX_REBUILDS = 2;
+
 export function useVaultActions() {
   const { t, i18n } = useTranslation();
   const { publicKey } = useWalletStore();
@@ -61,11 +69,45 @@ export function useVaultActions() {
   // cancel control at the point where aborting actually helps.
   const [isSigning, setIsSigning] = useState(false);
 
-  const { signAndSubmit, cancelSign, passphrase } = useSignAndSubmit();
+  const { signAndSubmit, cancelSign, passphrase, awaitingMobileWallet } =
+    useSignAndSubmit();
   const { hasRequiredTrustlines, addTrustline } = useTrustlines();
   const { hasBlendUsdcBalance, fundFromBlendFaucet } = useBlendFaucet();
   const { startPolling } = usePositionPolling();
   const { addPending, updateActivity } = useActivityStore.getState();
+
+  /**
+   * Reviews a built transaction, then signs and submits it. When the network
+   * rejects it as expired, stale or underpriced, or it is too close to expiry
+   * to sign, the review opens again and a new transaction is built (new
+   * simulation, new sequence, current fee). The rejected XDR is never signed
+   * or submitted again.
+   */
+  async function reviewAndSubmit(options: {
+    request: () => TransactionReviewRequest;
+    prepare: () => Promise<BuiltTransaction>;
+    describeError: (err: unknown) => string;
+    /** Re-prices anything the next build depends on. */
+    refresh?: () => Promise<void>;
+  }): Promise<
+    { txHash: string } | { txHash?: undefined; error: string | null }
+  > {
+    for (let rebuilds = 0; ; rebuilds += 1) {
+      const review = await useTransactionReviewStore
+        .getState()
+        .review(options.request(), options.prepare, options.describeError);
+      if (review.xdr === null) return { error: review.error };
+      setIsSigning(true);
+      try {
+        return { txHash: await signAndSubmit(review.xdr) };
+      } catch (err) {
+        setIsSigning(false);
+        if (!isRebuildableError(err) || rebuilds >= MAX_REBUILDS) throw err;
+        push("error", mapError(err, t).message);
+        await options.refresh?.();
+      }
+    }
+  }
 
   async function deposit(
     amount: string,
@@ -86,6 +128,13 @@ export function useVaultActions() {
       vaultId,
       publicKey,
     });
+    const failAccountCheck = (err: unknown) => {
+      console.warn("[vault-actions] account check failed", err);
+      const msg = t("vaultActions.accountCheckFailed");
+      push("error", msg);
+      updateActivity(activityId, { status: "failed", error: msg });
+      return false;
+    };
     try {
       // Snapshot the cached positions before any async work so the optimistic
       // update and the poll share a baseline, the same shape as `withdraw`.
@@ -120,7 +169,16 @@ export function useVaultActions() {
       // Establish any missing trustline(s) first, silently, before the user
       // has any reason to expect more than one signature — same one-click,
       // two-signature shape as the faucet funding step below.
-      const hasTrustlines = await hasRequiredTrustlines(publicKey, network);
+      //
+      // A failed read of the account is not "requirement met". Both checks
+      // throw in that case, and the deposit stops there instead of carrying
+      // on and failing on-chain.
+      let hasTrustlines: boolean;
+      try {
+        hasTrustlines = await hasRequiredTrustlines(publicKey, network);
+      } catch (err) {
+        return failAccountCheck(err);
+      }
       if (!hasTrustlines) {
         const ok = await addTrustline();
         if (!ok) return false;
@@ -129,7 +187,12 @@ export function useVaultActions() {
       // On testnet, automatically fund the wallet from Blend's faucet when the
       // user has no USDC balance.
       if (APP_NETWORK.network === "testnet") {
-        const hasFunds = await hasBlendUsdcBalance(publicKey, network);
+        let hasFunds: boolean;
+        try {
+          hasFunds = await hasBlendUsdcBalance(publicKey, network);
+        } catch (err) {
+          return failAccountCheck(err);
+        }
         if (!hasFunds) {
           const ok = await fundFromBlendFaucet(publicKey, network);
           if (!ok) return false;
@@ -137,14 +200,14 @@ export function useVaultActions() {
       }
 
       // Simulate and show the result before the wallet is asked to sign.
-      const review = await useTransactionReviewStore.getState().review(
-        {
+      const submitted = await reviewAndSubmit({
+        request: () => ({
           operation: "deposit",
           amount,
           asset,
           minimumReceived: resolvedMinSharesOut,
-        },
-        () =>
+        }),
+        prepare: () =>
           api.buildDeposit({
             walletAddress: publicKey,
             vaultId,
@@ -152,18 +215,28 @@ export function useVaultActions() {
             min_shares_out: resolvedMinSharesOut,
             riskAcknowledged: true,
           }),
-        (err) => mapError(err, t, "vaultActions.depositFailed").message
-      );
-      if (review.xdr === null) {
+        describeError: (err) =>
+          mapError(err, t, "vaultActions.depositFailed").message,
+        // A rebuilt deposit is priced against the vault as it is now.
+        refresh: async () => {
+          if (minSharesOut !== undefined) return;
+          const state = await resolveVaultState(queryClient);
+          if (!state) return;
+          resolvedMinSharesOut = computeMinSharesOut(
+            parseFloat(canonicalAmount),
+            state.totalAssets,
+            state.totalShares
+          );
+        },
+      });
+      if (submitted.txHash === undefined) {
         updateActivity(activityId, {
           status: "failed",
-          error: review.error ?? t("vaultActions.reviewCancelled"),
+          error: submitted.error ?? t("vaultActions.reviewCancelled"),
         });
         return false;
       }
-      const { xdr } = review;
-      setIsSigning(true);
-      const txHash = await signAndSubmit(xdr);
+      const { txHash } = submitted;
 
       updateActivity(activityId, {
         transactionHash: txHash,
@@ -289,14 +362,14 @@ export function useVaultActions() {
       }
 
       // Simulate and show the result before the wallet is asked to sign.
-      const review = await useTransactionReviewStore.getState().review(
-        {
+      const submitted = await reviewAndSubmit({
+        request: () => ({
           operation: exactUsdc ? "withdraw_assets" : "withdraw",
           amount: shares,
           asset,
           minimumReceived: resolvedMinUsdcOut,
-        },
-        async () => {
+        }),
+        prepare: async () => {
           if (!exactUsdc) {
             return api.buildWithdraw({
               walletAddress: publicKey,
@@ -306,7 +379,7 @@ export function useVaultActions() {
             });
           }
           // Quote first, so the review can show the shares that will burn and
-          // the transaction carries a cap on them.
+          // the transaction carries a cap on them. A rebuild quotes again.
           const quote = await api.quoteWithdrawAssets({
             walletAddress: publicKey,
             vaultId,
@@ -325,18 +398,31 @@ export function useVaultActions() {
             maxSharesIn: quote.recommendedMaximum,
           };
         },
-        (err) => mapError(err, t, "vaultActions.withdrawalFailed").message
-      );
-      if (review.xdr === null) {
+        describeError: (err) =>
+          mapError(err, t, "vaultActions.withdrawalFailed").message,
+        // A rebuilt withdrawal is priced against the vault as it is now. An
+        // exact-USDC withdrawal has no floor; its quote is retaken in prepare.
+        refresh: async () => {
+          if (exactUsdc || minUsdcOut !== undefined) return;
+          const state = await resolveVaultState(queryClient);
+          if (!state) return;
+          resolvedMinUsdcOut = computeMinUsdcOut({
+            shares: parseFloat(canonicalShares),
+            totalAssets: state.totalAssets,
+            totalShares: state.totalShares,
+            principal: estimatePrincipal(matchedBefore),
+            positionShares: matchedBefore?.shares ?? 0,
+          });
+        },
+      });
+      if (submitted.txHash === undefined) {
         updateActivity(activityId, {
           status: "failed",
-          error: review.error ?? t("vaultActions.reviewCancelled"),
+          error: submitted.error ?? t("vaultActions.reviewCancelled"),
         });
         return false;
       }
-      const { xdr } = review;
-      setIsSigning(true);
-      const txHash = await signAndSubmit(xdr);
+      const { txHash } = submitted;
 
       updateActivity(activityId, {
         transactionHash: txHash,
@@ -397,6 +483,7 @@ export function useVaultActions() {
     isDepositing,
     isWithdrawing,
     isSigning,
+    awaitingMobileWallet,
     cancelPending: cancelSign,
   };
 }

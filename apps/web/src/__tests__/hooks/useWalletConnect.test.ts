@@ -136,6 +136,20 @@ describe("useWalletConnect", () => {
     expect(useToastStore.getState().toasts).toHaveLength(0);
   });
 
+  it("returns to idle without a toast for WalletConnect code 5000 during connect", async () => {
+    vi.mocked(freighterAdapter.isInstalled).mockResolvedValue(true);
+    vi.mocked(freighterAdapter.connect).mockRejectedValue({
+      code: 5000,
+      message: "User disapproved requested methods",
+    });
+    const { result } = renderHook(() => useWalletConnect());
+
+    await act(() => result.current.handleConnect());
+
+    expect(result.current.status).toBe("idle");
+    expect(useToastStore.getState().toasts).toHaveLength(0);
+  });
+
   it("shows an error toast for unexpected connect failures", async () => {
     vi.mocked(freighterAdapter.isInstalled).mockResolvedValue(true);
     vi.mocked(freighterAdapter.connect).mockRejectedValue(

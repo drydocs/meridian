@@ -102,4 +102,32 @@ describe("KeeperHealthPanel", () => {
       screen.getByText('admin.keeperHealth.overdueBy:{"duration":"3h"}')
     ).toBeDefined();
   });
+
+  it("renders alert and snapshot keeper rows with their i18n label keys", () => {
+    mock({
+      data: {
+        keepers: [
+          {
+            id: "alert",
+            intervalMs: 5 * 60_000,
+            lastSuccessMs: Date.now() - 60_000,
+            healthy: true,
+          },
+          {
+            id: "snapshot",
+            intervalMs: 60 * 60_000,
+            lastSuccessMs: Date.now() - 5 * 60_000,
+            healthy: true,
+          },
+        ],
+        checkedAt: new Date().toISOString(),
+      },
+    });
+    render(<KeeperHealthPanel />);
+
+    expect(screen.getByTestId("keeper-row-alert")).toBeDefined();
+    expect(screen.getByTestId("keeper-row-snapshot")).toBeDefined();
+    expect(screen.getByText("admin.keeperHealth.alert")).toBeDefined();
+    expect(screen.getByText("admin.keeperHealth.snapshot")).toBeDefined();
+  });
 });
