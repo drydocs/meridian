@@ -32,20 +32,19 @@ async function main(): Promise<void> {
       `Admin challenge returned 503: Upstash REST proxy or Redis is not reachable`
     );
   }
-  // Expected: 200 (if TEST_ADMIN_ADDRESS is the vault admin) or 403 (valid
-  // non-admin address rejected after RPC/store checks). Any 5xx indicates a
-  // broken local stack.
-  if (challengeRes.status >= 500) {
+  if (challengeRes.status !== 200) {
     const text = await challengeRes.text();
     throw new Error(
-      `Admin challenge failed with ${challengeRes.status}: ${text}`
+      `Admin challenge returned ${challengeRes.status}, expected 200: ${text}`
     );
   }
 
   const body = (await challengeRes.json()) as Record<string, unknown>;
+  if (typeof body.challenge !== "string" || body.challenge.length === 0) {
+    throw new Error("Admin challenge response is missing the challenge string");
+  }
   console.log(
-    `Smoke test passed: POST /api/v1/admin/challenge -> ${challengeRes.status}`,
-    body
+    "Smoke test passed: POST /api/v1/admin/challenge -> 200 with challenge"
   );
 }
 
