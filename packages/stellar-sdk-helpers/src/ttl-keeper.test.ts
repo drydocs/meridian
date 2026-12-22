@@ -16,6 +16,9 @@ import {
 import {
   DEFAULT_TTL_NEAR_EXPIRY_LEDGERS,
   TTL_MAX_HOLDERS_PER_RUN,
+  discoverTtlVaultTargets,
+  isTtlKeeperConfigured,
+  loadTtlKeeperConfig,
   runTtlKeeper,
   type TtlKeeperConfig,
   type TtlKeeperRpcServer,
@@ -335,6 +338,305 @@ describe("deposit and withdraw builders with restorePreamble", () => {
       } finally {
         spy.mockRestore();
       }
+    }
+  });
+});
+
+describe("ttl keeper configuration", () => {
+  it("is configured by either signer variable and ignores blank values", () => {
+    expect(isTtlKeeperConfigured({ MERIDIAN_KEEPER_SECRET_KEY: "S1" })).toBe(
+      true
+    );
+    expect(isTtlKeeperConfigured({ KEEPER_SECRET_KEY: "S2" })).toBe(true);
+    expect(isTtlKeeperConfigured({ KEEPER_SECRET_KEY: "   " })).toBe(false);
+    expect(isTtlKeeperConfigured({})).toBe(false);
+  });
+
+  it("requires a signing key", () => {
+    expect(() => loadTtlKeeperConfig({})).toThrow(/KEEPER_SECRET_KEY/);
+  });
+
+  it("falls back to KEEPER_SECRET_KEY and the documented defaults", () => {
+    const config = loadTtlKeeperConfig({ KEEPER_SECRET_KEY: " S2 " });
+    expect(config.secretKey).toBe("S2");
+    expect(config.maxHoldersPerRun).toBe(TTL_MAX_HOLDERS_PER_RUN);
+    expect(config.nearExpiryThresholdLedgers).toBe(
+      DEFAULT_TTL_NEAR_EXPIRY_LEDGERS
+    );
+  });
+
+  it("clamps the holder cap and reads the near-expiry override", () => {
+    const config = loadTtlKeeperConfig({
+      MERIDIAN_KEEPER_SECRET_KEY: "S1",
+      MERIDIAN_TTL_KEEPER_MAX_HOLDERS: "500",
+      MERIDIAN_TTL_KEEPER_NEAR_EXPIRY_LEDGERS: "9000",
+    });
+    expect(config.maxHoldersPerRun).toBe(TTL_MAX_HOLDERS_PER_RUN);
+    expect(config.nearExpiryThresholdLedgers).toBe(9000);
+  });
+
+  it("rejects a non-positive holder cap", () => {
+    expect(() =>
+      loadTtlKeeperConfig({
+        MERIDIAN_KEEPER_SECRET_KEY: "S1",
+        MERIDIAN_TTL_KEEPER_MAX_HOLDERS: "0",
+      })
+    ).toThrow(/MERIDIAN_TTL_KEEPER_MAX_HOLDERS/);
+  });
+
+  it("discovers only Meridian vaults on the requested network", () => {
+    const testnet = discoverTtlVaultTargets({
+      network: "testnet",
+    } as StellarNetwork);
+    expect(testnet.length).toBeGreaterThan(0);
+    for (const target of testnet) {
+      expect(target.vaultContractId).toMatch(/^C/);
+    }
+    const mainnet = discoverTtlVaultTargets({
+      network: "mainnet",
+    } as StellarNetwork);
+    expect(Array.isArray(mainnet)).toBe(true);
+  });
+});
+
+describe("ttl keeper holder checks", () => {
+  const holderTarget = [
+    { vaultId: "meridian-usdc", vaultContractId: VAULT_CONTRACT_ID },
+  ];
+
+  async function holderStore(holder: string) {
+    const snapshotStore = createInMemoryPositionSnapshotStore();
+    await snapshotStore.track(trackedUsersKey("testnet"), holder, 1000);
+    return snapshotStore;
+  }
+
+  it("records a holder simulation error as a failure and still bumps the instance", async () => {
+    const holder = Keypair.random().publicKey();
+    const submitOperation = vi.fn(async () => ({
+      hash: "instance-hash",
+      ledger: 2000,
+    }));
+    const server: TtlKeeperRpcServer = {
+      getAccount: vi.fn(async (pub: string) => new Account(pub, "10")),
+      simulateTransaction: vi.fn(
+        async () =>
+          ({
+            error: "HostError: boom",
+            latestLedger: 1000,
+          }) as unknown as rpc.Api.SimulateTransactionResponse
+      ),
+      sendTransaction: vi.fn(),
+      getTransaction: vi.fn(),
+    };
+
+    const result = await runTtlKeeper(makeConfig(), {
+      server,
+      snapshotStore: await holderStore(holder),
+      stateStore: createInMemoryKeeperStateStore(),
+      logger: makeSilentLogger(),
+      targets: holderTarget,
+      submitOperation,
+    });
+
+    expect(result.failures).toHaveLength(1);
+    expect(result.failures[0]?.address).toBe(holder);
+    expect(result.failures[0]?.kind).toBe("holder");
+    expect(result.extended.map((entry) => entry.kind)).toEqual(["instance"]);
+  });
+
+  it("assumes a holder needs extension when no ledger lookup is available", async () => {
+    const holder = Keypair.random().publicKey();
+    const submitOperation = vi.fn(async () => ({
+      hash: "holder-hash",
+      ledger: 2000,
+    }));
+    const server: TtlKeeperRpcServer = {
+      getAccount: vi.fn(async (pub: string) => new Account(pub, "10")),
+      simulateTransaction: vi.fn(
+        async () =>
+          makeSuccessSim() as unknown as rpc.Api.SimulateTransactionResponse
+      ),
+      sendTransaction: vi.fn(),
+      getTransaction: vi.fn(),
+    };
+
+    const result = await runTtlKeeper(makeConfig(), {
+      server,
+      snapshotStore: await holderStore(holder),
+      stateStore: createInMemoryKeeperStateStore(),
+      logger: makeSilentLogger(),
+      targets: holderTarget,
+      submitOperation,
+    });
+
+    expect(result.failures).toEqual([]);
+    expect(result.extended.map((entry) => entry.kind)).toEqual([
+      "holder",
+      "instance",
+    ]);
+  });
+
+  it("skips a holder with no footprint entries to inspect", async () => {
+    const holder = Keypair.random().publicKey();
+    const submitOperation = vi.fn(async () => ({
+      hash: "instance-hash",
+      ledger: 2000,
+    }));
+    const server: TtlKeeperRpcServer = {
+      getAccount: vi.fn(async (pub: string) => new Account(pub, "10")),
+      simulateTransaction: vi.fn(
+        async () =>
+          makeSuccessSim() as unknown as rpc.Api.SimulateTransactionResponse
+      ),
+      sendTransaction: vi.fn(),
+      getTransaction: vi.fn(),
+      getLedgerEntries: vi.fn(async () => ({
+        entries: [],
+        latestLedger: 1000,
+      })),
+    } as TtlKeeperRpcServer;
+
+    const result = await runTtlKeeper(makeConfig(), {
+      server,
+      snapshotStore: await holderStore(holder),
+      stateStore: createInMemoryKeeperStateStore(),
+      logger: makeSilentLogger(),
+      targets: holderTarget,
+      submitOperation,
+    });
+
+    expect(result.skipped).toEqual([
+      expect.objectContaining({ address: holder, reason: "not_near_expiry" }),
+    ]);
+  });
+});
+
+describe("ttl keeper failure bookkeeping", () => {
+  it("keeps the run result when rotating a visited holder fails", async () => {
+    const holder = Keypair.random().publicKey();
+    const snapshotStore = createInMemoryPositionSnapshotStore();
+    await snapshotStore.track(trackedUsersKey("testnet"), holder, 1000);
+    snapshotStore.track = async () => {
+      throw new Error("store unavailable");
+    };
+    const logger = makeSilentLogger();
+    const server: TtlKeeperRpcServer = {
+      getAccount: vi.fn(async (pub: string) => new Account(pub, "10")),
+      simulateTransaction: vi.fn(
+        async () =>
+          makeSuccessSim() as unknown as rpc.Api.SimulateTransactionResponse
+      ),
+      sendTransaction: vi.fn(),
+      getTransaction: vi.fn(),
+    };
+
+    const result = await runTtlKeeper(makeConfig(), {
+      server,
+      snapshotStore,
+      stateStore: createInMemoryKeeperStateStore(),
+      logger,
+      targets: [
+        { vaultId: "meridian-usdc", vaultContractId: VAULT_CONTRACT_ID },
+      ],
+      isNearExpiry: vi.fn(async () => true),
+      submitOperation: vi.fn(async () => ({ hash: "h", ledger: 2000 })),
+    });
+
+    expect(result.failures).toEqual([]);
+    expect(logger.warn).toHaveBeenCalledWith(
+      "[ttl-keeper] could not rotate tracked holder",
+      expect.objectContaining({ holder, error: "store unavailable" })
+    );
+  });
+
+  it("reports the attempt count carried by a failed submission", async () => {
+    const holder = Keypair.random().publicKey();
+    const snapshotStore = createInMemoryPositionSnapshotStore();
+    await snapshotStore.track(trackedUsersKey("testnet"), holder, 1000);
+    const server: TtlKeeperRpcServer = {
+      getAccount: vi.fn(async (pub: string) => new Account(pub, "10")),
+      simulateTransaction: vi.fn(
+        async () =>
+          makeSuccessSim() as unknown as rpc.Api.SimulateTransactionResponse
+      ),
+      sendTransaction: vi.fn(),
+      getTransaction: vi.fn(),
+    };
+    const submitOperation = vi.fn(async () => {
+      throw new Error("try again later");
+    });
+
+    const result = await runTtlKeeper(makeConfig(), {
+      server,
+      snapshotStore,
+      stateStore: createInMemoryKeeperStateStore(),
+      logger: makeSilentLogger(),
+      targets: [
+        { vaultId: "meridian-usdc", vaultContractId: VAULT_CONTRACT_ID },
+      ],
+      isNearExpiry: vi.fn(async () => true),
+      submitOperation: submitOperation as never,
+    });
+
+    expect(result.failures.length).toBeGreaterThan(0);
+    expect(result.failures[0]).toEqual(
+      expect.objectContaining({ stage: "submit", attempts: 2 })
+    );
+  });
+});
+
+describe("restore preamble without an inline restore", () => {
+  it("returns the RestoreFootprint transaction for the caller to submit", async () => {
+    const wallet = Keypair.random().publicKey();
+    const fakeServer = {
+      getAccount: vi.fn(async (pub: string) => new Account(pub, "1")),
+      simulateTransaction: vi.fn(async () => makeRestoreSim()),
+    };
+    const spy = vi
+      .spyOn(internalModule, "getRpcServer")
+      .mockReturnValue(fakeServer as unknown as rpc.Server);
+    try {
+      const built = await buildDepositTx(
+        "meridian-usdc",
+        wallet,
+        "50",
+        TEST_NETWORK,
+        "0"
+      );
+      expect(built.restoreRequired).toBe(true);
+      expect(built.restoreXdr).toBe(built.xdr);
+      const restoreTx = TransactionBuilder.fromXDR(
+        built.xdr,
+        TEST_NETWORK.passphrase
+      );
+      expect(restoreTx.operations[0]?.type).toBe("restoreFootprint");
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it("rejects when the re-simulation after the restore fails", async () => {
+    const wallet = Keypair.random().publicKey();
+    let simulations = 0;
+    const fakeServer = {
+      getAccount: vi.fn(async (pub: string) => new Account(pub, "1")),
+      simulateTransaction: vi.fn(async () => {
+        simulations += 1;
+        if (simulations === 1) return makeRestoreSim();
+        return { error: "HostError: contract trapped", latestLedger: 1000 };
+      }),
+    };
+    const spy = vi
+      .spyOn(internalModule, "getRpcServer")
+      .mockReturnValue(fakeServer as unknown as rpc.Server);
+    try {
+      await expect(
+        buildDepositTx("meridian-usdc", wallet, "50", TEST_NETWORK, "0", {
+          submitRestore: vi.fn(async () => undefined),
+        })
+      ).rejects.toThrow(/contract trapped/);
+    } finally {
+      spy.mockRestore();
     }
   });
 });
