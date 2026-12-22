@@ -24,13 +24,9 @@
       "count_one": "{{count}} notification",
       "count_other": "{{count}} notifications",
       "loading": "Chargement des notifications...",
-      "loadError": "Impossible de charger les événements de {{vault}}.",
       "vaultsError": "Impossible de charger la liste des coffres.",
       "empty": "Aucune notification pour le moment.",
       "noMatches": "Aucune notification ne correspond à ces filtres.",
-      "loadOlder": "Charger les plus anciennes",
-      "loadingOlder": "Chargement des notifications plus anciennes...",
-      "olderError": "Impossible de charger les notifications plus anciennes. Réessayez.",
       "unknownDate": "Date indisponible"
     },
     "kinds": {
@@ -439,7 +435,7 @@
       "dashboard": "Tableau de bord — Meridian",
       "status": "Statut du protocole — Meridian",
       "admin": "Tableau de bord admin — Meridian",
-      "notifications": "Notifications — Meridian",
+      "notifications": "Notifications - Meridian",
       "notFound": "Page introuvable — Meridian"
     }
   }
