@@ -145,7 +145,12 @@ function buildWorkspaceDeps(): void {
       "@meridian/api-core",
       "build",
     ],
-    { cwd: REPO_ROOT, stdio: "inherit" }
+    {
+      cwd: REPO_ROOT,
+      stdio: "inherit",
+      // Windows refuses to spawn `.cmd` shims without a shell (EINVAL).
+      shell: process.platform === "win32",
+    }
   );
 }
 
