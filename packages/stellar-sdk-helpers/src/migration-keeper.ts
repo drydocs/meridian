@@ -317,6 +317,17 @@ function parseCandidateAdapters(
   return candidates;
 }
 
+/**
+ * The adapter contract ids named by MERIDIAN_ADAPTER_<PROTOCOL>_ID, i.e. the
+ * targets this deployment expects a migration to move to. Throws when two
+ * variables name the same protocol, like the keeper's own loader.
+ */
+export function listConfiguredAdapterIds(
+  env: Record<string, string | undefined>
+): string[] {
+  return Object.values(parseCandidateAdapters(env));
+}
+
 // The one place "is the migration keeper configured" is defined. Callers
 // that need to distinguish "intentionally not set up yet" from "actually
 // broken" (e.g. the rebalance endpoint's disabled-response check) should
