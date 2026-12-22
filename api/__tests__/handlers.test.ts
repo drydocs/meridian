@@ -39,6 +39,13 @@ vi.mock("@meridian/stellar-sdk-helpers", async (importOriginal) => {
     await importOriginal<typeof import("@meridian/stellar-sdk-helpers")>();
   return {
     ContractSimulationError: actual.ContractSimulationError,
+    TransactionExpiredError: actual.TransactionExpiredError,
+    StaleSequenceError: actual.StaleSequenceError,
+    InsufficientFeeError: actual.InsufficientFeeError,
+    InsufficientXlmError: actual.InsufficientXlmError,
+    OnChainFailureError: actual.OnChainFailureError,
+    InvalidTransactionError: actual.InvalidTransactionError,
+    TransactionOutcomeUnknownError: actual.TransactionOutcomeUnknownError,
     InvalidAdminHistoryCursorError: actual.InvalidAdminHistoryCursorError,
     getAdminActionHistoryPage: vi.fn(async () => ({
       actions: [],
@@ -297,6 +304,8 @@ import {
   runAlertKeeper,
   assertRequiredTrustlines,
   MissingTrustlineError,
+  TransactionExpiredError,
+  OnChainFailureError,
   getPositionHistory,
   runPositionSnapshotKeeper,
   runKeeperDoctor,
@@ -862,6 +871,26 @@ describe("POST /api/v1/tx/submit", () => {
       res
     );
     expect(res.body).toEqual({ hash: "HASH" });
+  });
+});
+
+describe("POST /api/v1/tx/submit rejections", () => {
+  it.each([
+    [new TransactionExpiredError(), 409, "TX_EXPIRED"],
+    [new OnChainFailureError(undefined, "txBadAuth"), 422, "TX_FAILED"],
+  ] as const)("answers %s with %i and code %s", async (err, status, code) => {
+    vi.mocked(submitTx).mockRejectedValueOnce(err);
+    const res = makeRes();
+    await txHandler(
+      fakeReq({
+        query: { action: "submit" },
+        method: "POST",
+        body: { xdr: "SIGNED" },
+      }),
+      res
+    );
+    expect(res.statusCode).toBe(status);
+    expect(res.body).toMatchObject({ code });
   });
 });
 

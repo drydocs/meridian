@@ -357,7 +357,21 @@ Submits a wallet-signed XDR to the Stellar network.
 { "hash": "abc123..." }
 ```
 
-A `PENDING` or `DUPLICATE` status from the Stellar RPC is treated as success and the hash is returned. An `ERROR` status returns 500.
+A `PENDING` or `DUPLICATE` status from the Stellar RPC is treated as success and the hash is returned. A rejected submission returns a specific `code`, and the server never retries it:
+
+| Status | `code`           | Meaning                                                         | Client action                                                |
+| ------ | ---------------- | --------------------------------------------------------------- | ------------------------------------------------------------ |
+| `409`  | `TX_EXPIRED`     | The transaction's validity window passed before inclusion.      | Build a new transaction and sign it again.                   |
+| `409`  | `TX_STALE`       | The account's sequence number moved after the build.            | Build a new transaction and sign it again.                   |
+| `409`  | `TX_FEE_TOO_LOW` | The inclusion fee was below the network's current requirement.  | Build a new transaction, priced from current fee statistics. |
+| `400`  | `TX_NO_XLM`      | The account cannot pay the network fee.                         | Add XLM, then start again.                                   |
+| `422`  | `TX_FAILED`      | The transaction was included and failed. `resultCode` says how. | Show the result code.                                        |
+
+A client must never resubmit the XDR of a `409` rejection: it can no longer land as built.
+
+### Fees
+
+Transactions are built with an inclusion fee taken from the network's recent fee statistics: the p90 Soroban inclusion fee from `getFeeStats`, held between 100 stroops and 100000 stroops (0.01 XLM). If the statistics cannot be read, the 100 stroop minimum is used. The simulated instructions and resource fee are raised by 15% so a ledger that moves between simulation and inclusion does not fail the transaction.
 
 ### `GET /api/v1/keepers/health`
 
