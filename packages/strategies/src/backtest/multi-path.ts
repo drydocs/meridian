@@ -199,8 +199,9 @@ function evaluatePathMetrics(execution: ScenarioExecutionResult): {
  * `pathCount` of zero, a negative number, a non-integer, or a value greater
  * than {@link MAX_PATHS} throws {@link InvalidPathCountError}.
  *
- * A path is counted as ruined when its equity reaches zero or below (or is
- * liquidated) at any tick.
+ * A path is counted as ruined when any snapshot value, the final strategy
+ * equity, or the final portfolio value is zero or below, or when the starting
+ * cash is not positive. Liquidations are not tracked separately.
  */
 export async function runMultiPathBacktest(
   scenario: Scenario,
