@@ -44,6 +44,10 @@ vi.mock("@meridian/stellar-sdk-helpers", async (importOriginal) => ({
     simulationResult: "50000000",
   })),
   buildSetPausedTx: vi.fn(async () => ({ xdr: "PAUSE_XDR", fee: "100" })),
+  buildCancelMigrationTx: vi.fn(async () => ({
+    xdr: "CANCEL_XDR",
+    fee: "100",
+  })),
   buildAddTrustlineTx: vi.fn(async () => ({ xdr: "TRUST_XDR" })),
   submitTx: vi.fn(async () => ({ hash: "HASH" })),
   assertRequiredTrustlines: vi.fn(async () => undefined),
@@ -90,6 +94,7 @@ import {
   handleWithdrawAssetsRequest,
   handleAddTrustlineRequest,
   handleSetPausedRequest,
+  handleCancelMigrationRequest,
   handleSubmitRequest,
   handleQuoteRequest,
 } from "./tx";
@@ -99,6 +104,7 @@ import {
   buildWithdrawAssetsTx,
   buildAddTrustlineTx,
   buildSetPausedTx,
+  buildCancelMigrationTx,
   submitTx,
   ContractSimulationError,
   assertRequiredTrustlines,
@@ -670,6 +676,46 @@ describe("handleSetPausedRequest", () => {
     });
     expect(result.status).toBe(500);
     expect(result.body).toEqual({ error: "Failed to build pause transaction" });
+    expect(result.error).toBe(err);
+  });
+});
+
+describe("handleCancelMigrationRequest", () => {
+  it.each([
+    ["an empty body", {}],
+    ["a missing vault", { walletAddress: PUBKEY }],
+    ["an invalid wallet address", { walletAddress: "nope", vaultId: "v" }],
+  ])("returns 400 for %s", async (_label, body) => {
+    const result = await handleCancelMigrationRequest(body);
+    expect(result.status).toBe(400);
+    expect(buildCancelMigrationTx).not.toHaveBeenCalled();
+  });
+
+  it("builds the unsigned cancel transaction", async () => {
+    const result = await handleCancelMigrationRequest({
+      walletAddress: PUBKEY,
+      vaultId: "meridian-usdc",
+    });
+    expect(result.status).toBe(200);
+    expect(result.body).toEqual({ xdr: "CANCEL_XDR", fee: "100" });
+    expect(buildCancelMigrationTx).toHaveBeenCalledWith(
+      "meridian-usdc",
+      PUBKEY,
+      expect.anything()
+    );
+  });
+
+  it("hides builder errors from the caller while retaining them for logging", async () => {
+    const err = new Error("vault lookup failed");
+    vi.mocked(buildCancelMigrationTx).mockRejectedValueOnce(err);
+    const result = await handleCancelMigrationRequest({
+      walletAddress: PUBKEY,
+      vaultId: "meridian-usdc",
+    });
+    expect(result.status).toBe(500);
+    expect(result.body).toEqual({
+      error: "Failed to build cancel migration transaction",
+    });
     expect(result.error).toBe(err);
   });
 });

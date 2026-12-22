@@ -1,8 +1,8 @@
-import { useRef } from "react";
+import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { APP_NETWORK } from "@meridian/shared";
 import { useWalletStore } from "../store/wallet";
-import { wallet } from "../lib/wallet";
+import { getSelectedWalletId, wallet } from "../lib/wallet";
 import { api } from "../lib/api";
 import {
   ReviewExpiredError,
@@ -45,6 +45,7 @@ async function assertNotNearExpiry(
 export function useSignAndSubmit() {
   const { t } = useTranslation();
   const { revalidate } = useWalletStore();
+  const [awaitingMobileWallet, setAwaitingMobileWallet] = useState(false);
   // The passphrase is a build-time invariant, not user state. Sourcing it from
   // APP_NETWORK avoids the stale-persisted-network bug (#851) where the store
   // could hold "testnet" on a mainnet build and cause xBull to sign against
@@ -84,9 +85,21 @@ export function useSignAndSubmit() {
       }
       // Revalidating the wallet can take a while; check again before it opens.
       await assertNotNearExpiry(xdr, passphrase);
-      const signedXdr = await wallet.sign(xdr, passphrase, {
-        signal: controller.signal,
-      });
+      const isMobileWallet =
+        (getSelectedWalletId() as string) === "walletconnect";
+      if (isMobileWallet) {
+        setAwaitingMobileWallet(true);
+      }
+      let signedXdr: string;
+      try {
+        signedXdr = await wallet.sign(xdr, passphrase, {
+          signal: controller.signal,
+        });
+      } finally {
+        if (isMobileWallet) {
+          setAwaitingMobileWallet(false);
+        }
+      }
       const result = await api.submitTx({ xdr: signedXdr });
       if (result.status === "PENDING" || result.status === "OUTCOME_UNKNOWN") {
         throw new TransactionNotConfirmedError(result.status, result.hash);
@@ -105,5 +118,5 @@ export function useSignAndSubmit() {
     controllerRef.current = null;
   }
 
-  return { signAndSubmit, cancelSign, passphrase };
+  return { signAndSubmit, cancelSign, passphrase, awaitingMobileWallet };
 }

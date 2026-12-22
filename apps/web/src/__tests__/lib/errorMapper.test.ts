@@ -36,6 +36,40 @@ describe("mapError", () => {
     ).toEqual({ message: `${key}({"hash":"TX_HASH"})` });
   });
 
+  // ---- WalletConnect v2 numeric error codes ----------------------------------
+
+  const walletConnectCodeCases: Array<[number, string, string]> = [
+    [5000, "User rejected", "walletConnect.signRejected"],
+    [5001, "User disapproved chains", "walletConnect.chainUnsupported"],
+    [6000, "User disconnected", "walletConnect.walletDisconnected"],
+    [8000, "Session expired", "walletConnect.sessionExpired"],
+  ];
+
+  walletConnectCodeCases.forEach(([code, message, expectedKey]) => {
+    it(`maps WalletConnect code ${code} → ${expectedKey}`, () => {
+      const result = mapError({ code, message }, t);
+      expect(result.message).toBe(expectedKey);
+      expect(result.referenceCode).toBeUndefined();
+      expect(console.error).not.toHaveBeenCalled();
+    });
+  });
+
+  it("falls through to existing mapping for an object with an unknown code", () => {
+    const plainUnknown = mapError(
+      { code: 9999, message: "Unknown RPC error" },
+      t
+    );
+    expect(plainUnknown.message).toBe("errors.unknown");
+
+    const errorWithUnknownCode = Object.assign(
+      new Error("User declined request"),
+      { code: 9999 }
+    );
+    expect(mapError(errorWithUnknownCode, t).message).toBe(
+      "errors.walletDeclined"
+    );
+  });
+
   // ---- non-Error values -------------------------------------------------------
 
   it("returns fallbackKey for a non-Error throw when fallbackKey is given", () => {

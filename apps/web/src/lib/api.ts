@@ -1,5 +1,7 @@
 import type {
   ApiVault,
+  GovernanceMigration,
+  GovernanceState,
   PositionInfo,
   TreasurySummary,
 } from "@meridian/stellar-sdk-helpers";
@@ -16,6 +18,16 @@ export type {
   TreasuryFeeRow,
   TreasurySummary,
 } from "@meridian/stellar-sdk-helpers";
+
+/** The governance read with the server's check of the target adapter added. */
+export type AdminGovernanceState = Omit<GovernanceState, "migration"> & {
+  migration:
+    | (GovernanceMigration & {
+        /** False when the target is not a configured MERIDIAN_ADAPTER_*. */
+        adapterRecognised: boolean;
+      })
+    | null;
+};
 
 export interface KeeperHealthEntry {
   id: "accrual" | "migration";
@@ -283,6 +295,13 @@ export const api = {
     ),
   getPublicVaultState: () => apiFetch<VaultState>("/api/v1/vaults?view=state"),
   getVaultState: () => apiFetch<VaultState>("/api/v1/admin/vault-state"),
+  getGovernanceState: () =>
+    apiFetch<AdminGovernanceState>("/api/v1/admin/governance"),
+  buildCancelMigration: (body: { walletAddress: string; vaultId: string }) =>
+    apiFetch<{ xdr: string; fee: string }>("/api/v1/tx/cancel-migration", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
   getTreasurySummary: (cursor?: string) =>
     apiFetch<TreasurySummary>(
       cursor === undefined

@@ -20,6 +20,31 @@ import { WalletTimeoutError, WalletCancelledError } from "./wallet";
  */
 export const WALLET_DISCONNECTED_ERROR = "WALLET_DISCONNECTED";
 
+/**
+ * WalletConnect v2 JSON-RPC error codes mapped to localized user messages.
+ *  - 5000: user rejected the signing request
+ *  - 5001: user disapproved the chain or method
+ *  - 6000: session disconnected by the wallet
+ *  - 8000: session or request expired
+ */
+const WALLETCONNECT_CODE_TO_KEY: Record<number, string> = {
+  5000: "walletConnect.signRejected",
+  5001: "walletConnect.chainUnsupported",
+  6000: "walletConnect.walletDisconnected",
+  8000: "walletConnect.sessionExpired",
+};
+
+function hasNumericCodeAndMessage(
+  err: unknown
+): err is { code: number; message: string } {
+  return (
+    typeof err === "object" &&
+    err !== null &&
+    typeof (err as { code?: unknown }).code === "number" &&
+    typeof (err as { message?: unknown }).message === "string"
+  );
+}
+
 export class TransactionNotConfirmedError extends Error {
   constructor(
     readonly status: "PENDING" | "OUTCOME_UNKNOWN",
@@ -217,6 +242,10 @@ export function mapError(
   t: TFunction,
   fallbackKey?: string
 ): MappedError {
+  if (hasNumericCodeAndMessage(err) && err.code in WALLETCONNECT_CODE_TO_KEY) {
+    return { message: t(WALLETCONNECT_CODE_TO_KEY[err.code]!) };
+  }
+
   if (err instanceof TransactionNotConfirmedError) {
     return {
       message: t(

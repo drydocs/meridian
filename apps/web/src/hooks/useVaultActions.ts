@@ -68,7 +68,8 @@ export function useVaultActions() {
   // cancel control at the point where aborting actually helps.
   const [isSigning, setIsSigning] = useState(false);
 
-  const { signAndSubmit, cancelSign, passphrase } = useSignAndSubmit();
+  const { signAndSubmit, cancelSign, passphrase, awaitingMobileWallet } =
+    useSignAndSubmit();
   const { hasRequiredTrustlines, addTrustline } = useTrustlines();
   const { hasBlendUsdcBalance, fundFromBlendFaucet } = useBlendFaucet();
   const { startPolling } = usePositionPolling();
@@ -126,6 +127,13 @@ export function useVaultActions() {
       vaultId,
       publicKey,
     });
+    const failAccountCheck = (err: unknown) => {
+      console.warn("[vault-actions] account check failed", err);
+      const msg = t("vaultActions.accountCheckFailed");
+      push("error", msg);
+      updateActivity(activityId, { status: "failed", error: msg });
+      return false;
+    };
     try {
       // Snapshot the cached positions before any async work so the optimistic
       // update and the poll share a baseline, the same shape as `withdraw`.
@@ -160,7 +168,16 @@ export function useVaultActions() {
       // Establish any missing trustline(s) first, silently, before the user
       // has any reason to expect more than one signature — same one-click,
       // two-signature shape as the faucet funding step below.
-      const hasTrustlines = await hasRequiredTrustlines(publicKey, network);
+      //
+      // A failed read of the account is not "requirement met". Both checks
+      // throw in that case, and the deposit stops there instead of carrying
+      // on and failing on-chain.
+      let hasTrustlines: boolean;
+      try {
+        hasTrustlines = await hasRequiredTrustlines(publicKey, network);
+      } catch (err) {
+        return failAccountCheck(err);
+      }
       if (!hasTrustlines) {
         const ok = await addTrustline();
         if (!ok) return false;
@@ -169,7 +186,12 @@ export function useVaultActions() {
       // On testnet, automatically fund the wallet from Blend's faucet when the
       // user has no USDC balance.
       if (APP_NETWORK.network === "testnet") {
-        const hasFunds = await hasBlendUsdcBalance(publicKey, network);
+        let hasFunds: boolean;
+        try {
+          hasFunds = await hasBlendUsdcBalance(publicKey, network);
+        } catch (err) {
+          return failAccountCheck(err);
+        }
         if (!hasFunds) {
           const ok = await fundFromBlendFaucet(publicKey, network);
           if (!ok) return false;
@@ -460,6 +482,7 @@ export function useVaultActions() {
     isDepositing,
     isWithdrawing,
     isSigning,
+    awaitingMobileWallet,
     cancelPending: cancelSign,
   };
 }
