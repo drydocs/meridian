@@ -795,12 +795,7 @@ describe("ComposedStrategy", () => {
     );
 
     expect(() =>
-      composedBacktest(
-        strategy,
-        [USDC],
-        ["100", "120", "90"],
-        ["1", "1", "1"]
-      )
+      composedBacktest(strategy, [USDC], ["100", "120", "90"], ["1", "1", "1"])
     ).toThrow(/member "alpha" drawdown .* exceeds limit 0\.1/);
   });
 

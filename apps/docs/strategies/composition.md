@@ -77,16 +77,16 @@ const composed = new ComposedStrategy(members, {
 });
 ```
 
-| Constraint             | Meaning                                                                            |
-| ---------------------- | ---------------------------------------------------------------------------------- |
-| `maxMemberWeight`      | Maximum share of total value in one member's gross positions                       |
-| `maxAggregateExposure` | Maximum share of total value in one asset across all members                       |
-| `maxMemberCount`       | Maximum number of members                                                          |
-| `minCashBuffer`        | Minimum share of total value that remains in cash after orders                     |
-| `maxVolatility`        | Maximum annualized standard deviation of a member's periodic return series         |
-| `maxDrawdown`          | Maximum peak-to-trough decline magnitude for a member                              |
-| `maxLeverage`          | Maximum gross exposure divided by member equity                                    |
-| `periodsPerYear`       | Periods per year used to annualize `maxVolatility` (defaults to `365`)             |
+| Constraint             | Meaning                                                                    |
+| ---------------------- | -------------------------------------------------------------------------- |
+| `maxMemberWeight`      | Maximum share of total value in one member's gross positions               |
+| `maxAggregateExposure` | Maximum share of total value in one asset across all members               |
+| `maxMemberCount`       | Maximum number of members                                                  |
+| `minCashBuffer`        | Minimum share of total value that remains in cash after orders             |
+| `maxVolatility`        | Maximum annualized standard deviation of a member's periodic return series |
+| `maxDrawdown`          | Maximum peak-to-trough decline magnitude for a member                      |
+| `maxLeverage`          | Maximum gross exposure divided by member equity                            |
+| `periodsPerYear`       | Periods per year used to annualize `maxVolatility` (defaults to `365`)     |
 
 `mode` defaults to `reject`, which throws `CompositionConstraintError` and
 names every violation (for per-member risk budgets, each violation names the

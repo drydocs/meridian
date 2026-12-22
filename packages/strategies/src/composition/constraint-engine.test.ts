@@ -806,7 +806,9 @@ describe("validateComposition – member-leverage", () => {
   });
 
   it("falls back to member portfolio totalValue when equity is omitted", () => {
-    const members = [makeMember("margin", "-500", [{ asset: USDC, size: "1000" }])];
+    const members = [
+      makeMember("margin", "-500", [{ asset: USDC, size: "1000" }]),
+    ];
     const portfolio = makePortfolio("0", [{ asset: USDC, size: "1000" }]);
     // member totalValue = -500 + 1000 = 500, gross = 1000 -> leverage 2
     const result = validateComposition(
@@ -851,7 +853,8 @@ describe("enforceClamp – unclampable risk budgets", () => {
         ...makeMember("vol", "500", []),
         returns: [D("0.05"), D("-0.05")],
       },
-      pattern: /cannot clamp member-volatility violation.*member "vol" volatility/,
+      pattern:
+        /cannot clamp member-volatility violation.*member "vol" volatility/,
     },
     {
       label: "member-drawdown",
@@ -871,34 +874,37 @@ describe("enforceClamp – unclampable risk budgets", () => {
       },
       pattern: /cannot clamp member-leverage violation.*member "lev" leverage/,
     },
-  ])("rejects $label violation in clamp mode", ({ constraints, member, pattern }) => {
-    const portfolio = makePortfolio("500", []);
-    const result = validateComposition(
-      constraints,
-      [member],
-      portfolio,
-      PRICES
-    );
-    expect(result.valid).toBe(false);
-
-    try {
-      enforceClamp(
-        result,
-        [{ asset: USDC, size: D("10"), memberId: member.id }],
-        PRICES,
-        D("500"),
-        portfolio
+  ])(
+    "rejects $label violation in clamp mode",
+    ({ constraints, member, pattern }) => {
+      const portfolio = makePortfolio("500", []);
+      const result = validateComposition(
+        constraints,
+        [member],
+        portfolio,
+        PRICES
       );
-      expect.unreachable("expected enforceClamp to throw");
-    } catch (error) {
-      expect(isCompositionConstraintError(error)).toBe(true);
-      if (isCompositionConstraintError(error)) {
-        expect(error.reason).toBe("constraint-violated");
-        expect(error.message).toMatch(pattern);
-        expect(error.violations).toHaveLength(1);
+      expect(result.valid).toBe(false);
+
+      try {
+        enforceClamp(
+          result,
+          [{ asset: USDC, size: D("10"), memberId: member.id }],
+          PRICES,
+          D("500"),
+          portfolio
+        );
+        expect.unreachable("expected enforceClamp to throw");
+      } catch (error) {
+        expect(isCompositionConstraintError(error)).toBe(true);
+        if (isCompositionConstraintError(error)) {
+          expect(error.reason).toBe("constraint-violated");
+          expect(error.message).toMatch(pattern);
+          expect(error.violations).toHaveLength(1);
+        }
       }
     }
-  });
+  );
 });
 
 describe("invalid risk-budget definitions", () => {
@@ -929,12 +935,7 @@ describe("invalid risk-budget definitions", () => {
       )
     ).toThrow(CompositionConstraintError);
     expect(() =>
-      validateComposition(
-        { maxDrawdown: D("1.1") },
-        members,
-        portfolio,
-        PRICES
-      )
+      validateComposition({ maxDrawdown: D("1.1") }, members, portfolio, PRICES)
     ).toThrow(CompositionConstraintError);
   });
 
