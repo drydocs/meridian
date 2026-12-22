@@ -1,6 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen } from "@testing-library/react";
-import type { RunClientOutcome, StartedScenarioRun } from "../../lib/run-client";
+import type {
+  RunClientOutcome,
+  StartedScenarioRun,
+} from "../../lib/run-client";
 import { createRunRecord } from "../../lib/run-history";
 import {
   defaultFormValues,
