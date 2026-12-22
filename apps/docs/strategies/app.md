@@ -4,13 +4,12 @@ The Strategies app is a separate interface for exploring Meridian's strategy
 simulation engine. **It is simulation-only:** it cannot connect a signer, sign
 or submit transactions, or access live vault funds.
 
-> **Current app status:** the app provides its header, a simulation notice, and
-> three navigation tabs: **Single Run**, **Run History**, and **Comparison**.
-> **Single Run** has a scenario form with synthetic market-regime presets,
-> simulation controls, and a summary for completed runs. **Run History** and
-> **Comparison** are empty states: runs are not saved or compared. The app does
-> not currently provide result charts, an in-app risk panel, or an opportunity
-> scanner.
+> **Current app status:** the app provides four navigation tabs: **Single Run**,
+> **Run History**, **Comparison**, and **Opportunity Scanner**. Single Run has
+> a scenario form and risk summary. The scanner runs the built-in strategy and
+> regime matrix on deterministic synthetic data and ranks completed runs.
+> Run History saves simulations locally, and Comparison compares selected
+> saved runs.
 
 ## What the app does
 
@@ -18,19 +17,19 @@ The app is a frontend for the strategy engine in
 [`@meridian/strategies`](https://github.com/drydocs/meridian/tree/main/packages/strategies).
 The engine provides deterministic backtesting and report and risk-metric
 utilities. The **Single Run** view exposes scenario configuration and execution,
-then shows a summary of a completed run. The app does not load saved results.
+then shows a summary of a completed run. Run History stores successful
+simulations in the browser so they can be reopened or selected for comparison.
 
 The header displays the strategy engine name and version. The **Simulation
 only** notice describes the app's safety boundary. Use the tabs to switch
-between the three current views:
+between the four views:
 
-| Tab             | Current behavior                                                                                                                                                |
-| --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Single Run**  | Provides a scenario form, regime presets, a run control, and a summary after a successful simulation. Result charts and an in-app risk panel are not available. |
-| **Run History** | Shows that no runs are recorded. Saving, opening, deleting, and clearing runs are not available.                                                                |
-| **Comparison**  | Shows that there are no runs to compare. Selecting runs, cross-market normalization, and comparison charts are not available.                                   |
-
-The app has no opportunity-scanner view in the current release.
+| Tab                     | Current behavior                                                                                                    |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| **Single Run**          | Provides a scenario form, regime presets, a run control, a summary, and risk metrics after a successful simulation. |
+| **Run History**         | Saves successful runs locally and supports reopening, deleting, clearing, and selecting runs to compare.            |
+| **Comparison**          | Compares selected saved runs by final value, PnL, and maximum drawdown.                                             |
+| **Opportunity Scanner** | Runs every supported built-in strategy across each built-in market regime, then ranks the deterministic results.    |
 
 ## Run the app locally
 
@@ -88,11 +87,8 @@ starting values; you can then edit the fields before running the simulation.
 ## Results, charts, and risk metrics
 
 After a successful run, the app displays a summary with final value, total
-interest, total funding, total fees, and strategy equity. It does not currently
-render result charts or an in-app risk panel. The engine provides result
-snapshots and risk-metric functions; the descriptions below explain those
-engine concepts, not currently rendered app components. For the metric
-definitions and sign conventions, see the
+interest, total funding, total fees, and strategy equity, followed by the
+run's risk metrics. For the metric definitions and sign conventions, see the
 [risk-metrics reference](#risk-metrics-reference).
 
 ### Value, PnL, cash, and positions
@@ -131,29 +127,45 @@ until the prior peak is regained.
 The Sharpe calculation defaults to population variance and a zero per-period
 risk-free rate. It needs at least two returns and a non-zero variance. VaR
 requires a non-empty return series and a confidence level strictly between zero
-and one. The app does not currently display these metrics or provide controls
-for their assumptions.
+and one.
 
 For the metric implementations and edge cases, see the engine's
 [`risk-metrics.ts`](https://github.com/drydocs/meridian/blob/main/packages/strategies/src/risk-metrics.ts).
-An in-app risk panel and a separate docs glossary are not present in the
-current app/docs build.
 
 ## Run history and comparison
 
-The current **Run History** and **Comparison** tabs are placeholders. The app
-does not currently save runs, reopen a report, delete one run, clear a history,
-or compare selected runs. It also has no cross-market normalization model.
+**Run History** stores successful scenarios and results in browser storage.
+You can reopen a run in **Single Run**, delete an individual record, or clear
+the history. **Comparison** shows the selected saved runs side by side with
+final value, PnL, and maximum drawdown. Comparisons do not normalize values
+across assets, currencies, time windows, or simulation assumptions, so treat
+unlike runs as not directly comparable.
 
-Until comparison support is available, treat values from different assets,
-currencies, time windows, or simulation assumptions as not directly
-comparable. The app currently performs no normalization to make such runs
-comparable.
+Opening the scanner is independent of saved run history; scanner results are
+not saved or added to the comparison selection.
 
 ## Opportunity scanner
 
-There is no opportunity scanner in the current app. It does not scan markets,
-rank opportunities, or display a ranking formula.
+The **Opportunity Scanner** runs each strategy the app can configure
+(`buy-and-hold` and `delta-neutral`) against the engine's `trending`, `ranging`,
+and `high-funding` regimes. Each run uses the engine's seeded regime scenario
+and deterministic synthetic price feed, with no live data or signing path. The
+default seed is `meridian-opportunity-scanner-v1`, with the regime appended to
+keep strategies on the same price path. The scan is deliberately small enough
+to run synchronously on the main thread.
+
+Results are ranked by **score = return / maximum drawdown**, where return is
+the change from starting capital divided by starting capital and maximum
+drawdown is the non-negative loss magnitude. A positive return with zero
+drawdown scores positive infinity; a zero return with zero drawdown scores
+zero, and a loss with zero drawdown scores negative infinity. Ties are resolved
+by higher final value, strategy ID, then regime. The scanner shows the score
+and its inputs alongside final value, PnL, return, maximum drawdown, annualized
+Sharpe, 95% VaR, fees, and run length.
+
+Regime, strategy, and minimum-step filters only hide existing results; they do
+not rerun or alter simulations. If no completed result matches the filters,
+the scanner explains how to adjust them.
 
 ## Simulation-only boundary
 
