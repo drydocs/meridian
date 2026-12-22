@@ -1,29 +1,36 @@
 import type { VercelRequest, VercelResponse } from "@vercel/node";
 import {
   consoleLogger,
+  fetchVaultTotalAssets,
   isAlertKeeperConfigured,
+  KNOWN_POOLS,
   loadAlertStateStore,
   isMigrationKeeperConfigured,
   isTtlKeeperConfigured,
   loadAlertKeeperConfig,
   loadBlendAccrualKeeperConfig,
+  loadEventIndexStore,
   loadKeeperHeartbeatStore,
   loadKeeperStateStore,
   loadMigrationKeeperConfig,
   loadPositionSnapshotStore,
   loadTtlKeeperConfig,
+  parseEventIndexStartLedger,
   recordKeeperHeartbeat,
   redactedErrorMessage,
   runAlertKeeper,
   runBlendAccrualKeeper,
-  runKeeperDoctor,
+  runEventIndexer,
   resolvePositions,
   runMigrationKeeper,
   runPositionSnapshotKeeper,
   runTtlKeeper,
   planMigrationKeeper,
 } from "@meridian/stellar-sdk-helpers";
-import { handleGetKeeperHealth } from "@meridian/api-core";
+import {
+  handleGetKeeperDoctor,
+  handleGetKeeperHealth,
+} from "@meridian/api-core";
 import { APP_NETWORK } from "@meridian/shared";
 import {
   applyCors,
@@ -70,6 +77,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     action !== "rebalance" &&
     action !== "alert" &&
     action !== "snapshot" &&
+    action !== "index-events" &&
     action !== "ttl" &&
     action !== "plan" &&
     action !== "doctor"
@@ -123,27 +131,14 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   }
 
   if (action === "doctor") {
-    const rawKeeper = Array.isArray(req.query.keeper)
-      ? req.query.keeper[0]
-      : req.query.keeper;
-    const keeper = rawKeeper ?? "migration";
-    if (keeper !== "migration" && keeper !== "accrual" && keeper !== "ttl") {
-      return res.status(400).json({
-        error: "Invalid keeper; expected 'migration', 'accrual', or 'ttl'",
-      });
-    }
-    try {
-      const report = await runKeeperDoctor({
-        keeper,
-        env: process.env,
-        logger: consoleLogger,
-      });
-      res.setHeader("Cache-Control", "no-store");
-      return res.status(report.ok ? 200 : 503).json(report);
-    } catch (err) {
-      console.error("[keeper-doctor] run failed:", err);
-      return res.status(500).json({ error: redactedErrorMessage(err) });
-    }
+    const result = await handleGetKeeperDoctor({
+      keeper: req.query.keeper,
+      probe: req.query.probe,
+      env: process.env,
+    });
+    if (result.error) logError("keeper_doctor.failed", req, result.error);
+    res.setHeader("Cache-Control", "no-store");
+    return sendResponse(req, res, result.status, result.body);
   }
 
   if (action === "accrue") {
@@ -196,9 +191,53 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         logger: consoleLogger,
       });
       const status = result.failures.length > 0 ? 500 : 200;
+      if (result.failures.length === 0) {
+        const heartbeatStore = loadKeeperHeartbeatStore(process.env, {
+          logger: consoleLogger,
+        });
+        await recordKeeperHeartbeat(
+          heartbeatStore,
+          "snapshot",
+          APP_NETWORK.network,
+          consoleLogger
+        );
+      }
       return sendResponse(req, res, status, result);
     } catch (err) {
       logError("snapshot_keeper.failed", req, err);
+      return sendResponse(req, res, 500, { error: redactedErrorMessage(err) });
+    }
+  }
+
+  if (action === "index-events") {
+    try {
+      const store = loadEventIndexStore(process.env, {
+        logger: consoleLogger,
+      });
+      const startLedger = parseEventIndexStartLedger(process.env);
+      const pools =
+        APP_NETWORK.network === "testnet"
+          ? KNOWN_POOLS.testnet
+          : KNOWN_POOLS.mainnet;
+      const vaults = Object.values(pools)
+        .filter((p): p is typeof p & { contractId: string } =>
+          Boolean(p.contractId)
+        )
+        .map((p) => p.contractId);
+
+      const result = await runEventIndexer({
+        store,
+        network: APP_NETWORK.network,
+        rpcUrl: APP_NETWORK.rpcUrl,
+        vaults,
+        ...(startLedger !== undefined && { startLedger }),
+        logger: consoleLogger,
+        getTotalAssets: (vault) => fetchVaultTotalAssets(APP_NETWORK, vault),
+      });
+      const status = result.failures.length > 0 ? 500 : 200;
+      return sendResponse(req, res, status, result);
+    } catch (err) {
+      logError("event_indexer.failed", req, err);
       return sendResponse(req, res, 500, { error: redactedErrorMessage(err) });
     }
   }
@@ -265,6 +304,17 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       });
       const result = await runAlertKeeper(config, { stateStore });
       const status = result.failures.length > 0 ? 500 : 200;
+      if (result.failures.length === 0) {
+        const heartbeatStore = loadKeeperHeartbeatStore(process.env, {
+          logger: consoleLogger,
+        });
+        await recordKeeperHeartbeat(
+          heartbeatStore,
+          "alert",
+          APP_NETWORK.network,
+          consoleLogger
+        );
+      }
       return sendResponse(req, res, status, result);
     } catch (err) {
       logError("alert_keeper.failed", req, err);

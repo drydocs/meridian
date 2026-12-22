@@ -695,3 +695,190 @@ describe("runKeeperDoctor default Horizon balance loader", () => {
     });
   });
 });
+
+describe("runKeeperDoctor (alert)", () => {
+  const webhookUrl =
+    "https://hooks.example.com/services/T000/B000/SECRETTOKEN123";
+  const webhookSecret = "super-secret-signing-key-123456";
+  const upstashToken = "upstash-secret-token-xyz";
+
+  it("passes all alert checks without sending a webhook when probeWebhook is false", async () => {
+    const fetchImpl = vi.fn();
+    const report = await runKeeperDoctor({
+      keeper: "alert",
+      env: {
+        MERIDIAN_ALERT_WEBHOOK_URL: webhookUrl,
+        MERIDIAN_ALERT_WEBHOOK_SECRET: webhookSecret,
+        UPSTASH_REDIS_REST_URL: "https://redis.example",
+        UPSTASH_REDIS_REST_TOKEN: upstashToken,
+      },
+      network: TEST_NETWORK,
+      probeAlertStateStore: vi.fn(async () => {}),
+      checkHorizonCursor: vi.fn(async () => ({ latestLedger: 999 })),
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+      logger: makeSilentLogger(),
+    });
+
+    expect(report.ok).toBe(true);
+    expect(report.status).toBe("pass");
+    expect(report.checks.map((c) => c.id)).toEqual([
+      "webhook_url",
+      "webhook_signing_secret",
+      "alert_state_store",
+      "horizon_cursor_read",
+    ]);
+    expect(fetchImpl).not.toHaveBeenCalled();
+    const serialized = JSON.stringify(report);
+    expect(serialized).not.toContain(webhookUrl);
+    expect(serialized).not.toContain(webhookSecret);
+    expect(serialized).not.toContain(upstashToken);
+  });
+
+  it("reports an unset webhook URL as blocked, not pass", async () => {
+    const report = await runKeeperDoctor({
+      keeper: "alert",
+      env: {
+        UPSTASH_REDIS_REST_URL: "https://redis.example",
+        UPSTASH_REDIS_REST_TOKEN: upstashToken,
+      },
+      network: TEST_NETWORK,
+      probeAlertStateStore: vi.fn(async () => {}),
+      checkHorizonCursor: vi.fn(async () => ({ latestLedger: 999 })),
+      logger: makeSilentLogger(),
+    });
+
+    expect(report.ok).toBe(false);
+    expect(report.status).toBe("blocked");
+    expect(report.checks.find((c) => c.id === "webhook_url")?.status).toBe(
+      "blocked"
+    );
+  });
+
+  it("fails non-https webhook URLs and short signing secrets without leaking secrets", async () => {
+    const insecureUrl = "http://hooks.example.com/secret-path-999";
+    const shortSecret = "short-sec";
+    const report = await runKeeperDoctor({
+      keeper: "alert",
+      env: {
+        MERIDIAN_ALERT_WEBHOOK_URL: insecureUrl,
+        MERIDIAN_ALERT_WEBHOOK_SECRET: shortSecret,
+        UPSTASH_REDIS_REST_URL: "https://redis.example",
+        UPSTASH_REDIS_REST_TOKEN: upstashToken,
+      },
+      network: TEST_NETWORK,
+      probeAlertStateStore: vi.fn(async () => {
+        throw new Error(`failed with token ${upstashToken} and ${shortSecret}`);
+      }),
+      checkHorizonCursor: vi.fn(async () => ({ latestLedger: 999 })),
+      logger: makeSilentLogger(),
+    });
+
+    expect(report.ok).toBe(false);
+    expect(report.status).toBe("fail");
+    expect(report.checks.find((c) => c.id === "webhook_url")?.status).toBe(
+      "fail"
+    );
+    expect(
+      report.checks.find((c) => c.id === "webhook_signing_secret")?.status
+    ).toBe("fail");
+    expect(
+      report.checks.find((c) => c.id === "alert_state_store")?.status
+    ).toBe("fail");
+    const serialized = JSON.stringify(report);
+    expect(serialized).not.toContain(insecureUrl);
+    expect(serialized).not.toContain(shortSecret);
+    expect(serialized).not.toContain(upstashToken);
+  });
+
+  it("sends a signed test webhook only when probeWebhook is true", async () => {
+    const fetchImpl = vi.fn(async () => ({
+      ok: true,
+      status: 200,
+    }));
+    const report = await runKeeperDoctor({
+      keeper: "alert",
+      probeWebhook: true,
+      env: {
+        MERIDIAN_ALERT_WEBHOOK_URL: webhookUrl,
+        MERIDIAN_ALERT_WEBHOOK_SECRET: webhookSecret,
+        UPSTASH_REDIS_REST_URL: "https://redis.example",
+        UPSTASH_REDIS_REST_TOKEN: upstashToken,
+      },
+      network: TEST_NETWORK,
+      probeAlertStateStore: vi.fn(async () => {}),
+      checkHorizonCursor: vi.fn(async () => ({ latestLedger: 999 })),
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+      logger: makeSilentLogger(),
+    });
+
+    expect(report.ok).toBe(true);
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    expect(report.checks.find((c) => c.id === "webhook_probe")?.status).toBe(
+      "pass"
+    );
+    const serialized = JSON.stringify(report);
+    expect(serialized).not.toContain(webhookUrl);
+    expect(serialized).not.toContain(webhookSecret);
+  });
+});
+
+describe("runKeeperDoctor (snapshot)", () => {
+  const upstashToken = "snapshot-upstash-secret-token";
+
+  it("passes when Upstash is configured, countTracked succeeds, and RPC reads latest ledger", async () => {
+    const snapshotStore = {
+      append: vi.fn(),
+      latest: vi.fn(),
+      range: vi.fn(),
+      track: vi.fn(),
+      untrack: vi.fn(),
+      listTracked: vi.fn(),
+      countTracked: vi.fn(async () => 42),
+    };
+    const report = await runKeeperDoctor({
+      keeper: "snapshot",
+      env: {
+        UPSTASH_REDIS_REST_URL: "https://redis.example",
+        UPSTASH_REDIS_REST_TOKEN: upstashToken,
+      },
+      network: TEST_NETWORK,
+      snapshotStore,
+      server: {
+        getLatestLedger: vi.fn(async () => ({ sequence: 555_555 })),
+      },
+      logger: makeSilentLogger(),
+    });
+
+    expect(report.ok).toBe(true);
+    expect(report.status).toBe("pass");
+    expect(report.trackedUsers).toBe(42);
+    expect(
+      report.checks.find((c) => c.id === "snapshot_store_access")?.details
+    ).toEqual({ trackedUsers: 42 });
+    expect(
+      report.checks.find((c) => c.id === "rpc_reachability")?.details
+    ).toMatchObject({ latestLedger: 555_555 });
+    expect(JSON.stringify(report)).not.toContain(upstashToken);
+  });
+
+  it("fails when Upstash is not configured and blocks snapshot_store_access", async () => {
+    const report = await runKeeperDoctor({
+      keeper: "snapshot",
+      env: {},
+      network: TEST_NETWORK,
+      server: {
+        getLatestLedger: vi.fn(async () => ({ sequence: 555_555 })),
+      },
+      logger: makeSilentLogger(),
+    });
+
+    expect(report.ok).toBe(false);
+    expect(report.status).toBe("fail");
+    expect(
+      report.checks.find((c) => c.id === "upstash_configuration")?.status
+    ).toBe("fail");
+    expect(
+      report.checks.find((c) => c.id === "snapshot_store_access")?.status
+    ).toBe("blocked");
+  });
+});

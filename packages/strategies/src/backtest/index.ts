@@ -1,2 +1,2 @@
 export * from "./runner";
-export * from "./walk-forward";
+export * from "./multi-path";

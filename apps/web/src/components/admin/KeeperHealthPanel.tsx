@@ -11,6 +11,8 @@ const NOW_TICK_MS = 30_000;
 const KEEPER_LABEL_KEY: Record<KeeperHealthEntry["id"], string> = {
   accrual: "admin.keeperHealth.accrual",
   migration: "admin.keeperHealth.migration",
+  alert: "admin.keeperHealth.alert",
+  snapshot: "admin.keeperHealth.snapshot",
   ttl: "admin.keeperHealth.ttl",
 };
 
