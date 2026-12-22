@@ -83,7 +83,9 @@ export interface NotificationBellProps {
   vaults?: ReadonlyArray<VaultLookupItem>;
 }
 
-export function NotificationBell({ vaults: vaultsProp }: NotificationBellProps) {
+export function NotificationBell({
+  vaults: vaultsProp,
+}: NotificationBellProps) {
   const { t, i18n } = useTranslation();
   const { connected, publicKey: walletPublicKey } = useWalletStore();
   const publicKey = connected ? walletPublicKey : null;
@@ -111,7 +113,8 @@ export function NotificationBell({ vaults: vaultsProp }: NotificationBellProps) 
   const readIdSet = useMemo(() => new Set(readIds), [readIds]);
 
   const unreadCount = useMemo(
-    () => notifications.reduce((acc, n) => acc + (readIdSet.has(n.id) ? 0 : 1), 0),
+    () =>
+      notifications.reduce((acc, n) => acc + (readIdSet.has(n.id) ? 0 : 1), 0),
     [notifications, readIdSet]
   );
 

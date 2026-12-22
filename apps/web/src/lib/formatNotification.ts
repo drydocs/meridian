@@ -14,8 +14,7 @@ import {
 } from "./format";
 
 export type NotificationTranslator =
-  | TFunction
-  | ((key: string, options?: Record<string, unknown>) => string);
+  TFunction | ((key: string, options?: Record<string, unknown>) => string);
 
 function invokeTranslator(
   t: NotificationTranslator,
@@ -52,10 +51,7 @@ const GENERIC_FALLBACK_COPY = {
   body: "A vault event was recorded on {{vaultName}}.",
 };
 
-function interpolate(
-  template: string,
-  values: Record<string, string>
-): string {
+function interpolate(template: string, values: Record<string, string>): string {
   return template.replace(/\{\{(\w+)\}\}/g, (_match, key: string) =>
     Object.prototype.hasOwnProperty.call(values, key) ? values[key] : ""
   );

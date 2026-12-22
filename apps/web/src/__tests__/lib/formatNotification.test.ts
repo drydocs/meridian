@@ -18,12 +18,9 @@ const VAULTS: VaultLookupItem[] = [
   { id: "meridian-usdc", name: "Meridian", label: "USDC Vault" },
 ];
 
-const ADAPTER_OLD =
-  "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD2KM";
-const ADAPTER_NEW =
-  "CBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBC7X2";
-const ADMIN_NEW =
-  "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5";
+const ADAPTER_OLD = "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD2KM";
+const ADAPTER_NEW = "CBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBC7X2";
+const ADMIN_NEW = "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5";
 
 function makeTranslator(lng: "en" | "fr") {
   const instance = i18next.createInstance();
@@ -111,7 +108,11 @@ function sampleNotification(kind: NotificationKind): Notification {
         kind,
         severity: "info",
         audience: "account",
-        data: { caller: ADMIN_NEW, shares: "5000000000", usdcOut: "5127500000" },
+        data: {
+          caller: ADMIN_NEW,
+          shares: "5000000000",
+          usdcOut: "5127500000",
+        },
       };
   }
 }

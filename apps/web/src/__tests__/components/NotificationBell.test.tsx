@@ -1,5 +1,12 @@
 import { describe, expect, it, beforeEach, afterEach, vi } from "vitest";
-import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  within,
+} from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import i18next from "i18next";
 import { I18nextProvider } from "react-i18next";
@@ -152,7 +159,9 @@ describe("NotificationBell", () => {
     const items = within(popover).getAllByTestId("notification-item");
     expect(items).toHaveLength(10);
 
-    const firstTxLink = within(items[0]).getByRole("link", { name: /view tx/i });
+    const firstTxLink = within(items[0]).getByRole("link", {
+      name: /view tx/i,
+    });
     expect(firstTxLink.getAttribute("href")).toContain("stellar.expert");
 
     const viewAll = screen.getByTestId("notification-view-all");
