@@ -109,9 +109,13 @@ describe("notifications page", () => {
     fireEvent.change(screen.getByLabelText("notifications.page.kind"), {
       target: { value: "vault_paused" },
     });
-    expect(screen.getByText("notifications.kinds.vault_paused")).toBeTruthy();
     expect(
-      screen.queryByText("notifications.kinds.deposit_confirmed")
+      screen.getByRole("heading", { name: "notifications.kinds.vault_paused" })
+    ).toBeTruthy();
+    expect(
+      screen.queryByRole("heading", {
+        name: "notifications.kinds.deposit_confirmed",
+      })
     ).toBeNull();
 
     fireEvent.change(screen.getByLabelText("notifications.page.readState"), {
