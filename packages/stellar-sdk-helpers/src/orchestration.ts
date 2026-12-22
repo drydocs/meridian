@@ -10,6 +10,7 @@ import {
 import { sharesBurnedFromSimulation } from "./vault-events";
 import {
   buildCoordinatorDepositTx,
+  buildCoordinatorCancelMigrationTx,
   buildCoordinatorSetPausedTx,
   buildCoordinatorWithdrawAssetsTx,
   buildCoordinatorWithdrawTx,
@@ -131,6 +132,23 @@ export async function buildSetPausedTx(
     { contractId: entry.contractId, network },
     adminAddress,
     paused
+  );
+}
+
+/**
+ * Build an unsigned transaction that cancels the pending migration of the
+ * coordinator vault identified by `vaultId`. `adminAddress` is the transaction
+ * source; the vault only accepts the call when that account is its admin.
+ */
+export async function buildCancelMigrationTx(
+  vaultId: string,
+  adminAddress: string,
+  network: StellarNetwork
+): Promise<{ xdr: string; fee: string }> {
+  const entry = resolveVaultEntry(vaultId, network);
+  return buildCoordinatorCancelMigrationTx(
+    { contractId: entry.contractId, network },
+    adminAddress
   );
 }
 

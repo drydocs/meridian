@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { ConvergenceGlyph, type GlyphKind } from "./ConvergenceGlyph";
 
-export type NoticeTone = "warning" | "error";
+export type NoticeTone = "warning" | "error" | "info";
 
 interface NoticeProps {
   tone?: NoticeTone;
@@ -36,6 +36,12 @@ const TONES: Record<NoticeTone, { box: string; tile: string; rings: string }> =
       tile: "border-[color-mix(in_srgb,#f0686f_38%,transparent)]",
       rings:
         "shadow-[0_0_0_14px_color-mix(in_srgb,#f0686f_6%,transparent),0_0_0_28px_color-mix(in_srgb,#f0686f_4%,transparent)]",
+    },
+    info: {
+      box: "border-[color-mix(in_srgb,#38bdf8_32%,transparent)] bg-[color-mix(in_srgb,#38bdf8_9%,#0b1a30)]",
+      tile: "border-[color-mix(in_srgb,#38bdf8_38%,transparent)]",
+      rings:
+        "shadow-[0_0_0_14px_color-mix(in_srgb,#38bdf8_6%,transparent),0_0_0_28px_color-mix(in_srgb,#38bdf8_4%,transparent)]",
     },
   };
 
