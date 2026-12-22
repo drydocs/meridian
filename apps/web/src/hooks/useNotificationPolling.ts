@@ -80,7 +80,8 @@ function reviveVaultEvent(event: SerializedVaultEvent): VaultEvent {
  *   becoming visible again.
  * - Backs off to 5 minutes after 3 consecutive failures and restores the
  *   60-second cadence on the next success. Never surfaces toasts on failure.
- * - Stops polling completely when the API responds with 404 (indexer disabled).
+ * - Skips a vault after it responds with 404 and stops polling completely once
+ *   every vault has responded with 404 (indexer disabled).
  */
 export function useNotificationPolling(): void {
   const { data: vaultsData } = useVaults();
@@ -96,6 +97,9 @@ export function useNotificationPolling(): void {
   // Persists across account/vault changes within the session so a 404 from an
   // API without the indexer permanently disables polling.
   const unavailableRef = useRef(false);
+  // Vaults that returned 404 are skipped on later polls; polling stops entirely
+  // only once every vault has returned 404.
+  const unavailableVaultsRef = useRef(new Set<string>());
 
   useEffect(() => {
     if (unavailableRef.current || !vaultIdsKey) return;
@@ -152,6 +156,7 @@ export function useNotificationPolling(): void {
         }> = [];
 
         for (const vaultId of vaultIds) {
+          if (unavailableVaultsRef.current.has(vaultId)) continue;
           requests.push({
             vaultId,
             promise: api.getVaultEvents({
@@ -172,12 +177,23 @@ export function useNotificationPolling(): void {
         }
 
         const results = await Promise.all(
-          requests.map(async (req) => ({
-            vaultId: req.vaultId,
-            response: await req.promise,
-          }))
+          requests.map(async (req) => {
+            try {
+              return { vaultId: req.vaultId, response: await req.promise };
+            } catch (error) {
+              if (!isNotFoundError(error)) throw error;
+              unavailableVaultsRef.current.add(req.vaultId);
+              return { vaultId: req.vaultId, response: null };
+            }
+          })
         );
         if (cancelled) return;
+
+        if (vaultIds.every((id) => unavailableVaultsRef.current.has(id))) {
+          unavailableRef.current = true;
+          clearTimer();
+          return;
+        }
 
         consecutiveFailures = 0;
 
@@ -188,6 +204,7 @@ export function useNotificationPolling(): void {
         }> = [];
 
         for (const { vaultId, response } of results) {
+          if (response === null) continue;
           if (
             typeof response.latestLedger === "number" &&
             Number.isFinite(response.latestLedger) &&
@@ -230,11 +247,6 @@ export function useNotificationPolling(): void {
         });
       } catch (error) {
         if (cancelled) return;
-        if (isNotFoundError(error)) {
-          unavailableRef.current = true;
-          clearTimer();
-          return;
-        }
         consecutiveFailures += 1;
       } finally {
         inFlight = false;

@@ -351,4 +351,33 @@ describe("useNotificationPolling", () => {
 
     unmount();
   });
+
+  it("keeps polling the other vaults when one vault returns 404", async () => {
+    vaultsState.vaults = [{ id: "vault-a" }, { id: "vault-b" }];
+    const notFound = new ApiRequestError("Not found", {
+      method: "GET",
+      path: "/api/v1/vaults/vault-a/events",
+      status: 404,
+      category: "http_client_error",
+    });
+    vi.mocked(api.getVaultEvents).mockImplementation(async ({ vaultId }) => {
+      if (vaultId === "vault-a") throw notFound;
+      return { events: [] };
+    });
+
+    const { unmount } = renderHook(() => useNotificationPolling());
+    await flushAsync();
+    expect(api.getVaultEvents).toHaveBeenCalledTimes(2);
+
+    // The next poll skips vault-a and still polls vault-b.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(NOTIFICATION_POLL_INTERVAL_MS);
+    });
+    expect(api.getVaultEvents).toHaveBeenCalledTimes(3);
+    expect(api.getVaultEvents).toHaveBeenLastCalledWith(
+      expect.objectContaining({ vaultId: "vault-b" })
+    );
+
+    unmount();
+  });
 });
