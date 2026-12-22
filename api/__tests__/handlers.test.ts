@@ -293,7 +293,9 @@ vi.mock("@meridian/stellar-sdk-helpers", async (importOriginal) => {
       failures: [],
     })),
     isKeeperDoctorTarget: vi.fn((value: unknown) =>
-      ["migration", "accrual", "alert", "snapshot", "ttl"].includes(String(value))
+      ["migration", "accrual", "alert", "snapshot", "ttl"].includes(
+        String(value)
+      )
     ),
     runKeeperDoctor: vi.fn(async () => ({
       keeper: "migration",
