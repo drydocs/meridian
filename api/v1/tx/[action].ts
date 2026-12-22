@@ -5,6 +5,7 @@ import {
   handleWithdrawAssetsRequest,
   handleSubmitRequest,
   handleSetPausedRequest,
+  handleCancelMigrationRequest,
   handleAddTrustlineRequest,
   handleQuoteRequest,
 } from "@meridian/api-core";
@@ -28,6 +29,7 @@ const ACTIONS = {
   submit: handleSubmitRequest,
   "add-trustline": handleAddTrustlineRequest,
   "set-paused": handleSetPausedRequest,
+  "cancel-migration": handleCancelMigrationRequest,
   quote: handleQuoteRequest,
 } as const;
 

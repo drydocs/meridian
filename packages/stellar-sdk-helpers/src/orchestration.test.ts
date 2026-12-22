@@ -120,7 +120,8 @@ describe("buildDepositTx", () => {
       { contractId: VAULT_CONTRACT, network },
       WALLET,
       100_000_000n,
-      0n
+      0n,
+      undefined
     );
   });
 
@@ -130,7 +131,8 @@ describe("buildDepositTx", () => {
       { contractId: VAULT_CONTRACT, network },
       WALLET,
       100_000_000n,
-      95_000_000n
+      95_000_000n,
+      undefined
     );
   });
 
@@ -159,7 +161,8 @@ describe("buildWithdrawAssetsTx", () => {
       { contractId: VAULT_CONTRACT, network },
       WALLET,
       50_000_000n,
-      51_000_000n
+      51_000_000n,
+      undefined
     );
   });
 
@@ -183,7 +186,8 @@ describe("buildWithdrawTx", () => {
       { contractId: VAULT_CONTRACT, network },
       WALLET,
       50_000_000n,
-      0n
+      0n,
+      undefined
     );
   });
 
@@ -193,7 +197,8 @@ describe("buildWithdrawTx", () => {
       { contractId: VAULT_CONTRACT, network },
       WALLET,
       50_000_000n,
-      48_000_000n
+      48_000_000n,
+      undefined
     );
   });
 
