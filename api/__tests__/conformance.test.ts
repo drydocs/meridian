@@ -204,6 +204,14 @@ function normalizeBody(body: unknown): unknown {
       !isNaN(Date.parse(value))
     ) {
       normalized[key] = "[ISO_TIMESTAMP]";
+    } else if (
+      key === "latestLedger" &&
+      typeof value === "number" &&
+      "lagLedgers" in (body as Record<string, unknown>)
+    ) {
+      // The ledger window is read live from the RPC node, so the two runtimes
+      // can observe different ledgers. Only its presence is compared.
+      normalized[key] = "[LEDGER]";
     } else {
       normalized[key] = normalizeBody(value);
     }

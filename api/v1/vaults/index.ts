@@ -2,6 +2,7 @@ import type { VercelRequest, VercelResponse } from "@vercel/node";
 import {
   handleGetAdminHistory,
   handleGetPublicVaultState,
+  handleGetVaultEvents,
   handleGetVaults,
 } from "@meridian/api-core";
 import {
@@ -46,6 +47,15 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       res.setHeader("Cache-Control", HISTORY_CACHE_CONTROL);
     }
     return sendResponse(req, res, history.status, history.body);
+  }
+
+  if (view === "events") {
+    const events = await handleGetVaultEvents(req.query);
+    if (events.error) logError("vaults.events_failed", req, events.error);
+    if (events.status === 200) {
+      res.setHeader("Cache-Control", HISTORY_CACHE_CONTROL);
+    }
+    return sendResponse(req, res, events.status, events.body);
   }
 
   const result =
