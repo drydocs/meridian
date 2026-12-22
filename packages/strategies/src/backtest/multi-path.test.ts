@@ -1,11 +1,21 @@
 import { describe, expect, it } from "vitest";
 import { buildRegimeScenario } from "../regime-scenarios";
 import { derivePathSeed } from "../rng";
+import { FixedPointDecimal } from "../types";
 import {
   InvalidPathCountError,
   MAX_PATHS,
   runMultiPathBacktest,
 } from "./multi-path";
+import type { PercentileSummary } from "./multi-path";
+
+const ZERO = FixedPointDecimal.fromStroops(0n);
+
+function describePercentiles(summary: PercentileSummary): string[] {
+  return [summary.p5, summary.p25, summary.p50, summary.p75, summary.p95].map(
+    (value) => value.toString()
+  );
+}
 
 function createTestScenario() {
   return buildRegimeScenario("trending", {
@@ -35,25 +45,37 @@ describe("runMultiPathBacktest", () => {
     for (let i = 0; i < pathCount; i += 1) {
       expect(first.paths[i]!.pathIndex).toBe(i);
       expect(first.paths[i]!.seed).toBe(derivePathSeed(seed, i));
-      expect(first.paths[i]!.finalEquity).toBe(second.paths[i]!.finalEquity);
-      expect(first.paths[i]!.maxDrawdown).toBe(second.paths[i]!.maxDrawdown);
+      expect(first.paths[i]!.finalEquity.toString()).toBe(
+        second.paths[i]!.finalEquity.toString()
+      );
+      expect(first.paths[i]!.maxDrawdown.toString()).toBe(
+        second.paths[i]!.maxDrawdown.toString()
+      );
       expect(first.paths[i]!.ruined).toBe(second.paths[i]!.ruined);
     }
 
-    expect(first.aggregate).toEqual(second.aggregate);
+    expect(describePercentiles(first.aggregate.finalEquity)).toEqual(
+      describePercentiles(second.aggregate.finalEquity)
+    );
+    expect(describePercentiles(first.aggregate.maxDrawdown)).toEqual(
+      describePercentiles(second.aggregate.maxDrawdown)
+    );
     expect(first.aggregate.pathCount).toBe(pathCount);
 
     const { finalEquity, maxDrawdown, ruinProbability } = first.aggregate;
-    expect(finalEquity.p5).toBeLessThanOrEqual(finalEquity.p25);
-    expect(finalEquity.p25).toBeLessThanOrEqual(finalEquity.p50);
-    expect(finalEquity.p50).toBeLessThanOrEqual(finalEquity.p75);
-    expect(finalEquity.p75).toBeLessThanOrEqual(finalEquity.p95);
-
-    expect(maxDrawdown.p5).toBeGreaterThanOrEqual(0);
-    expect(maxDrawdown.p5).toBeLessThanOrEqual(maxDrawdown.p25);
-    expect(maxDrawdown.p25).toBeLessThanOrEqual(maxDrawdown.p50);
-    expect(maxDrawdown.p50).toBeLessThanOrEqual(maxDrawdown.p75);
-    expect(maxDrawdown.p75).toBeLessThanOrEqual(maxDrawdown.p95);
+    const ordered = (values: PercentileSummary) => [
+      values.p5,
+      values.p25,
+      values.p50,
+      values.p75,
+      values.p95,
+    ];
+    for (const values of [ordered(finalEquity), ordered(maxDrawdown)]) {
+      for (let i = 1; i < values.length; i += 1) {
+        expect(values[i - 1]!.compareTo(values[i]!)).toBeLessThanOrEqual(0);
+      }
+    }
+    expect(maxDrawdown.p5.compareTo(ZERO)).toBeGreaterThanOrEqual(0);
 
     expect(ruinProbability).toBeGreaterThanOrEqual(0);
     expect(ruinProbability).toBeLessThanOrEqual(1);

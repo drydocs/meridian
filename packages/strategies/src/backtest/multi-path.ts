@@ -6,6 +6,9 @@ import type {
 } from "../execute-scenario";
 import { derivePathSeed } from "../rng";
 import type { Scenario } from "../scenario";
+import { FixedPointDecimal } from "../types";
+
+const ZERO = FixedPointDecimal.fromStroops(0n);
 
 /**
  * Maximum number of Monte Carlo paths permitted in a single
@@ -34,11 +37,11 @@ export class InvalidPathCountError extends RangeError {
 
 /** Percentile summary at p5, p25, p50, p75, and p95. */
 export interface PercentileSummary {
-  readonly p5: number;
-  readonly p25: number;
-  readonly p50: number;
-  readonly p75: number;
-  readonly p95: number;
+  readonly p5: FixedPointDecimal;
+  readonly p25: FixedPointDecimal;
+  readonly p50: FixedPointDecimal;
+  readonly p75: FixedPointDecimal;
+  readonly p95: FixedPointDecimal;
 }
 
 /** Result for a single simulated path. */
@@ -46,11 +49,14 @@ export interface MultiPathRunResult {
   readonly pathIndex: number;
   readonly seed: bigint;
   readonly execution: ScenarioExecutionResult;
-  /** Final strategy equity as a decimal number. */
-  readonly finalEquity: number;
+  /** Final strategy equity. */
+  readonly finalEquity: FixedPointDecimal;
   /** Maximum peak-to-trough drawdown fraction (0 or higher). */
-  readonly maxDrawdown: number;
-  /** True if equity reached zero or below (or liquidation occurred) at any tick. */
+  readonly maxDrawdown: FixedPointDecimal;
+  /**
+   * True if strategy equity, portfolio value, or any snapshot value is zero
+   * or below, or if starting cash is not positive.
+   */
   readonly ruined: boolean;
 }
 
@@ -103,20 +109,31 @@ function validatePathCount(pathCount: number): void {
   }
 }
 
-function computePercentile(sorted: readonly number[], p: number): number {
-  if (sorted.length === 0) return 0;
-  if (sorted.length === 1) return sorted[0]!;
-  const index = (p / 100) * (sorted.length - 1);
-  const lower = Math.floor(index);
-  const upper = Math.ceil(index);
-  const weight = index - lower;
+/**
+ * Linear-interpolated percentile over sorted fixed-point values. The rank
+ * `p * (n - 1) / 100` is kept as an integer numerator, so the interpolation
+ * weight is exact and only the final stroop-level division truncates.
+ */
+function computePercentile(
+  sorted: readonly FixedPointDecimal[],
+  p: number
+): FixedPointDecimal {
+  if (sorted.length === 0) return ZERO;
+  const scaledRank = BigInt(p) * BigInt(sorted.length - 1);
+  const lower = Number(scaledRank / 100n);
+  const remainder = scaledRank % 100n;
   const lowVal = sorted[lower]!;
-  const highVal = sorted[upper]!;
-  return lowVal + (highVal - lowVal) * weight;
+  if (remainder === 0n) return lowVal;
+  const highVal = sorted[lower + 1]!;
+  const lowStroops = lowVal.toStroops();
+  const offset = ((highVal.toStroops() - lowStroops) * remainder) / 100n;
+  return FixedPointDecimal.fromStroops(lowStroops + offset);
 }
 
-function summarizePercentiles(values: readonly number[]): PercentileSummary {
-  const sorted = [...values].sort((a, b) => a - b);
+function summarizePercentiles(
+  values: readonly FixedPointDecimal[]
+): PercentileSummary {
+  const sorted = [...values].sort((a, b) => a.compareTo(b));
   return {
     p5: computePercentile(sorted, 5),
     p25: computePercentile(sorted, 25),
@@ -127,41 +144,42 @@ function summarizePercentiles(values: readonly number[]): PercentileSummary {
 }
 
 function evaluatePathMetrics(execution: ScenarioExecutionResult): {
-  finalEquity: number;
-  maxDrawdown: number;
+  finalEquity: FixedPointDecimal;
+  maxDrawdown: FixedPointDecimal;
   ruined: boolean;
 } {
   const { result } = execution;
-  const initialCash = Number(result.initialCash.toString());
-  const finalEquity = Number(result.strategyEquity.toString());
-  const finalValue = Number(result.finalValue.toString());
+  const finalEquity = result.strategyEquity;
 
-  let peak = initialCash;
-  let maxDrawdown = 0;
-  let ruined = initialCash <= 0 || finalEquity <= 0 || finalValue <= 0;
+  let peak = result.initialCash;
+  let maxDrawdown = ZERO;
+  let ruined =
+    result.initialCash.compareTo(ZERO) <= 0 ||
+    finalEquity.compareTo(ZERO) <= 0 ||
+    result.finalValue.compareTo(ZERO) <= 0;
 
   for (const snapshot of result.snapshots) {
-    const equity = Number(snapshot.value.toString());
-    if (equity <= 0) {
+    const equity = snapshot.value;
+    if (equity.compareTo(ZERO) <= 0) {
       ruined = true;
     }
-    if (equity > peak) {
+    if (equity.compareTo(peak) > 0) {
       peak = equity;
     }
-    if (peak > 0) {
-      const drawdown = (peak - equity) / peak;
-      if (drawdown > maxDrawdown) {
+    if (peak.compareTo(ZERO) > 0) {
+      const drawdown = peak.sub(equity).div(peak);
+      if (drawdown.compareTo(maxDrawdown) > 0) {
         maxDrawdown = drawdown;
       }
     }
   }
 
-  if (finalEquity > peak) {
+  if (finalEquity.compareTo(peak) > 0) {
     peak = finalEquity;
   }
-  if (peak > 0) {
-    const finalDrawdown = (peak - finalEquity) / peak;
-    if (finalDrawdown > maxDrawdown) {
+  if (peak.compareTo(ZERO) > 0) {
+    const finalDrawdown = peak.sub(finalEquity).div(peak);
+    if (finalDrawdown.compareTo(maxDrawdown) > 0) {
       maxDrawdown = finalDrawdown;
     }
   }
@@ -193,8 +211,8 @@ export async function runMultiPathBacktest(
   validatePathCount(pathCount);
 
   const paths: MultiPathRunResult[] = [];
-  const finalEquities: number[] = [];
-  const maxDrawdowns: number[] = [];
+  const finalEquities: FixedPointDecimal[] = [];
+  const maxDrawdowns: FixedPointDecimal[] = [];
   let ruinedCount = 0;
 
   for (let pathIndex = 0; pathIndex < pathCount; pathIndex += 1) {
