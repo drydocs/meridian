@@ -19,6 +19,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       .json({ error: "Rate limiter unavailable; refusing to run" });
   }
 
+  
   const result = await handleGetConfig();
   if (result.error) {
     console.error("[config] active adapter lookup failed:", result.error);
