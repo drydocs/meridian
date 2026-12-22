@@ -800,6 +800,18 @@ export function setSelectedWalletId(id: WalletId): void {
   window.localStorage.setItem(SELECTED_WALLET_STORAGE_KEY, id);
 }
 
+const WALLETCONNECT_SESSION_TOPIC_STORAGE_KEY = "meridian-wc-session-topic";
+
+/** Returns the stored WalletConnect v2 session topic, if any. */
+export function getWalletConnectSessionTopic(): string | null {
+  if (typeof window === "undefined") return null;
+  try {
+    return window.localStorage.getItem(WALLETCONNECT_SESSION_TOPIC_STORAGE_KEY);
+  } catch {
+    return null;
+  }
+}
+
 // A general usage acknowledgement (#720), shown before any wallet is
 // chosen, so there is no wallet identity yet to key it to. One flag per
 // browser rather than per wallet.

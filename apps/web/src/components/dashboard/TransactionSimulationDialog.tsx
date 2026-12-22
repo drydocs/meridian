@@ -2,6 +2,8 @@ import { useEffect } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { useTransactionReviewStore } from "../../store/transactionReview";
+import { getWalletConnectSessionTopic } from "../../lib/wallet";
+import { Notice } from "../ui/Notice";
 
 const STROOPS_PER_UNIT = 10_000_000;
 
@@ -19,7 +21,13 @@ function formatStroops(value: string, locale: string): string {
  * asked to sign it. Mounted once by the vault panel; it renders only while a
  * review is open in `useTransactionReviewStore`.
  */
-export function TransactionSimulationDialog() {
+interface TransactionSimulationDialogProps {
+  awaitingMobileWallet?: boolean;
+}
+
+export function TransactionSimulationDialog({
+  awaitingMobileWallet = false,
+}: TransactionSimulationDialogProps = {}) {
   const { t, i18n } = useTranslation();
   const { request, status, built, error, retry, confirm, cancel } =
     useTransactionReviewStore();
@@ -38,6 +46,10 @@ export function TransactionSimulationDialog() {
   const isDeposit = request.operation === "deposit";
   const isExactUsdc = request.operation === "withdraw_assets";
   const resultUnit = isDeposit ? "mUSDC" : request.asset;
+  const isTouchDevice =
+    typeof window !== "undefined" &&
+    typeof window.matchMedia === "function" &&
+    window.matchMedia("(pointer: coarse)").matches;
   const row = (label: string, value: string) => (
     <div className="flex justify-between gap-4">
       <dt className="text-gray-400">{label}</dt>
@@ -128,6 +140,37 @@ export function TransactionSimulationDialog() {
                 )}
           </dl>
         ) : null}
+
+        {awaitingMobileWallet
+          ? (() => {
+              const walletConnectTopic = isTouchDevice
+                ? getWalletConnectSessionTopic()
+                : null;
+              return (
+                <Notice
+                  tone="info"
+                  glyph="partial"
+                  role="status"
+                  testId="mobile-wallet-notice"
+                  className="mt-4"
+                  actionLabel={
+                    walletConnectTopic
+                      ? t("walletConnect.openWalletApp")
+                      : undefined
+                  }
+                  onAction={
+                    walletConnectTopic
+                      ? () => {
+                          window.location.href = `wc:${walletConnectTopic}@2`;
+                        }
+                      : undefined
+                  }
+                >
+                  {t("walletConnect.confirmInWalletApp")}
+                </Notice>
+              );
+            })()
+          : null}
 
         <div className="mt-6 flex justify-end gap-3">
           <button

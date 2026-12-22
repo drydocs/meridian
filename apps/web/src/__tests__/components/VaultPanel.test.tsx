@@ -735,3 +735,67 @@ describe("VaultPanel hero", () => {
     expect(screen.queryByText("vaultPanel.network")).toBeNull();
   });
 });
+
+describe("VaultPanel mobile wallet signing notice", () => {
+  const originalMatchMedia = window.matchMedia;
+
+  function mockPointerCoarse(matches: boolean) {
+    window.matchMedia = vi.fn().mockImplementation((query: string) => ({
+      matches: query === "(pointer: coarse)" ? matches : false,
+      media: query,
+      onchange: null,
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      dispatchEvent: vi.fn(),
+    }));
+  }
+
+  function mockPendingDeposit(awaitingMobileWallet: boolean) {
+    vi.mocked(useVaultActions).mockReturnValue({
+      deposit,
+      withdraw,
+      isDepositing: true,
+      isWithdrawing: false,
+      isSigning: true,
+      awaitingMobileWallet,
+      cancelPending: vi.fn(),
+    } as ReturnType<typeof useVaultActions>);
+  }
+
+  beforeEach(() => {
+    window.matchMedia = originalMatchMedia;
+    window.localStorage.removeItem("meridian-wc-session-topic");
+  });
+
+  it("shows the notice for walletconnect and hides it for another wallet", () => {
+    mockPendingDeposit(false);
+    const { rerender } = render(<VaultPanel />);
+    expect(screen.queryByTestId("mobile-wallet-notice")).toBeNull();
+
+    mockPendingDeposit(true);
+    rerender(<VaultPanel />);
+    expect(screen.getByTestId("mobile-wallet-notice")).toBeTruthy();
+  });
+
+  it("shows Open wallet app only under (pointer: coarse) when a session topic exists", () => {
+    mockPendingDeposit(true);
+    mockPointerCoarse(true);
+    window.localStorage.setItem("meridian-wc-session-topic", "topic-xyz");
+
+    const { unmount } = render(<VaultPanel />);
+    expect(screen.getByText("walletConnect.openWalletApp")).toBeTruthy();
+    unmount();
+
+    window.localStorage.removeItem("meridian-wc-session-topic");
+    const { unmount: unmountNoTopic } = render(<VaultPanel />);
+    expect(screen.queryByText("walletConnect.openWalletApp")).toBeNull();
+    unmountNoTopic();
+
+    mockPointerCoarse(false);
+    window.localStorage.setItem("meridian-wc-session-topic", "topic-xyz");
+    render(<VaultPanel />);
+    expect(screen.queryByText("walletConnect.openWalletApp")).toBeNull();
+  });
+});
