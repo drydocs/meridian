@@ -104,9 +104,9 @@ const landingPolicy = (policies) => {
   assert.ok(policy, "landing should receive its dedicated report-only policy");
   assert.match(
     policy,
-    /sha256-WdxMG\+bu8T\+Derz02Av31p3fbfeL5L\/jepusFRDcpjI=/
+    /sha256-ohuDBZf5o91CqIPqf\/e7f3sTdCURmQJKLLzkszzkQFQ=/
   );
-  assert.match(policy, /sha256-NJ0izZB7cNaFZ4xXmpU4DPQSnBsjoIUNTUphmLjwpeU=/);
+  assert.match(policy, /sha256-r7xQSA4Qc5RcLfkx8z\+IKjLGXAXUSVOFNIZCYI0lb\+4=/);
   assert.match(policy, /https:\/\/fonts\.googleapis\.com/);
   assert.match(policy, /https:\/\/fonts\.gstatic\.com/);
   assert.doesNotMatch(policy, /unsafe-eval/);
