@@ -18,7 +18,6 @@ import { useWalletStore } from "./store/wallet";
 import { useDocumentLanguage } from "./hooks/useDocumentLanguage";
 import { useMediaQuery } from "./hooks/useMediaQuery";
 import { useTranslation } from "react-i18next";
-import { Bell } from "lucide-react";
 import { NotFound } from "./pages/NotFound";
 import { useConnectivity } from "./hooks/useConnectivity";
 import { useNotificationPolling } from "./hooks/useNotificationPolling";
@@ -172,13 +171,6 @@ function Dashboard({ online }: { online: boolean }) {
             </span>
             <div className="flex min-w-0 items-center justify-end gap-2">
               <WalletConnect />
-              <a
-                href="/app/notifications"
-                aria-label={t("notifications.page.open")}
-                className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-gray-700 bg-paper/[0.04] text-gray-300 hover:text-paper hover:border-gray-600 transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-settled focus-visible:outline-none"
-              >
-                <Bell aria-hidden="true" size={18} />
-              </a>
               <NotificationBell />
               <button
                 onClick={toggleLanguage}
