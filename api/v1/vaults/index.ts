@@ -50,7 +50,8 @@ async function handleVaults(
     if (events.status === 200) {
       res.setHeader("Cache-Control", HISTORY_CACHE_CONTROL);
     }
-    return sendResponse(req, res, events.status, events.body);
+    sendResponse(req, res, events.status, events.body);
+    return;
   }
 
   const result =
