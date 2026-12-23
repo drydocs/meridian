@@ -70,6 +70,8 @@ test.describe("mobile wallet (WalletConnect v2)", () => {
       route.fulfill({
         json: {
           xdr: "AAAAAgAAAABMOCK_DEPOSIT_XDR",
+          fee: "125000",
+          simulationResult: "100000000",
           networkPassphrase:
             DEFAULT_E2E_NETWORK === "testnet"
               ? "Test SDF Network ; September 2015"
@@ -88,6 +90,8 @@ test.describe("mobile wallet (WalletConnect v2)", () => {
 
     await page.getByPlaceholder("0.00").fill("10");
     await page.getByTestId("vault-deposit-submit").click();
+
+    await page.getByTestId("simulation-confirm").click();
 
     await expect(page.getByText(/You declined the request/)).toBeVisible({
       timeout: 15_000,
