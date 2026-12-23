@@ -8,6 +8,7 @@
     "build": "tsc && vite build",
     "bundle:check": "node scripts/check-bundle-budget.mjs",
     "preview": "vite preview",
+    "lighthouse:check": "node scripts/check-lighthouse.mjs",
     "test": "vitest run --passWithNoTests",
     "coverage": "vitest run --coverage --passWithNoTests",
     "lint": "eslint src",

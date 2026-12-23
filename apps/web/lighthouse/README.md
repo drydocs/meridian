@@ -1,9 +1,37 @@
-# Mobile Lighthouse baseline (#1428)
+# Mobile Lighthouse baseline and CI gate (#1428, #1573)
 
 `mobile-baseline.json` is a point-in-time, throttled mobile Lighthouse run of
-the rebuilt dashboard shell. It is a reference for catching material
-regressions, not a hard CI gate: Lighthouse scores move with machine load,
-Chrome version, and the live APIs the dashboard calls.
+the rebuilt dashboard shell. It is a reference for catching material regressions.
+
+## CI gate
+
+A `lighthouse` job in `.github/workflows/ci.yml` runs `apps/web/scripts/check-lighthouse.mjs`
+on every pull request and push to `main` that touches `apps/web/**`.
+
+The script runs Lighthouse three times with the capture settings below, takes
+the **median** of each score and metric, and fails when any median falls outside
+these limits:
+
+| Metric / Score | Limit     |
+| -------------- | --------- |
+| Performance    | ≥ 0.85    |
+| Accessibility  | ≥ 0.95    |
+| Best practices | ≥ 0.90    |
+| LCP            | ≤ 3000 ms |
+| CLS            | ≤ 0.10    |
+| TBT            | ≤ 300 ms  |
+
+**On a pull request** the job sets `continue-on-error: true`: a score below the
+limit leaves the PR checks green, but writes the median table and any failures
+to the job summary. This prevents flaky Lighthouse variance from blocking merges.
+
+**On a push to `main`** the job fails when a threshold is missed, so a material
+regression is caught before it reaches the default branch.
+
+The three raw Lighthouse JSON reports are uploaded as a `lighthouse-reports`
+artifact on every run, pass or fail.
+
+This is not a required check.
 
 ## Capture settings
 
@@ -11,12 +39,12 @@ Chrome version, and the live APIs the dashboard calls.
   `pnpm --filter @meridian/web preview`.
 - URL: `http://localhost:3000/app/`
 - Form factor: mobile
-- Emulated screen: 390 x 844 CSS pixels, DPR 3 (the 390px viewport from the
+- Emulated screen: 390 × 844 CSS pixels, DPR 3 (the 390 px viewport from the
   issue; the mobile Playwright suite covers 320, 360, and 390).
-- Simulated throttling: 150 ms RTT, 1.6 Mbps downlink, 4x CPU slowdown
+- Simulated throttling: 150 ms RTT, 1.6 Mbps downlink, 4× CPU slowdown
   (Lighthouse's default mobile throttling profile).
 
-## Reproduce
+## Reproduce locally
 
 ```bash
 pnpm --filter @meridian/web build
@@ -24,6 +52,12 @@ pnpm --filter @meridian/web preview
 ```
 
 In another terminal (set `CHROME_PATH` if Chrome is not auto-detected):
+
+```bash
+node apps/web/scripts/check-lighthouse.mjs http://localhost:3000/app/
+```
+
+Or capture a full report and reduce it to the baseline format:
 
 ```bash
 npx --yes lighthouse@12.8.2 http://localhost:3000/app/ \
