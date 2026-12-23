@@ -877,7 +877,6 @@ dependencies = [
 name = "meridian-mock-blend-pool"
 version = "0.1.0"
 dependencies = [
- "meridian-blend-adapter",
  "soroban-sdk",
 ]
 

@@ -21,13 +21,70 @@
 #[cfg(test)]
 extern crate std;
 
-use meridian_blend_adapter::{
-    Positions, Request, Reserve, ReserveConfig, ReserveData, RATE_SCALAR,
-    REQUEST_SUPPLY_COLLATERAL, REQUEST_WITHDRAW_COLLATERAL,
-};
 use soroban_sdk::{
-    contract, contractimpl, symbol_short, token::TokenClient, Address, Env, Map, Symbol, Val, Vec,
+    contract, contractimpl, contracttype, symbol_short, token::TokenClient, Address, Env, Map,
+    Symbol, Val, Vec,
 };
+
+// The Blend wire types are redefined here rather than imported from the
+// blend-adapter crate. Linking that crate into this WASM would also export
+// the adapter's `__constructor` and `initialize`, which collide with this
+// contract's own `initialize` and make `stellar contract deploy` demand a
+// `vault` constructor argument.
+const REQUEST_SUPPLY_COLLATERAL: u32 = 2;
+const REQUEST_WITHDRAW_COLLATERAL: u32 = 3;
+const RATE_SCALAR: i128 = 1_000_000_000_000;
+
+#[contracttype]
+#[derive(Clone)]
+pub struct Request {
+    pub request_type: u32,
+    pub address: Address,
+    pub amount: i128,
+}
+
+#[contracttype]
+pub struct Positions {
+    pub liabilities: Map<u32, i128>,
+    pub collateral: Map<u32, i128>,
+    pub supply: Map<u32, i128>,
+}
+
+#[contracttype]
+pub struct ReserveConfig {
+    pub index: u32,
+    pub decimals: u32,
+    pub c_factor: u32,
+    pub l_factor: u32,
+    pub util: u32,
+    pub max_util: u32,
+    pub r_base: u32,
+    pub r_one: u32,
+    pub r_two: u32,
+    pub r_three: u32,
+    pub reactivity: u32,
+    pub supply_cap: i128,
+    pub enabled: bool,
+}
+
+#[contracttype]
+pub struct ReserveData {
+    pub d_rate: i128,
+    pub b_rate: i128,
+    pub ir_mod: i128,
+    pub b_supply: i128,
+    pub d_supply: i128,
+    pub backstop_credit: i128,
+    pub last_time: u64,
+}
+
+#[contracttype]
+pub struct Reserve {
+    pub asset: Address,
+    pub config: ReserveConfig,
+    pub data: ReserveData,
+    pub scalar: i128,
+}
 
 const M_RATE: Symbol = symbol_short!("M_RATE");
 const M_COLLAT: Symbol = symbol_short!("M_COLLAT");
