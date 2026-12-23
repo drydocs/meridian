@@ -698,3 +698,173 @@ body {
   color: var(--color-muted);
   overflow-wrap: anywhere;
 }
+
+.performance {
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+}
+
+.performance__title {
+  margin: 0 0 0.25rem;
+  font-size: 1rem;
+  font-weight: 700;
+}
+
+.performance__description,
+.performance__notice {
+  margin: 0;
+  font-size: 0.8125rem;
+  color: var(--color-muted);
+  overflow-wrap: anywhere;
+}
+
+.performance__charts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
+  gap: 1.5rem;
+}
+
+.performance-chart {
+  margin: 0;
+  min-width: 0;
+}
+
+.performance-chart--quote {
+  --series-color: var(--brand-entry);
+}
+
+.performance-chart--usd {
+  --series-color: var(--brand-settled);
+}
+
+.performance-chart__caption {
+  display: flex;
+  flex-direction: column;
+  margin-bottom: 0.5rem;
+}
+
+.performance-chart__unit {
+  font-size: 0.8125rem;
+  color: var(--color-muted);
+}
+
+.performance-chart__latest {
+  font-size: 1.25rem;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.performance-chart__plot {
+  position: relative;
+}
+
+.performance-chart__plot svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.performance-chart__grid {
+  stroke: var(--color-border);
+  stroke-width: 1;
+}
+
+.performance-chart__tick {
+  fill: var(--color-muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Axis text scales down with the chart, so enlarge it on narrow screens. */
+@media (max-width: 30rem) {
+  .performance-chart__tick {
+    font-size: 19px;
+  }
+}
+
+.performance-chart__crosshair {
+  stroke: var(--color-muted);
+  stroke-width: 1;
+}
+
+.performance-chart__line {
+  fill: none;
+  stroke: var(--series-color);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.performance-chart__dot {
+  fill: var(--series-color);
+  stroke: var(--color-surface);
+  stroke-width: 2;
+}
+
+.performance-chart__tooltip {
+  position: absolute;
+  top: 0.5rem;
+  display: flex;
+  flex-direction: column;
+  margin-left: 0.75rem;
+  padding: 0.5rem 0.75rem;
+  background: var(--color-bg);
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+  font-size: 0.75rem;
+  color: var(--color-muted);
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.performance-chart__tooltip--left {
+  margin-left: -0.75rem;
+  transform: translateX(-100%);
+}
+
+.performance-chart__tooltip strong {
+  font-size: 0.875rem;
+  color: var(--color-text);
+}
+
+.performance__data {
+  overflow-x: auto;
+  font-size: 0.8125rem;
+}
+
+.performance__data summary {
+  width: fit-content;
+  cursor: pointer;
+  color: var(--color-muted);
+}
+
+.performance__data summary:focus-visible {
+  outline: 2px solid var(--brand-entry);
+  outline-offset: 2px;
+}
+
+.performance__data table {
+  width: 100%;
+  margin-top: 0.75rem;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+
+.performance__data caption {
+  padding-bottom: 0.5rem;
+  text-align: left;
+  color: var(--color-muted);
+}
+
+.performance__data th,
+.performance__data td {
+  padding: 0.5rem 0.75rem;
+  border-bottom: 1px solid var(--color-border-subtle);
+  text-align: right;
+  white-space: nowrap;
+}
+
+.performance__data th:first-child {
+  text-align: left;
+}
