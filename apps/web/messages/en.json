@@ -33,7 +33,6 @@
     "timedOut": "Wallet did not respond",
     "timedOutHint": "The wallet window may be behind your browser. Check for it and try again.",
     "accountChanged": "Wallet account switched to {{address}}",
-    "networkChanged": "Wallet network switched to {{network}}",
     "networkMismatchTitle": "Wrong network",
     "networkMismatch": "Your wallet is on {{walletNetwork}}. Switch it to {{appNetwork}} to deposit.",
     "networkUnknownTitle": "Network unknown",
