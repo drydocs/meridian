@@ -4957,7 +4957,7 @@ mod tests {
         let new_adapter_id = env.register(MockAdapter, ());
         MockAdapterClient::new(&env, &new_adapter_id).initialize(&usdc);
 
-        vault.begin_migration(&new_adapter_id);
+        vault.begin_migration(&vault.get_admin(), &new_adapter_id);
         let snapshot = vault.get_migration_snapshot();
 
         // Right after begin_migration the whole cooldown is still ahead.
@@ -4984,7 +4984,7 @@ mod tests {
             MIN_LEDGER_GAP - MIN_LEDGER_GAP / 2
         );
         assert_eq!(
-            vault.try_migrate_adapter(&new_adapter_id, &0),
+            vault.try_migrate_adapter(&vault.get_admin(), &new_adapter_id, &0),
             Err(Ok(ContractError::MigrationCooldownNotMet))
         );
     }
@@ -4995,7 +4995,7 @@ mod tests {
         vault.deposit(&user, &100_0000000_i128, &0);
         let new_adapter_id = env.register(MockAdapter, ());
         MockAdapterClient::new(&env, &new_adapter_id).initialize(&usdc);
-        vault.begin_migration(&new_adapter_id);
+        vault.begin_migration(&vault.get_admin(), &new_adapter_id);
         let executable = vault
             .get_migration_status()
             .expect("a migration is pending")
@@ -5009,7 +5009,7 @@ mod tests {
             .expect("a migration is pending");
         assert_eq!(early.remaining_ledgers, 1);
         assert_eq!(
-            vault.try_migrate_adapter(&new_adapter_id, &0),
+            vault.try_migrate_adapter(&vault.get_admin(), &new_adapter_id, &0),
             Err(Ok(ContractError::MigrationCooldownNotMet))
         );
 
@@ -5029,7 +5029,10 @@ mod tests {
         assert_eq!(late.remaining_ledgers, 0);
         assert_eq!(late.executable_ledger, executable);
 
-        assert_eq!(vault.try_migrate_adapter(&new_adapter_id, &0), Ok(Ok(())));
+        assert_eq!(
+            vault.try_migrate_adapter(&vault.get_admin(), &new_adapter_id, &0),
+            Ok(Ok(()))
+        );
         // Completing the migration clears it.
         assert_eq!(vault.get_migration_status(), None);
     }
@@ -5041,9 +5044,9 @@ mod tests {
         let new_adapter_id = env.register(MockAdapter, ());
         MockAdapterClient::new(&env, &new_adapter_id).initialize(&usdc);
 
-        vault.begin_migration(&new_adapter_id);
+        vault.begin_migration(&vault.get_admin(), &new_adapter_id);
         assert!(vault.get_migration_status().is_some());
-        vault.cancel_migration();
+        vault.cancel_migration(&vault.get_admin());
         assert_eq!(vault.get_migration_status(), None);
     }
 
@@ -5053,7 +5056,7 @@ mod tests {
         vault.deposit(&user, &100_0000000_i128, &0);
         let new_adapter_id = env.register(MockAdapter, ());
         MockAdapterClient::new(&env, &new_adapter_id).initialize(&usdc);
-        vault.begin_migration(&new_adapter_id);
+        vault.begin_migration(&vault.get_admin(), &new_adapter_id);
 
         let status = vault
             .get_migration_status()
