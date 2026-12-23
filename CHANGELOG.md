@@ -11,6 +11,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Strategies: rate spread net of fees (#1786).** `@meridian/strategies` adds
+  `computeNetRate` and `computeRateSpreads`, which report each asset's gap
+  between its highest and lowest net rate across markets, or `null` when only
+  one market quotes it. The comparison table does not show it yet, pending
+  #1255.
 - **Strategies: CVaR and downside risk metrics (#1434).** `@meridian/strategies`
   adds `conditionalValueAtRisk`, `downsideDeviation`, `sortinoRatio` and
   `calmarRatio`, all in fixed point. `computeRiskMetrics` returns the new

@@ -45,6 +45,7 @@ export * from "./liquidation";
 export * from "./correlated-paths";
 export * from "./regime-scenarios";
 export * from "./rebalance";
+export * from "./rate-spread";
 export * from "./report";
 export * from "./report-builder";
 export * from "./registry";
