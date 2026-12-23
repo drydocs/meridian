@@ -99,6 +99,16 @@ deploy() {
       cat "$stderr_file"
     } | sed -nE 's#.*\/tx\/([0-9a-fA-F]{64}).*#\1#p' | tail -n 1 | tr '[:upper:]' '[:lower:]'
   )
+  # A localnet has no explorer, so the CLI prints no /tx/ link. Fall back to
+  # the hash it reports when signing the deployment transaction.
+  if [ -z "$transaction_hash" ]; then
+    transaction_hash=$(
+      {
+        printf '%s\n' "$output"
+        cat "$stderr_file"
+      } | sed -nE 's#.*Signing transaction: ([0-9a-fA-F]{64}).*#\1#p' | tail -n 1 | tr '[:upper:]' '[:lower:]'
+    )
+  fi
   rm -f "$stderr_file"
   if [ -z "$contract_id" ] || [ -z "$transaction_hash" ]; then
     echo "ERROR: stellar-cli did not return a contract ID and deployment transaction hash." >&2
