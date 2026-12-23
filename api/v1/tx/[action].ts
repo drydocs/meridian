@@ -47,7 +47,8 @@ async function handleTx(
   const isGet = req.method === "GET";
 
   // On GET the dynamic segment carries a transaction hash, not an action.
-  if (isGet && isAction(action)) {
+  if (isGet ? isAction(action) : req.method !== "POST") {
+    res.setHeader("Allow", isAction(action) ? "POST" : "GET");
     sendResponse(req, res, 405, { error: "Method not allowed" });
     return;
   }
@@ -98,7 +99,6 @@ async function handleTx(
 
 export default defineHandler({
   route: "/api/v1/tx/{action}",
-  methods: ["GET", "POST"],
   rateLimit: false, // Handled manually inside handler for dynamic route
   handler: handleTx,
 });
