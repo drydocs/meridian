@@ -160,6 +160,15 @@ export interface Client {
    */
   transfer_from: ({spender, from, to, amount}: {spender: string, from: string, to: string, amount: i128}, options?: MethodOptions) => Promise<AssembledTransaction<null>>
 
+  /**
+   * Construct and simulate a extend_balance_ttl transaction. Returns an `AssembledTransaction` object which will have a `result` field containing the result of the simulation. If this transaction changes contract state, you will need to call `signAndSend()` on the returned object.
+   * Permissionless entry point that extends the TTL of instance storage
+   * and the balance entry for `address` (if present). Anyone can call it,
+   * so off-chain keepers or holders themselves can keep the token and
+   * individual balances alive without needing authorization.
+   */
+  extend_balance_ttl: ({address}: {address: string}, options?: MethodOptions) => Promise<AssembledTransaction<null>>
+
 }
 export class Client extends ContractClient {
   static async deploy<T = Client>(
@@ -197,7 +206,8 @@ export class Client extends ContractClient {
         "AAAAAAAAAAAAAAANdHJhbnNmZXJfZnJvbQAAAAAAAAQAAAAAAAAAB3NwZW5kZXIAAAAAEwAAAAAAAAAEZnJvbQAAABMAAAAAAAAAAnRvAAAAAAATAAAAAAAAAAZhbW91bnQAAAAAAAsAAAAA",
         "AAAAAAAAAzxSdW5zIGluc2lkZSB0aGUgYENyZWF0ZUNvbnRyYWN0YCBob3N0IG9wZXJhdGlvbiB0aGF0IGRlcGxveXMgdGhpcwp0b2tlbiwgaW4gdGhlIHNhbWUgdHJhbnNhY3Rpb24sIHNvIGl0IGlzIG5ldmVyIG9ic2VydmFibGUgb24tbGVkZ2VyCmluIGFuIHVuaW5pdGlhbGl6ZWQgc3RhdGUuIGBhZG1pbmAgaXMgdGhlIHZhdWx0IHRoaXMgdG9rZW4gYmFja3Mg4oCUCnNlZSB0aGUgbW9kdWxlIGRvYyBjb21tZW50IGZvciB3aHkgdGhhdCdzIHBlcm1hbmVudCwgdW5saWtlIHRoZQp2YXVsdCdzIG93biBhZG1pbi4KClRoaXMgaXMgdGhlIHNhbWUgZml4IGJsZW5kLWFkYXB0ZXIncyBgX19jb25zdHJ1Y3RvcmAgYXBwbGllcyBmb3IKIzUwNTogYGluaXRpYWxpemUoKWAgYmVsb3cgaGFzIG5vIGF1dGhvcml6YXRpb24gY2hlY2sgYnkgZGVzaWduCih0aGVyZSBpcyBubyBhZG1pbiBpbiBzdG9yYWdlIHlldCB0byBjaGVjayB0aGUgY2FsbGVyIGFnYWluc3QpLCBzbwppZiBkZXBsb3kgYW5kIGluaXRpYWxpemUgd2VyZSB0d28gc2VwYXJhdGUgdHJhbnNhY3Rpb25zLCBhbnlvbmUKd2F0Y2hpbmcgdGhlIGxlZGdlciBjb3VsZCBsYW5kIGBpbml0aWFsaXplKClgIGZpcnN0IHdpdGggdGhlaXIgb3duCmFkZHJlc3MgYXMgYGFkbWluYCwgcGVybWFuZW50bHkgb3duaW5nIG1pbnQgcmlnaHRzIG92ZXIgdGhpcyB0b2tlbi4KUmVtb3ZpbmcgdGhlIGludGVydmVuaW5nIGxlZGdlciBjbG9zZXMgdGhhdCB3aW5kb3cgZW50aXJlbHksIHJhdGhlcgp0aGFuIHRyeWluZyB0byBhdXRob3JpemUgYSBjYWxsIHRoYXQgaGFzIG5vIGlkZW50aXR5IHRvIGF1dGhvcml6ZQphZ2FpbnN0IHlldC4AAAANX19jb25zdHJ1Y3RvcgAAAAAAAAQAAAAAAAAABWFkbWluAAAAAAAAEwAAAAAAAAAIZGVjaW1hbHMAAAAEAAAAAAAAAARuYW1lAAAAEAAAAAAAAAAGc3ltYm9sAAAAAAAQAAAAAA==",
         "AAAABAAAAAAAAAAAAAAADUNvbnRyYWN0RXJyb3IAAAAAAAAGAAAARGBpbml0aWFsaXplYCB3YXMgY2FsbGVkIG9uIGEgY29udHJhY3QgdGhhdCBhbHJlYWR5IGhhcyBhbiBhZG1pbiBzZXQuAAAAEkFscmVhZHlJbml0aWFsaXplZAAAAAAAAQAAACRBIGNhbGwgd2FzIG1hZGUgYmVmb3JlIGBpbml0aWFsaXplYC4AAAAOTm90SW5pdGlhbGl6ZWQAAAAAAAIAAABbYHRyYW5zZmVyYC9gdHJhbnNmZXJfZnJvbWAvYGJ1cm5gL2BidXJuX2Zyb21gL2BtaW50YCB3YXMgY2FsbGVkIHdpdGggYQpub24tcG9zaXRpdmUgYW1vdW50LgAAAAARTm9uUG9zaXRpdmVBbW91bnQAAAAAAAADAAAAdVRoZSBgZnJvbWAvYHNwZW5kZXJgIGFkZHJlc3MgZG9lcyBub3QgaG9sZCBvciB3YXMgbm90IGdyYW50ZWQgZW5vdWdoCmJhbGFuY2UvYWxsb3dhbmNlIHRvIGNvdmVyIHRoZSByZXF1ZXN0ZWQgYW1vdW50LgAAAAAAABNJbnN1ZmZpY2llbnRCYWxhbmNlAAAAAAQAAACpYGFwcHJvdmVgIHdhcyBjYWxsZWQgd2l0aCBhIG5lZ2F0aXZlIGBleHBpcmF0aW9uX2xlZGdlcmAgcmVsYXRpdmUgdG8KdGhlIGN1cnJlbnQgbGVkZ2VyIChTRVAtNDEgcmVxdWlyZXMgaXQgdG8gYmUgbm9uLW5lZ2F0aXZlIGFuZCwgZm9yIGEKbm9uemVybyBhbW91bnQsIGluIHRoZSBmdXR1cmUpLgAAAAAAABdJbnZhbGlkRXhwaXJhdGlvbkxlZGdlcgAAAAAFAAAAN0EgYmFsYW5jZSBvciB0b3RhbC1zdXBwbHkgdXBkYXRlIHdvdWxkIG92ZXJmbG93IGBpMTI4YC4AAAAACE92ZXJmbG93AAAABg==",
-        "AAAAAQAAAAAAAAAAAAAADkFsbG93YW5jZVZhbHVlAAAAAAACAAAAAAAAAAZhbW91bnQAAAAAAAsAAAAAAAAAEWV4cGlyYXRpb25fbGVkZ2VyAAAAAAAABA==" ]),
+        "AAAAAQAAAAAAAAAAAAAADkFsbG93YW5jZVZhbHVlAAAAAAACAAAAAAAAAAZhbW91bnQAAAAAAAsAAAAAAAAAEWV4cGlyYXRpb25fbGVkZ2VyAAAAAAAABA==",
+        "AAAAAAAAAQRQZXJtaXNzaW9ubGVzcyBlbnRyeSBwb2ludCB0aGF0IGV4dGVuZHMgdGhlIFRUTCBvZiBpbnN0YW5jZSBzdG9yYWdlCmFuZCB0aGUgYmFsYW5jZSBlbnRyeSBmb3IgYGFkZHJlc3NgIChpZiBwcmVzZW50KS4gQW55b25lIGNhbiBjYWxsIGl0LApzbyBvZmYtY2hhaW4ga2VlcGVycyBvciBob2xkZXJzIHRoZW1zZWx2ZXMgY2FuIGtlZXAgdGhlIHRva2VuIGFuZAppbmRpdmlkdWFsIGJhbGFuY2VzIGFsaXZlIHdpdGhvdXQgbmVlZGluZyBhdXRob3JpemF0aW9uLgAAABJleHRlbmRfYmFsYW5jZV90dGwAAAAAAAEAAAAAAAAAB2FkZHJlc3MAAAAAEwAAAAA=" ]),
       options
     )
   }
@@ -215,6 +225,7 @@ export class Client extends ContractClient {
         burn_from: this.txFromJSON<null>,
         initialize: this.txFromJSON<Result<void>>,
         total_supply: this.txFromJSON<i128>,
-        transfer_from: this.txFromJSON<null>
+        transfer_from: this.txFromJSON<null>,
+        extend_balance_ttl: this.txFromJSON<null>
   }
 }
