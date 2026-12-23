@@ -168,7 +168,7 @@ function Dashboard({ online }: { online: boolean }) {
               </span>
               <a
                 href="/app/activity"
-                className="inline-flex min-h-11 min-w-11 items-center justify-center px-1 text-xs font-medium text-gray-300 hover:text-paper focus-visible:ring-2 focus-visible:ring-settled focus-visible:outline-none rounded"
+                className="hidden min-h-11 min-w-11 items-center justify-center px-1 text-xs font-medium text-gray-300 hover:text-paper focus-visible:ring-2 focus-visible:ring-settled focus-visible:outline-none rounded sm:inline-flex"
               >
                 {t("header.activity")}
               </a>
@@ -195,6 +195,12 @@ function Dashboard({ online }: { online: boolean }) {
         className="relative z-10 max-w-xl mx-auto px-safe sm:px-6 pt-4 sm:pt-6 pb-safe sm:pb-10 outline-none"
       >
         <h1 className="sr-only">{t("header.title")}</h1>
+        <a
+          href="/app/activity"
+          className="mb-2 inline-flex min-h-11 min-w-11 items-center rounded text-sm font-medium text-gray-300 hover:text-paper focus-visible:ring-2 focus-visible:ring-settled focus-visible:outline-none sm:hidden"
+        >
+          {t("header.activity")}
+        </a>
         <div className="mb-4 empty:hidden">
           <NetworkMismatchGate />
         </div>
