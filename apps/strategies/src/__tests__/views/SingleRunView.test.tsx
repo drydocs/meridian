@@ -61,7 +61,7 @@ describe("SingleRunView", () => {
     expect(summary).toBeTruthy();
     expect(onRunComplete).toHaveBeenCalledTimes(1);
     const run = onRunComplete.mock.calls[0]![0];
-    expect(run.scenario.strategy.id).toBe("buy-and-hold");
+    expect(run.scenario.strategy?.id).toBe("buy-and-hold");
 
     expect(screen.getByTestId("summary-final-value").textContent).toBe(
       formatDecimal(run.result.finalValue.toString())

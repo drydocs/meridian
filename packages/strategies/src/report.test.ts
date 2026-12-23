@@ -220,7 +220,7 @@ describe("serializeReport / deserializeReport", () => {
       networkFee: "0.0000100",
     });
     expect(restored.scenario.startingCapital).toBe("150");
-    expect(restored.scenario.strategy.params).toEqual({
+    expect(restored.scenario.strategy?.params).toEqual({
       targetLeverage: "2",
       neutralityBandBps: "50",
     });
@@ -1193,7 +1193,7 @@ describe("warm-start equivalence", () => {
     const base = makeReport(T0, T1, T1);
     const reordered = continueFrom(base, T2, {
       strategy: {
-        ...makeScenario(T1, T2).strategy,
+        ...makeScenario(T1, T2).strategy!,
         params: { neutralityBandBps: "50", targetLeverage: "2" },
       },
     });

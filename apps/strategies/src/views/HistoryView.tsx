@@ -9,6 +9,7 @@ import {
   singleRunExportFilename,
 } from "../lib/run-history";
 import type { RunRecord } from "../lib/run-history";
+import { scenarioStrategyLabel } from "../lib/scenario-form";
 
 interface HistoryViewProps {
   readonly records: readonly RunRecord[];
@@ -202,8 +203,7 @@ export function HistoryView({
                 >
                   <div className="history-run__details">
                     <h3 className="history-run__title">
-                      {record.scenario.strategy.id}@
-                      {record.scenario.strategy.version}
+                      {scenarioStrategyLabel(record.scenario)}
                     </h3>
                     <p className="history-run__window">
                       {record.scenario.window.start} to{" "}
@@ -256,7 +256,7 @@ export function HistoryView({
                       type="button"
                       className="button button--secondary"
                       onClick={() => onDeleteRun(record.id)}
-                      aria-label={`Delete ${record.scenario.strategy.id} run`}
+                      aria-label={`Delete ${scenarioStrategyLabel(record.scenario)} run`}
                       data-testid={`delete-run-${record.id}`}
                     >
                       Delete

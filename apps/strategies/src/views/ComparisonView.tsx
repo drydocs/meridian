@@ -6,6 +6,7 @@ import {
 } from "../lib/risk-format";
 import type { MetricResult, RunRiskMetrics } from "../lib/risk-series";
 import type { RunRecord } from "../lib/run-history";
+import { scenarioStrategyLabel } from "../lib/scenario-form";
 
 interface RiskRowProps {
   readonly id: string;

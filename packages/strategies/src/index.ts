@@ -51,6 +51,8 @@ export * from "./registry";
 export * from "./composition/capital-allocation";
 export * from "./composition/correlation-matrix";
 export * from "./composition/constraint-engine";
+export * from "./composition/drift-rebalancer";
+export * from "./composition/backtest-runner";
 
 export * from "./scenario-sources";
 export * from "./execute-scenario";

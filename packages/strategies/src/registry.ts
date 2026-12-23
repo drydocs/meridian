@@ -1,10 +1,15 @@
 import { SUPPORTED_STABLECOINS } from "@meridian/shared";
-import { FixedPointDecimal } from "./types";
+import { FixedPointDecimal, STROOPS_PER_UNIT } from "./types";
 import type { AssetSymbol, PriceFeed } from "./types";
 import { BuyAndHoldStrategy } from "./strategy";
 import type { BuyAndHoldConfig, Strategy } from "./strategy";
 import { DeltaNeutralStrategy } from "./delta-neutral";
 import type { DeltaNeutralConfig } from "./delta-neutral";
+import { ComposedStrategy } from "./composition";
+import type { ComposedStrategyMember } from "./composition";
+import type { CompositionConstraintConfig } from "./composition/constraint-engine";
+import type { DriftRebalanceConfig } from "./composition/drift-rebalancer";
+import type { Scenario } from "./scenario";
 import {
   MARKET_REGIMES,
   REGIME_PARAM_KEYS,
@@ -448,3 +453,112 @@ export function resolveStrategy(
   return definition.resolve(params, dependencies);
 }
 /* eslint-enable no-redeclare */
+
+/**
+ * Resolves a scenario's `composition` block into a {@link ComposedStrategy}.
+ *
+ * Each member is resolved through {@link resolveStrategy}, allocations are
+ * verified to sum to 1, and optional `constraints` and `drift` blocks are
+ * converted into their fixed-point runtime configs. Member resolution errors
+ * preserve their error class with the member id in the field path.
+ */
+export function resolveComposition(
+  scenario: Scenario,
+  dependencies: StrategyDependencies = {}
+): ComposedStrategy {
+  const composition = scenario.composition;
+  if (!composition) {
+    throw new TypeError("scenario does not declare a composition");
+  }
+
+  let totalAllocation = 0n;
+  const members: ComposedStrategyMember<unknown>[] = composition.members.map(
+    (member) => {
+      const allocation = FixedPointDecimal.fromString(member.allocation);
+      totalAllocation += allocation.toStroops();
+
+      let resolved:
+        | ResolvedStrategy<BuyAndHoldConfig>
+        | ResolvedStrategy<DeltaNeutralConfig>;
+      try {
+        resolved = resolveStrategy(
+          member.strategy.id,
+          member.strategy.version,
+          member.strategy.params,
+          dependencies
+        );
+      } catch (error) {
+        if (isUnknownStrategyError(error)) {
+          throw new UnknownStrategyError(
+            error.strategyId,
+            error.strategyVersion,
+            error.available,
+            `composition.members.${member.id}: ${error.message}`
+          );
+        }
+        if (isStrategyParamsError(error)) {
+          throw new StrategyParamsError(
+            error.strategyId,
+            `composition.members.${member.id}.${error.param}`,
+            error.message
+          );
+        }
+        throw error;
+      }
+
+      return {
+        id: member.id,
+        strategy: resolved.strategy as Strategy<unknown>,
+        allocation,
+        config: resolved.config,
+      };
+    }
+  );
+
+  if (totalAllocation !== STROOPS_PER_UNIT) {
+    throw new RangeError(
+      `composition member allocations must sum to 1 (got ${FixedPointDecimal.fromStroops(totalAllocation).toString()})`
+    );
+  }
+
+  let constraintConfig: CompositionConstraintConfig | undefined;
+  if (composition.constraints !== undefined) {
+    const c = composition.constraints;
+    constraintConfig = {
+      constraints: {
+        ...(c.maxMemberWeight !== undefined
+          ? { maxMemberWeight: FixedPointDecimal.fromString(c.maxMemberWeight) }
+          : {}),
+        ...(c.maxAggregateExposure !== undefined
+          ? {
+              maxAggregateExposure: FixedPointDecimal.fromString(
+                c.maxAggregateExposure
+              ),
+            }
+          : {}),
+        ...(c.maxMemberCount !== undefined
+          ? { maxMemberCount: c.maxMemberCount }
+          : {}),
+        ...(c.minCashBuffer !== undefined
+          ? { minCashBuffer: FixedPointDecimal.fromString(c.minCashBuffer) }
+          : {}),
+      },
+      ...(c.mode !== undefined ? { mode: c.mode } : {}),
+    };
+  }
+
+  let driftConfig: DriftRebalanceConfig | undefined;
+  if (composition.drift !== undefined) {
+    const d = composition.drift;
+    driftConfig = {
+      ...(d.threshold !== undefined
+        ? { threshold: FixedPointDecimal.fromString(d.threshold) }
+        : {}),
+      ...(d.calendarIntervalMs !== undefined
+        ? { calendarIntervalMs: d.calendarIntervalMs }
+        : {}),
+    };
+  }
+
+  return new ComposedStrategy(members, constraintConfig, driftConfig);
+}

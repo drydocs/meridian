@@ -60,9 +60,9 @@ describe("resolveStrategy: buy-and-hold", () => {
       seed: "registry-test",
     });
     const { strategy, config } = resolveStrategy(
-      scenario.strategy.id,
-      scenario.strategy.version,
-      scenario.strategy.params
+      scenario.strategy!.id,
+      scenario.strategy!.version,
+      scenario.strategy!.params
     );
     const result = runBacktest({
       clock: new SimulationClock({
@@ -199,11 +199,11 @@ describe("resolveStrategy: delta-neutral", () => {
   it("resolves all built-in regime scenarios through the registry", () => {
     for (const regime of MARKET_REGIMES) {
       const scenario = buildRegimeScenario(regime);
-      expect(scenario.strategy.version).toBe(STRATEGY_VERSION_1);
+      expect(scenario.strategy?.version).toBe(STRATEGY_VERSION_1);
       const { strategy, config } = resolveStrategy(
-        scenario.strategy.id,
-        scenario.strategy.version,
-        scenario.strategy.params,
+        scenario.strategy!.id,
+        scenario.strategy!.version,
+        scenario.strategy!.params,
         { priceFeed: feed }
       );
       expect(strategy).toBeInstanceOf(DeltaNeutralStrategy);

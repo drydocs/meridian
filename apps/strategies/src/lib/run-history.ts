@@ -10,6 +10,9 @@ import type {
   AssetSymbol,
   BacktestResult,
   BacktestSnapshot,
+  ComposedAttribution,
+  ComposedAttributionSnapshot,
+  ComposedMemberAttribution,
   Position,
   Scenario,
   VenuePosition,
@@ -46,6 +49,7 @@ export interface RunRecord {
   readonly scenario: Scenario;
   readonly market: ScenarioRun["market"];
   readonly result: BacktestResult;
+  readonly attribution?: ComposedAttribution;
   readonly riskMetrics: RunRiskMetrics;
 }
 
@@ -56,6 +60,7 @@ export interface SerializedRunRecord {
   readonly scenario: unknown;
   readonly market: unknown;
   readonly result: unknown;
+  readonly attribution?: unknown;
   readonly riskMetrics: unknown;
 }
 
@@ -216,9 +221,13 @@ export function deserializeRecord(value: unknown): RunRecord | null {
 
   let scenario: Scenario;
   let snapshots: readonly BacktestSnapshot[];
+  let attribution: ComposedAttribution | undefined;
   try {
     scenario = parseScenario(value.scenario);
     snapshots = hydrateSnapshots(value.result.snapshots);
+    if (value.attribution !== undefined) {
+      attribution = hydrateAttribution(value.attribution);
+    }
   } catch (error) {
     if (
       error instanceof TypeError ||
@@ -570,5 +579,6 @@ export function toScenarioRun(record: RunRecord): ScenarioRun {
     scenario: record.scenario,
     market: record.market,
     result: record.result,
+    ...(record.attribution ? { attribution: record.attribution } : {}),
   };
 }

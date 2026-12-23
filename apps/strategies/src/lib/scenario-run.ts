@@ -12,6 +12,7 @@ import {
 import type {
   AssetSymbol,
   BacktestResult,
+  ComposedAttribution,
   HistoricalRow,
   MarketRegime,
   Scenario,
@@ -40,6 +41,7 @@ export interface ScenarioRun {
   readonly scenario: Scenario;
   readonly market: SyntheticMarket;
   readonly result: BacktestResult;
+  readonly attribution?: ComposedAttribution;
 }
 
 export type ScenarioRunError = ScenarioExecutionError;
@@ -71,7 +73,7 @@ export function regimeMarket(
   regime: MarketRegime,
   cashRateAnnual: string
 ): SyntheticMarket {
-  const params = buildRegimeScenario(regime).strategy.params;
+  const params = buildRegimeScenario(regime).strategy?.params ?? {};
   const read = (key: string): string => {
     const value = params[key];
     if (value === undefined) {
@@ -233,6 +235,9 @@ export async function runScenario(
       scenario: outcome.value.scenario,
       market,
       result: outcome.value.result,
+      ...(outcome.value.attribution
+        ? { attribution: outcome.value.attribution }
+        : {}),
     },
   };
 }

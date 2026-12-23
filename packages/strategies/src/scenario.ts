@@ -1,6 +1,6 @@
 import { z } from "zod";
 import type { CostSchedule } from "./costs";
-import { FixedPointDecimal } from "./types";
+import { FixedPointDecimal, STROOPS_PER_UNIT } from "./types";
 
 /**
  * Validated, declarative description of a backtest scenario.
@@ -25,10 +25,10 @@ import { FixedPointDecimal } from "./types";
  */
 
 /**
- * Schema revision. Version 2 adds the optional `costs` block; version 1 input
- * remains readable and receives the zero-cost default during migration.
+ * Schema revision. Version 2 adds the optional `costs` block; version 3 adds
+ * the optional `composition` block. Versions 1 and 2 remain readable.
  */
-export const SCENARIO_SCHEMA_VERSION = 2;
+export const SCENARIO_SCHEMA_VERSION = 3;
 
 /**
  * Fractional digits allowed in monetary/rate fields. Matches the vault's
@@ -266,6 +266,153 @@ export const StrategyConfigSchema = z
   .strict();
 
 /**
+ * Declarative composition-wide constraints, with all decimal fractions as
+ * fixed-point strings.
+ */
+export const CompositionConstraintsSchema = z
+  .object({
+    mode: z.enum(["reject", "clamp"]).optional(),
+    maxMemberWeight: nonNegativeDecimal(
+      "composition.constraints.maxMemberWeight"
+    )
+      .refine(
+        (value) =>
+          !ZERO.test(value) &&
+          FixedPointDecimal.fromString(value).toStroops() <= STROOPS_PER_UNIT,
+        {
+          message:
+            "composition.constraints.maxMemberWeight must be greater than 0 and at most 1",
+        }
+      )
+      .optional(),
+    maxAggregateExposure: nonNegativeDecimal(
+      "composition.constraints.maxAggregateExposure"
+    )
+      .refine(
+        (value) =>
+          !ZERO.test(value) &&
+          FixedPointDecimal.fromString(value).toStroops() <= STROOPS_PER_UNIT,
+        {
+          message:
+            "composition.constraints.maxAggregateExposure must be greater than 0 and at most 1",
+        }
+      )
+      .optional(),
+    maxMemberCount: z
+      .number()
+      .int()
+      .positive({
+        message:
+          "composition.constraints.maxMemberCount must be a positive integer",
+      })
+      .optional(),
+    minCashBuffer: nonNegativeDecimal("composition.constraints.minCashBuffer")
+      .refine(
+        (value) =>
+          FixedPointDecimal.fromString(value).toStroops() < STROOPS_PER_UNIT,
+        {
+          message: "composition.constraints.minCashBuffer must be in [0, 1)",
+        }
+      )
+      .optional(),
+  })
+  .strict();
+
+/**
+ * Target-weight drift rebalancing policy, with decimal fractions as
+ * fixed-point strings.
+ */
+export const CompositionDriftSchema = z
+  .object({
+    threshold: nonNegativeDecimal("composition.drift.threshold")
+      .refine(
+        (value) =>
+          FixedPointDecimal.fromString(value).toStroops() <= STROOPS_PER_UNIT,
+        {
+          message: "composition.drift.threshold must be in [0, 1]",
+        }
+      )
+      .optional(),
+    calendarIntervalMs: z
+      .number()
+      .int()
+      .positive({
+        message:
+          "composition.drift.calendarIntervalMs must be a positive integer",
+      })
+      .optional(),
+  })
+  .strict()
+  .refine(
+    (drift) =>
+      drift.threshold !== undefined || drift.calendarIntervalMs !== undefined,
+    {
+      message:
+        "composition.drift requires at least one of threshold or calendarIntervalMs",
+    }
+  );
+
+/** A single member of a composed scenario. */
+export const CompositionMemberSchema = z
+  .object({
+    id: z
+      .string()
+      .refine((value) => value.trim().length > 0, {
+        message: "member id must be a non-empty string",
+      })
+      .refine((value) => !value.includes("/"), {
+        message: 'member id must not contain "/"',
+      }),
+    strategy: StrategyConfigSchema,
+    allocation: nonNegativeDecimal("allocation").refine(
+      (value) =>
+        FixedPointDecimal.fromString(value).toStroops() <= STROOPS_PER_UNIT,
+      { message: "allocation must be between 0 and 1" }
+    ),
+  })
+  .strict();
+
+/**
+ * Declarative composition of strategies. Member ids must be unique and must
+ * not contain `/`, and member allocations must sum to 1.
+ */
+export const CompositionConfigSchema = z
+  .object({
+    members: z
+      .array(CompositionMemberSchema)
+      .min(1, {
+        message: "composition.members must contain at least one member",
+      }),
+    constraints: CompositionConstraintsSchema.optional(),
+    drift: CompositionDriftSchema.optional(),
+  })
+  .strict()
+  .superRefine((composition, ctx) => {
+    const seen = new Set<string>();
+    let totalStroops = 0n;
+    for (const [index, member] of composition.members.entries()) {
+      if (seen.has(member.id)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["members", index, "id"],
+          message: `duplicate member id "${member.id}"`,
+        });
+      }
+      seen.add(member.id);
+      totalStroops += FixedPointDecimal.fromString(
+        member.allocation
+      ).toStroops();
+    }
+    if (totalStroops !== STROOPS_PER_UNIT) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["members"],
+        message: `member allocations must sum to 1 (got ${FixedPointDecimal.fromStroops(totalStroops).toString()})`,
+      });
+    }
+  });
+
+/**
  * Run-wide fee and network assumptions. Both fields use the same seven-place
  * fixed-point scale as other scenario monetary values.
  */
@@ -280,13 +427,13 @@ export const ScenarioCostScheduleSchema = z
 /**
  * The full scenario schema. `.strict()` at every level means an unknown key is
  * a validation error rather than a silently dropped value, so the scenario
- * really is the only input that determines a run. Version 1 scenarios migrate
- * by retaining their version and receiving the zero-cost default.
+ * really is the only input that determines a run. Versions 1 and 2 scenarios
+ * remain readable and receive the zero-cost default when `costs` is omitted.
  */
 export const ScenarioSchema = z
   .object({
     schemaVersion: z
-      .union([z.literal(1), z.literal(SCENARIO_SCHEMA_VERSION)])
+      .union([z.literal(1), z.literal(2), z.literal(SCENARIO_SCHEMA_VERSION)])
       .default(SCENARIO_SCHEMA_VERSION),
     window: ScenarioWindowSchema,
     assets: ScenarioAssetsSchema,
@@ -296,15 +443,35 @@ export const ScenarioSchema = z
       (value) => !ZERO.test(value),
       { message: "startingCapital must be greater than zero" }
     ),
-    strategy: StrategyConfigSchema,
+    strategy: StrategyConfigSchema.optional(),
+    composition: CompositionConfigSchema.optional(),
     seed: z.string().min(1, {
       message: "seed must be a non-empty string so the run is reproducible",
     }),
   })
-  .strict();
+  .strict()
+  .superRefine((scenario, ctx) => {
+    const hasStrategy = scenario.strategy !== undefined;
+    const hasComposition = scenario.composition !== undefined;
+    if (hasStrategy && hasComposition) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["composition"],
+        message: "scenario cannot declare both strategy and composition",
+      });
+    } else if (!hasStrategy && !hasComposition) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["strategy"],
+        message: "scenario must declare either strategy or composition",
+      });
+    }
+  });
 
 /** A fully validated, fully typed scenario. */
 export type Scenario = z.infer<typeof ScenarioSchema>;
+export type CompositionConfig = z.infer<typeof CompositionConfigSchema>;
+export type CompositionMemberConfig = z.infer<typeof CompositionMemberSchema>;
 
 /** Returns the fixed-point costs for a scenario, defaulting to zero costs. */
 export function scenarioCostSchedule(scenario: Scenario): CostSchedule {
