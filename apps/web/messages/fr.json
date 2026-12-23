@@ -312,6 +312,10 @@
   "errors": {
     "depositsPaused": "Les dépôts sont suspendus. Veuillez réessayer plus tard.",
     "insufficientShares": "Vous n'avez pas assez de parts pour ce retrait.",
+    "zeroAmount": "Saisissez un montant supérieur à zéro.",
+    "depositTooSmall": "Ce dépôt est trop faible pour recevoir des parts. Déposez un montant plus élevé.",
+    "noSharesOutstanding": "Le coffre n'a aucune part à retirer.",
+    "withdrawalTooSmall": "Ce retrait est trop faible pour renvoyer de l'USDC. Retirez un montant plus élevé.",
     "withdrawalSlippage": "Le retrait a renvoyé moins que votre minimum. Ajustez la tolérance de glissement et réessayez.",
     "maxSharesExceeded": "Ce montant en USDC nécessite plus de parts que le maximum autorisé. Essayez un montant plus petit ou réessayez.",
     "depositCapExceeded": "Ce dépôt dépasserait le plafond de dépôt du coffre. Essayez un montant plus petit.",

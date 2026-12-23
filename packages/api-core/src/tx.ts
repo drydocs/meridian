@@ -44,19 +44,34 @@ import {
 
 /**
  * Vault ContractError discriminants that the caller can correct (slippage,
- * pause, balance) rather than server/infrastructure failures.
+ * pause, balance, amount) rather than server/infrastructure failures.
  * Source: packages/contracts/vault/src/errors.rs
  * Note: vault has DepositsPaused but no WithdrawalsPaused variant.
  */
-const USER_FIXABLE_CONTRACT_ERRORS: Record<number, string> = {
+export const USER_FIXABLE_CONTRACT_ERRORS: Readonly<Record<number, string>> = {
   3: "Deposits are currently paused. Try again later.",
+  4: "Enter an amount greater than zero.",
+  5: "This deposit is too small to receive any shares. Deposit a larger amount.",
+  6: "The vault has no shares to withdraw against.",
   7: "Insufficient shares for this withdrawal.",
+  8: "This withdrawal is too small to return any USDC. Withdraw a larger amount.",
   15: "Withdrawal returned less USDC than your minimum. Adjust slippage and retry.",
   18: "Slippage tolerance exceeded. Adjust slippage and retry.",
   31: "That USDC amount needs more shares than your maximum allows. Try a smaller amount or retry.",
   40: "This deposit would exceed the vault's deposit cap. Try a smaller amount.",
   41: "Insufficient liquidity in the underlying yield protocol for this withdrawal. Try a smaller amount or retry later.",
 };
+
+/**
+ * Every other vault ContractError discriminant: administration, migration,
+ * initialization, adapter and accounting checks a depositor cannot cause or
+ * correct, so they stay a 500. `contract-errors.test.ts` requires each code in
+ * errors.rs to be in this set or the table above, never both.
+ */
+export const INTERNAL_CONTRACT_ERRORS: ReadonlySet<number> = new Set([
+  1, 2, 9, 10, 11, 12, 13, 14, 16, 17, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28,
+  29, 30, 32, 33, 34, 35, 36, 37, 38, 39, 42,
+]);
 
 /**
  * Transaction errors safe to relay to API callers. Everything else returns the
