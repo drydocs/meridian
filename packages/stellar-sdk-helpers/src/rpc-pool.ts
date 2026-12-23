@@ -502,8 +502,7 @@ export function createPooledRpcServer(
   network: RpcEndpointTarget,
   timeoutMs?: number
 ): rpc.Server {
-  const readOpts: RpcReadOptions =
-    timeoutMs !== undefined ? { timeoutMs } : {};
+  const readOpts: RpcReadOptions = timeoutMs !== undefined ? { timeoutMs } : {};
   const writeOpts: RpcWriteOptions = {
     ...(timeoutMs !== undefined && { timeoutMs }),
     allowFailover: false,

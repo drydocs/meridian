@@ -101,7 +101,11 @@ describe("handleGetReadiness", () => {
       vi.mocked(checkSorobanRpcHealth).mockResolvedValueOnce({
         latestLedger: 84,
         endpoints: [
-          { host: new URL(APP_NETWORK.rpcUrl).host, healthy: true, latencyMs: 12 },
+          {
+            host: new URL(APP_NETWORK.rpcUrl).host,
+            healthy: true,
+            latencyMs: 12,
+          },
         ],
       });
       vi.mocked(checkUpstashRedisHealth).mockResolvedValueOnce(undefined);

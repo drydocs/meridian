@@ -1,9 +1,5 @@
 import { withRaceTimeout } from "@meridian/shared";
-import {
-  readServer,
-  resolveRpcUrls,
-  type RpcEndpointTarget,
-} from "./rpc-pool";
+import { readServer, resolveRpcUrls, type RpcEndpointTarget } from "./rpc-pool";
 import type { PositionSnapshotStore } from "./position-snapshots";
 import { trackedUsersKey } from "./position-snapshots";
 

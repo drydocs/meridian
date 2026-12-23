@@ -1318,7 +1318,7 @@ export async function runKeeperDoctor(
         };
 
     const server: KeeperDoctorRpcServer =
-      options.server ?? getRpcServer(network.rpcUrl, rpcTimeoutMs);
+      options.server ?? createPooledRpcServer(network, rpcTimeoutMs);
 
     let trackedUsers: number | undefined;
     const snapshotStoreCheckPromise = (async (): Promise<KeeperDoctorCheck> => {
