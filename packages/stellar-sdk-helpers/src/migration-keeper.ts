@@ -14,7 +14,7 @@
 // own shape (discovery, retry, structured failure reporting, deadline
 // budget); see accrual-keeper.ts.
 
-import { Address, nativeToScVal } from "@stellar/stellar-sdk";
+import { Address, Keypair, nativeToScVal } from "@stellar/stellar-sdk";
 import {
   APP_NETWORK,
   MAX_ADMIN_SLIPPAGE_BPS,
@@ -317,6 +317,17 @@ function parseCandidateAdapters(
   return candidates;
 }
 
+/**
+ * The adapter contract ids named by MERIDIAN_ADAPTER_<PROTOCOL>_ID, i.e. the
+ * targets this deployment expects a migration to move to. Throws when two
+ * variables name the same protocol, like the keeper's own loader.
+ */
+export function listConfiguredAdapterIds(
+  env: Record<string, string | undefined>
+): string[] {
+  return Object.values(parseCandidateAdapters(env));
+}
+
 // The one place "is the migration keeper configured" is defined. Callers
 // that need to distinguish "intentionally not set up yet" from "actually
 // broken" (e.g. the rebalance endpoint's disabled-response check) should
@@ -333,11 +344,10 @@ export function loadMigrationKeeperConfig(
   env: Record<string, string | undefined>
 ): MigrationKeeperConfig {
   // Deliberately its own env var, distinct from MERIDIAN_KEEPER_SECRET_KEY
-  // (the accrual keeper's key): accrue() is permissionless, but
-  // migrate_adapter is admin-gated, so this key carries full vault admin
-  // authority. Operators should be able to scope/rotate the two
-  // independently rather than share a single key across a low-stakes and a
-  // high-stakes job.
+  // (the accrual keeper's key): accrue() is permissionless, while
+  // begin_migration / migrate_adapter require the vault's designated operator
+  // key (limited to admin-approved adapters) or the vault admin key. Scoped
+  // separately so operators can rotate the two keys independently.
   const secretKey = env.MERIDIAN_MIGRATION_KEEPER_SECRET_KEY?.trim();
   if (!secretKey) {
     throw new Error("MERIDIAN_MIGRATION_KEEPER_SECRET_KEY is required");
@@ -872,10 +882,15 @@ async function submitMigrationTransaction(
     );
   }
 
+  const caller = Address.fromString(
+    Keypair.fromSecret(config.secretKey).publicKey()
+  ).toScVal();
+
   return submitKeeperOperation(
     vaultContractId,
     "migrate_adapter",
     [
+      caller,
       Address.fromString(newAdapterId).toScVal(),
       nativeToScVal(maxSlippageBps, { type: "u32" }),
     ],
@@ -1255,12 +1270,15 @@ export async function runMigrationKeeper(
       // benefits from keeperFeeForAttempt at all.
       let beginMigrationPriorHash: string | undefined;
       try {
+        const caller = Address.fromString(
+          Keypair.fromSecret(config.secretKey).publicKey()
+        ).toScVal();
         const result = await withKeeperRetry(
           (attempt) =>
             submitKeeperOperation(
               vault.vaultContractId,
               "begin_migration",
-              [Address.fromString(best.adapterId).toScVal()],
+              [caller, Address.fromString(best.adapterId).toScVal()],
               {
                 network: config.network,
                 secretKey: config.secretKey,
