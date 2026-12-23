@@ -1043,8 +1043,11 @@ export async function getTxStatus(
   hash: string,
   network: StellarNetwork
 ): Promise<TxStatusResult> {
-  const server = getRpcServer(network.rpcUrl, 8_000);
-  const res = await withSorobanTimeout(() => server.getTransaction(hash));
+  const res = await readServer(
+    network,
+    (server) => withSorobanTimeout(() => server.getTransaction(hash)),
+    { timeoutMs: 8_000 }
+  );
   const rawStatus = res?.status;
   const status: TxLookupStatus =
     rawStatus === "SUCCESS" || rawStatus === "FAILED" ? rawStatus : "NOT_FOUND";
