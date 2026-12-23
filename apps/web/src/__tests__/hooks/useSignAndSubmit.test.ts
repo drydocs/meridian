@@ -363,7 +363,6 @@ describe("useSignAndSubmit expiry guard (#1648)", () => {
     useWalletStore.setState({
       publicKey: KEY,
       connected: true,
-      network: APP_NETWORK.network,
       walletNetwork: APP_NETWORK.network,
     });
   });
