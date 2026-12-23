@@ -292,6 +292,10 @@
       "paused": "Paused",
       "adapter": "Adapter",
       "migrate": "Migrate",
+      "beginMigration": "Begin Migration",
+      "cancelMigration": "Cancel Migration",
+      "rescueToken": "Rescue Token",
+      "setDepositCap": "Deposit Cap",
       "transferAdmin": "Transfer Admin",
       "acceptAdmin": "Accept Admin"
     },
