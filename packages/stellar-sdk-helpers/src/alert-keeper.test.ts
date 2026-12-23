@@ -80,6 +80,21 @@ const ALERT_EXAMPLES: Record<RpcAdminActionType, RpcAdminAction> = {
     ledgerSequence: 300,
     payload: { adapter: NEW_ADAPTER },
   },
+  mig_canc: {
+    action: "mig_canc",
+    ledgerSequence: 300,
+    payload: { cancelledAdapter: NEW_ADAPTER },
+  },
+  rescue: {
+    action: "rescue",
+    ledgerSequence: 300,
+    payload: { token: OLD_ADAPTER, to: NEW_ADMIN, amount: "50000000" },
+  },
+  cap: {
+    action: "cap",
+    ledgerSequence: 300,
+    payload: { cap: "1000000000000" },
+  },
 };
 
 function adminEvent(
