@@ -1,0 +1,41 @@
+name: Kani Proofs
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "packages/contracts/vault/**"
+      - ".github/workflows/kani.yml"
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  kani:
+    name: Kani Proofs
+    runs-on: ubuntu-latest
+    # Informational check (not required on PRs). Runs separately from
+    # "Soroban Contract Tests" so the main contract job takes no longer.
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          toolchain: stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: packages/contracts
+      - name: Install Kani
+        uses: model-checking/kani-github-action@f838096619a707b0f6b2118cf435eaccfa33e51f # v1.1
+        with:
+          kani-version: latest
+          args: --version
+      - name: Run Kani proofs for meridian-vault
+        working-directory: packages/contracts
+        run: cargo kani -p meridian-vault
