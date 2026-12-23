@@ -36,7 +36,7 @@ The codes, their causes and the recommended client action for each are listed in
 
 ## Idempotency
 
-The transaction routes `POST /api/v1/tx/deposit`, `withdraw`, `withdraw-assets`, `add-trustline`, `set-paused`, and `submit` accept an optional `Idempotency-Key` header, so a client can retry after a timeout without building or submitting twice. The key is 1 to 255 letters, digits, or `. _ : -`; use a fresh random value for each logical operation.
+The transaction routes `POST /api/v1/tx/deposit`, `withdraw`, `withdraw-assets`, `add-trustline`, `set-paused`, `cancel-migration`, and `submit` accept an optional `Idempotency-Key` header, so a client can retry after a timeout without building or submitting twice. The key is 1 to 255 letters, digits, or `. _ : -`; use a fresh random value for each logical operation.
 
 | Situation                                                      | Response                                                     |
 | -------------------------------------------------------------- | ------------------------------------------------------------ |
@@ -333,6 +333,22 @@ Builds an unsigned transaction that calls the vault's `set_paused` function, for
 { "xdr": "AAAAAgAAAAA...", "fee": "100" }
 ```
 
+### `POST /api/v1/tx/cancel-migration`
+
+Builds an unsigned transaction that calls the vault's `cancel_migration` function, for the admin dashboard's Cancel migration button. As with `set-paused`, the route does not check who is asking: the vault contract accepts the call only from its admin account, and answers `NoPendingMigration` when there is nothing to cancel.
+
+**Request**
+
+```json
+{ "walletAddress": "G...", "vaultId": "meridian-usdc" }
+```
+
+**Response**
+
+```json
+{ "xdr": "AAAAAgAAAAA...", "fee": "100" }
+```
+
 ### `POST /api/v1/tx/submit`
 
 Submits a wallet-signed XDR to the Stellar network.
@@ -349,7 +365,21 @@ Submits a wallet-signed XDR to the Stellar network.
 { "hash": "abc123..." }
 ```
 
-A `PENDING` or `DUPLICATE` status from the Stellar RPC is treated as success and the hash is returned. An `ERROR` status returns 500.
+A `PENDING` or `DUPLICATE` status from the Stellar RPC is treated as success and the hash is returned. A rejected submission returns a specific `code`, and the server never retries it:
+
+| Status | `code`           | Meaning                                                         | Client action                                                |
+| ------ | ---------------- | --------------------------------------------------------------- | ------------------------------------------------------------ |
+| `409`  | `TX_EXPIRED`     | The transaction's validity window passed before inclusion.      | Build a new transaction and sign it again.                   |
+| `409`  | `TX_STALE`       | The account's sequence number moved after the build.            | Build a new transaction and sign it again.                   |
+| `409`  | `TX_FEE_TOO_LOW` | The inclusion fee was below the network's current requirement.  | Build a new transaction, priced from current fee statistics. |
+| `400`  | `TX_NO_XLM`      | The account cannot pay the network fee.                         | Add XLM, then start again.                                   |
+| `422`  | `TX_FAILED`      | The transaction was included and failed. `resultCode` says how. | Show the result code.                                        |
+
+A client must never resubmit the XDR of a `409` rejection: it can no longer land as built.
+
+### Fees
+
+Transactions are built with an inclusion fee taken from the network's recent fee statistics: the p90 Soroban inclusion fee from `getFeeStats`, held between 100 stroops and 100000 stroops (0.01 XLM). If the statistics cannot be read, the 100 stroop minimum is used. The simulated instructions and resource fee are raised by 15% so a ledger that moves between simulation and inclusion does not fail the transaction.
 
 ### `GET /api/v1/keepers/health`
 
@@ -416,6 +446,31 @@ Coordinator vault state for the admin dashboard's Vault State card ([#615](https
 ```
 
 Returns 401 or 403 when the session check fails, 404 if no Meridian coordinator vault is configured for the current network, or 503 if the on-chain read fails.
+
+### `GET /api/v1/admin/governance`
+
+The vault's governance state for the admin dashboard's Governance panel, behind the admin session and never cached: the pending migration with its cooldown, the pending admin nominee and the deposit caps. Amounts are integer USDC stroops as strings, and a cap of `"0"` means uncapped.
+
+**Response**
+
+```json
+{
+  "migration": {
+    "adapter": "C...",
+    "snapshotAssets": "12500000000",
+    "ledgerSeq": 1000,
+    "executableLedger": 18280,
+    "currentLedger": 9640,
+    "status": "cooling",
+    "adapterRecognised": true
+  },
+  "pendingAdmin": null,
+  "totalDepositCap": "0",
+  "depositCap": "0"
+}
+```
+
+`migration` is `null` when none is pending. `status` is `cooling` until `currentLedger` reaches `executableLedger` (`begin_migration`'s ledger plus `MIN_LEDGER_GAP`, 17,280), then `ready`. `adapterRecognised` is false when the target is not one of the `MERIDIAN_ADAPTER_<PROTOCOL>_ID` adapters this deployment is configured with. Returns 401 or 403 when the session check fails, 404 if no Meridian coordinator vault is configured, or 503 if the on-chain read fails.
 
 ### `GET /api/v1/admin/treasury`
 

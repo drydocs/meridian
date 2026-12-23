@@ -24,6 +24,13 @@ vi.mock("../components/ui/ErrorBoundary", () => ({
 vi.mock("../components/ui/Toasts", () => ({
   Toasts: () => null,
 }));
+vi.mock("../hooks/useVaults", () => ({
+  useVaults: () => ({
+    data: { vaults: [], recommendedVaultId: null },
+    isLoading: false,
+    isError: false,
+  }),
+}));
 vi.mock("../hooks/useVaultState", () => ({
   useVaultState: () => ({
     data: undefined,

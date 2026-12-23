@@ -3,6 +3,8 @@ import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { useTransactionQuote } from "../../hooks/useTransactionQuote";
 import { useTransactionReviewStore } from "../../store/transactionReview";
+import { getWalletConnectSessionTopic } from "../../lib/wallet";
+import { Notice } from "../ui/Notice";
 
 const STROOPS_PER_UNIT = 10_000_000;
 
@@ -20,7 +22,13 @@ function formatStroops(value: string, locale: string): string {
  * asked to sign it. Mounted once by the vault panel; it renders only while a
  * review is open in `useTransactionReviewStore`.
  */
-export function TransactionSimulationDialog() {
+interface TransactionSimulationDialogProps {
+  awaitingMobileWallet?: boolean;
+}
+
+export function TransactionSimulationDialog({
+  awaitingMobileWallet = false,
+}: TransactionSimulationDialogProps = {}) {
   const { t, i18n } = useTranslation();
   const {
     request,
@@ -53,7 +61,10 @@ export function TransactionSimulationDialog() {
   const isDeposit = request.operation === "deposit";
   const isExactUsdc = request.operation === "withdraw_assets";
   const resultUnit = isDeposit ? "mUSDC" : request.asset;
-  const displayedQuote = quote ?? quoteQuery.data;
+  const isTouchDevice =
+    typeof window !== "undefined" &&
+    typeof window.matchMedia === "function" &&
+    window.matchMedia("(pointer: coarse)").matches;
   const row = (label: string, value: string) => (
     <div className="flex justify-between gap-4">
       <dt className="text-gray-400">{label}</dt>
@@ -263,26 +274,36 @@ export function TransactionSimulationDialog() {
           </dl>
         ) : null}
 
-        <fieldset className="mt-5">
-          <legend className="mb-2 text-sm text-gray-400">
-            {t("vaultPanel.simulation.slippage")}
-          </legend>
-          <div className="flex gap-2">
-            {[10, 50, 100].map((slippageBps) => (
-              <button
-                key={slippageBps}
-                type="button"
-                data-testid={`simulation-slippage-${slippageBps}`}
-                aria-pressed={request.slippageBps === slippageBps}
-                disabled={status === "preparing"}
-                onClick={() => setSlippageBps(slippageBps)}
-                className="rounded-lg border border-gray-700 px-3 py-1.5 text-sm text-gray-300 aria-pressed:border-emerald-500 aria-pressed:text-emerald-300 disabled:opacity-50"
-              >
-                {slippageBps / 100}%
-              </button>
-            ))}
-          </div>
-        </fieldset>
+        {awaitingMobileWallet
+          ? (() => {
+              const walletConnectTopic = isTouchDevice
+                ? getWalletConnectSessionTopic()
+                : null;
+              return (
+                <Notice
+                  tone="info"
+                  glyph="partial"
+                  role="status"
+                  testId="mobile-wallet-notice"
+                  className="mt-4"
+                  actionLabel={
+                    walletConnectTopic
+                      ? t("walletConnect.openWalletApp")
+                      : undefined
+                  }
+                  onAction={
+                    walletConnectTopic
+                      ? () => {
+                          window.location.href = `wc:${walletConnectTopic}@2`;
+                        }
+                      : undefined
+                  }
+                >
+                  {t("walletConnect.confirmInWalletApp")}
+                </Notice>
+              );
+            })()
+          : null}
 
         <div className="mt-6 flex justify-end gap-3">
           <button

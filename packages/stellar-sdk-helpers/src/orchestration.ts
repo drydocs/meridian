@@ -1,9 +1,16 @@
 import { Address, nativeToScVal } from "@stellar/stellar-sdk";
 import { toBigInt } from "./internal";
-import { simulateContractCall, simulateView, toStroops } from "./tx";
+import {
+  simulateContractCall,
+  simulateView,
+  toStroops,
+  type PrepareSorobanTxOptions,
+  type PreparedSorobanTxWithResult,
+} from "./tx";
 import { sharesBurnedFromSimulation } from "./vault-events";
 import {
   buildCoordinatorDepositTx,
+  buildCoordinatorCancelMigrationTx,
   buildCoordinatorSetPausedTx,
   buildCoordinatorWithdrawAssetsTx,
   buildCoordinatorWithdrawTx,
@@ -12,7 +19,7 @@ import {
 import type { StellarNetwork } from "./types";
 import type { PositionInfo } from "./positions";
 import { KNOWN_POOLS } from "./known-pools";
-import { getRpcServer } from "./internal";
+import { readServer } from "./rpc-pool";
 
 /**
  * Look up the registry entry for `vaultId` on the given network. Throws if the
@@ -47,14 +54,16 @@ export async function buildDepositTx(
   walletAddress: string,
   amount: string,
   network: StellarNetwork,
-  minSharesOut: string = "0"
-): Promise<{ xdr: string; fee: string; simulationResult: string }> {
+  minSharesOut: string = "0",
+  options?: PrepareSorobanTxOptions
+): Promise<PreparedSorobanTxWithResult> {
   const entry = resolveVaultEntry(vaultId, network);
   return buildCoordinatorDepositTx(
     { contractId: entry.contractId, network },
     walletAddress,
     toStroops(amount),
-    toStroops(minSharesOut)
+    toStroops(minSharesOut),
+    options
   );
 }
 
@@ -70,14 +79,16 @@ export async function buildWithdrawTx(
   walletAddress: string,
   shares: string,
   network: StellarNetwork,
-  minUsdcOut: string = "0"
-): Promise<{ xdr: string; fee: string; simulationResult: string }> {
+  minUsdcOut: string = "0",
+  options?: PrepareSorobanTxOptions
+): Promise<PreparedSorobanTxWithResult> {
   const entry = resolveVaultEntry(vaultId, network);
   return buildCoordinatorWithdrawTx(
     { contractId: entry.contractId, network },
     walletAddress,
     toStroops(shares),
-    toStroops(minUsdcOut)
+    toStroops(minUsdcOut),
+    options
   );
 }
 
@@ -92,14 +103,16 @@ export async function buildWithdrawAssetsTx(
   walletAddress: string,
   assets: string,
   maxSharesIn: string,
-  network: StellarNetwork
-): Promise<{ xdr: string; fee: string; simulationResult: string }> {
+  network: StellarNetwork,
+  options?: PrepareSorobanTxOptions
+): Promise<PreparedSorobanTxWithResult> {
   const entry = resolveVaultEntry(vaultId, network);
   return buildCoordinatorWithdrawAssetsTx(
     { contractId: entry.contractId, network },
     walletAddress,
     toStroops(assets),
-    toStroops(maxSharesIn)
+    toStroops(maxSharesIn),
+    options
   );
 }
 
@@ -119,6 +132,23 @@ export async function buildSetPausedTx(
     { contractId: entry.contractId, network },
     adminAddress,
     paused
+  );
+}
+
+/**
+ * Build an unsigned transaction that cancels the pending migration of the
+ * coordinator vault identified by `vaultId`. `adminAddress` is the transaction
+ * source; the vault only accepts the call when that account is its admin.
+ */
+export async function buildCancelMigrationTx(
+  vaultId: string,
+  adminAddress: string,
+  network: StellarNetwork
+): Promise<{ xdr: string; fee: string }> {
+  const entry = resolveVaultEntry(vaultId, network);
+  return buildCoordinatorCancelMigrationTx(
+    { contractId: entry.contractId, network },
+    adminAddress
   );
 }
 
@@ -217,27 +247,37 @@ export async function quoteVaultAction(options: {
     throw new Error("slippageBps must be between 0 and 500");
   }
   const entry = resolveVaultEntry(options.vaultId, options.network);
-  const server = getRpcServer(options.network.rpcUrl, 12_000);
+  const readOpts = { timeoutMs: 12_000 };
 
   if (options.action === "deposit") {
     if (!options.amount)
       throw new Error("amount is required for deposit quotes");
     const amount = toStroops(options.amount);
     const paused = Boolean(
-      await simulateView(
-        server,
-        entry.contractId,
-        options.network.passphrase,
-        "is_paused"
+      await readServer(
+        options.network,
+        (server) =>
+          simulateView(
+            server,
+            entry.contractId,
+            options.network.passphrase,
+            "is_paused"
+          ),
+        readOpts
       )
     );
     if (paused) throw new Error("Deposits are currently paused");
-    const result = await simulateView(
-      server,
-      entry.contractId,
-      options.network.passphrase,
-      "preview_deposit",
-      i128(amount)
+    const result = await readServer(
+      options.network,
+      (server) =>
+        simulateView(
+          server,
+          entry.contractId,
+          options.network.passphrase,
+          "preview_deposit",
+          i128(amount)
+        ),
+      readOpts
     );
     const expected = toBigInt(result);
     const cap = toBigInt(
@@ -258,7 +298,11 @@ export async function quoteVaultAction(options: {
     );
     const recommended =
       (expected * BigInt(10_000 - options.slippageBps)) / 10_000n;
-    const latest = await server.getLatestLedger();
+    const latest = await readServer(
+      options.network,
+      (server) => server.getLatestLedger(),
+      readOpts
+    );
     return {
       action: "deposit",
       expectedShares: formatStroops(expected),
@@ -283,12 +327,17 @@ export async function quoteVaultAction(options: {
     const assets = toStroops(options.assets);
     const holder = Address.fromString(options.walletAddress).toScVal();
     const balance = toBigInt(
-      await simulateView(
-        server,
-        entry.contractId,
-        options.network.passphrase,
-        "get_position",
-        holder
+      await readServer(
+        options.network,
+        (server) =>
+          simulateView(
+            server,
+            entry.contractId,
+            options.network.passphrase,
+            "get_position",
+            holder
+          ),
+        readOpts
       )
     );
     const positionPreview = await simulateView(
@@ -328,14 +377,19 @@ export async function quoteVaultAction(options: {
     // Cap the simulation at the holder's whole balance so the contract reports
     // the shares it needs instead of rejecting on a tighter cap. Asking for
     // more than the position is worth fails with MaxSharesExceeded.
-    const { value, events } = await simulateContractCall(
-      server,
-      entry.contractId,
-      options.network.passphrase,
-      "withdraw_assets",
-      holder,
-      i128(assets),
-      i128(balance)
+    const { value, events } = await readServer(
+      options.network,
+      (server) =>
+        simulateContractCall(
+          server,
+          entry.contractId,
+          options.network.passphrase,
+          "withdraw_assets",
+          holder,
+          i128(assets),
+          i128(balance)
+        ),
+      readOpts
     );
     const burned = sharesBurnedFromSimulation(
       events,
@@ -357,7 +411,11 @@ export async function quoteVaultAction(options: {
     const availableLiquidity = recordValue(preview, "available_liquidity");
     const padded =
       (burned * BigInt(10_000 + options.slippageBps) + 9_999n) / 10_000n;
-    const latest = await server.getLatestLedger();
+    const latest = await readServer(
+      options.network,
+      (server) => server.getLatestLedger(),
+      readOpts
+    );
     return {
       action: "withdraw_assets",
       expectedShares: formatStroops(burned),
@@ -383,13 +441,18 @@ export async function quoteVaultAction(options: {
   if (!options.shares)
     throw new Error("shares is required for withdrawal quotes");
   const shares = toStroops(options.shares);
-  const result = (await simulateView(
-    server,
-    entry.contractId,
-    options.network.passphrase,
-    "preview_withdraw",
-    Address.fromString(options.walletAddress).toScVal(),
-    i128(shares)
+  const result = (await readServer(
+    options.network,
+    (server) =>
+      simulateView(
+        server,
+        entry.contractId,
+        options.network.passphrase,
+        "preview_withdraw",
+        Address.fromString(options.walletAddress).toScVal(),
+        i128(shares)
+      ),
+    readOpts
   )) as Record<string, unknown>;
   const assetsOut = recordValue(result, "assets_out");
   const grossAssets = recordValue(result, "gross_assets");
@@ -416,7 +479,11 @@ export async function quoteVaultAction(options: {
   const positionValue = recordValue(positionPreview, "gross_assets");
   const recommended =
     (assetsOut * BigInt(10_000 - options.slippageBps)) / 10_000n;
-  const latest = await server.getLatestLedger();
+  const latest = await readServer(
+    options.network,
+    (server) => server.getLatestLedger(),
+    readOpts
+  );
   return {
     action: "withdraw",
     expectedAssets: formatStroops(assetsOut),
@@ -447,7 +514,10 @@ function formatStroops(value: bigint): string {
 export async function getLatestLedgerSequence(
   network: StellarNetwork
 ): Promise<number> {
-  const server = getRpcServer(network.rpcUrl, 12_000);
-  const latest = await server.getLatestLedger();
+  const latest = await readServer(
+    network,
+    (server) => server.getLatestLedger(),
+    { timeoutMs: 12_000 }
+  );
   return latest.sequence;
 }

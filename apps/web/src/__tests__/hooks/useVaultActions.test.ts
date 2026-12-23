@@ -156,7 +156,8 @@ vi.mock("react-i18next", () => {
     "vaultActions.withdrew": "Withdrew",
     "vaultActions.depositFailed": "Deposit failed",
     "vaultActions.withdrawalFailed": "Withdrawal failed",
-    "vaultActions.onlyWithdrawable": "Only {{amount}} USDC is withdrawable right now.",
+    "vaultActions.vaultStateUnavailable": "Vault state unavailable",
+    "vaultActions.accountCheckFailed": "Account check failed",
   };
 
   return {
@@ -196,8 +197,8 @@ function positionWrites(): unknown[][] {
 // Pulled from the source of truth rather than hardcoded, so these fixtures
 // don't drift out of sync the next time the vault (and its mUSDC issuer) is
 // redeployed, as happened with the previous hardcoded value in #514.
-const BLEND_TESTNET_USDC_ISSUER = USDC_ISSUER.testnet;
-const MUSDC_TESTNET_ISSUER = MUSDC_ISSUER.testnet;
+const APP_USDC_ISSUER = USDC_ISSUER[APP_NETWORK.network];
+const APP_MUSDC_ISSUER = MUSDC_ISSUER[APP_NETWORK.network];
 
 function bothTrustlinesHorizonResponse() {
   return new Response(
@@ -206,15 +207,19 @@ function bothTrustlinesHorizonResponse() {
         {
           asset_type: "credit_alphanum4",
           asset_code: "USDC",
-          asset_issuer: BLEND_TESTNET_USDC_ISSUER,
+          asset_issuer: APP_USDC_ISSUER,
           balance: "100.0000000",
         },
-        {
-          asset_type: "credit_alphanum4",
-          asset_code: "MUSDC",
-          asset_issuer: MUSDC_TESTNET_ISSUER,
-          balance: "0.0000000",
-        },
+        ...(APP_MUSDC_ISSUER
+          ? [
+              {
+                asset_type: "credit_alphanum4",
+                asset_code: "MUSDC",
+                asset_issuer: APP_MUSDC_ISSUER,
+                balance: "0.0000000",
+              },
+            ]
+          : []),
       ],
     }),
     { status: 200 }
@@ -234,7 +239,6 @@ beforeEach(() => {
   useWalletStore.setState({
     publicKey: KEY,
     connected: true,
-    network: "testnet",
   });
   useToastStore.setState({ toasts: [] });
   invalidateQueries.mockClear();
@@ -371,7 +375,6 @@ describe("useVaultActions — deposit", () => {
     useWalletStore.setState({
       publicKey: null,
       connected: false,
-      network: "testnet",
     });
     const { result } = renderHook(() => useVaultActions());
 
@@ -760,6 +763,71 @@ describe("useVaultActions — transaction review before signing", () => {
             .toBe(100)
       );
     });
+  });
+
+  describe("when the account check cannot be completed", () => {
+    async function depositOnce() {
+      const { result } = renderHook(() => useVaultActions());
+      let ok: boolean | undefined;
+      await act(async () => {
+        ok = await result.current.deposit(
+          "10",
+          "blend-usdc-fixed",
+          "USDC",
+          undefined,
+          true
+        );
+      });
+      return ok;
+    }
+
+    function expectNothingWasSigned(ok: boolean | undefined) {
+      expect(ok).toBe(false);
+      expect(api.addTrustline).not.toHaveBeenCalled();
+      expect(api.buildDeposit).not.toHaveBeenCalled();
+      expect(wallet.sign).not.toHaveBeenCalled();
+      expect(useToastStore.getState().toasts[0]).toMatchObject({
+        kind: "error",
+        message: "Account check failed",
+      });
+    }
+
+    it("stops before signing anything when the trustline read throws", async () => {
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async () => {
+          throw new TypeError("Failed to fetch");
+        })
+      );
+      expectNothingWasSigned(await depositOnce());
+    });
+
+    it("stops before signing anything when Horizon answers 503 for the trustline read", async () => {
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async () => new Response("{}", { status: 503 }))
+      );
+      expectNothingWasSigned(await depositOnce());
+    });
+
+    it.runIf(APP_NETWORK.network === "testnet")(
+      "stops before the faucet and before signing when the USDC balance read fails",
+      async () => {
+        vi.stubGlobal(
+          "fetch",
+          vi
+            .fn()
+            .mockResolvedValueOnce(bothTrustlinesHorizonResponse())
+            .mockResolvedValueOnce(new Response("{}", { status: 500 }))
+        );
+        const ok = await depositOnce();
+        expectNothingWasSigned(ok);
+        // Only the two Horizon reads happened; the faucet was never called.
+        expect(fetch).toHaveBeenCalledTimes(2);
+      }
+    );
+  });
+});
 
     expect(api.quote).toHaveBeenCalledWith(
       expect.objectContaining({ action: "deposit", slippageBps: 100 })
@@ -900,4 +968,154 @@ describe("useVaultActions — transaction review before signing", () => {
     expect(await outcome).toBe(false);
     expect(wallet.sign).not.toHaveBeenCalled();
   });
+});
+
+describe("useVaultActions — rebuilding a rejected transaction (#1648)", () => {
+  const rejection = (code: string) =>
+    Object.assign(new Error("rejected"), { code });
+
+  // Every signature carries the XDR it signed, so a stale XDR that was signed
+  // or submitted a second time is visible in the calls.
+  function signWithXdr() {
+    vi.mocked(wallet.sign).mockImplementation(
+      async (xdr: string) => `SIGNED:${xdr}`
+    );
+  }
+
+  afterEach(() => {
+    vi.mocked(wallet.sign).mockImplementation(async () => "SIGNED_XDR");
+  });
+
+  it.each(["TX_EXPIRED", "TX_STALE", "TX_FEE_TOO_LOW"])(
+    "rebuilds a deposit rejected with %s and never resubmits the old XDR",
+    async (code) => {
+      signWithXdr();
+      vi.mocked(api.buildDeposit)
+        .mockResolvedValueOnce({ xdr: "DEPOSIT_XDR_1" } as never)
+        .mockResolvedValueOnce({ xdr: "DEPOSIT_XDR_2" } as never);
+      vi.mocked(api.submitTx)
+        .mockRejectedValueOnce(rejection(code))
+        .mockResolvedValueOnce({ hash: "TX_HASH" } as never);
+
+      const { result } = renderHook(() => useVaultActions());
+      let ok: boolean | undefined;
+      await act(async () => {
+        ok = await result.current.deposit(
+          "10",
+          "blend-usdc-fixed",
+          "USDC",
+          undefined,
+          true
+        );
+      });
+
+      expect(ok).toBe(true);
+      // A fresh build each time, each signed once, each submitted once.
+      expect(api.buildDeposit).toHaveBeenCalledTimes(2);
+      expect(vi.mocked(wallet.sign).mock.calls.map((c) => c[0])).toEqual([
+        "DEPOSIT_XDR_1",
+        "DEPOSIT_XDR_2",
+      ]);
+      expect(vi.mocked(api.submitTx).mock.calls.map((c) => c[0])).toEqual([
+        { xdr: "SIGNED:DEPOSIT_XDR_1" },
+        { xdr: "SIGNED:DEPOSIT_XDR_2" },
+      ]);
+    }
+  );
+
+  it("rebuilds a withdrawal after a rejected submission", async () => {
+    signWithXdr();
+    vi.mocked(api.buildWithdraw)
+      .mockResolvedValueOnce({ xdr: "WITHDRAW_XDR_1" } as never)
+      .mockResolvedValueOnce({ xdr: "WITHDRAW_XDR_2" } as never);
+    vi.mocked(api.submitTx)
+      .mockRejectedValueOnce(rejection("TX_EXPIRED"))
+      .mockResolvedValueOnce({ hash: "TX_HASH" } as never);
+
+    const { result } = renderHook(() => useVaultActions());
+    let ok: boolean | undefined;
+    await act(async () => {
+      ok = await result.current.withdraw("5", "blend-usdc-fixed", "USDC", "1");
+    });
+
+    expect(ok).toBe(true);
+    expect(api.buildWithdraw).toHaveBeenCalledTimes(2);
+    expect(vi.mocked(api.submitTx).mock.calls.map((c) => c[0])).toEqual([
+      { xdr: "SIGNED:WITHDRAW_XDR_1" },
+      { xdr: "SIGNED:WITHDRAW_XDR_2" },
+    ]);
+  });
+
+  it("tells the user why the transaction is being rebuilt", async () => {
+    vi.mocked(api.submitTx)
+      .mockRejectedValueOnce(rejection("TX_EXPIRED"))
+      .mockResolvedValueOnce({ hash: "TX_HASH" } as never);
+
+    const { result } = renderHook(() => useVaultActions());
+    await act(async () => {
+      await result.current.deposit(
+        "10",
+        "blend-usdc-fixed",
+        "USDC",
+        undefined,
+        true
+      );
+    });
+
+    expect(useToastStore.getState().toasts).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          kind: "error",
+          message: "errors.txExpired",
+        }),
+      ])
+    );
+  });
+
+  it("stops rebuilding after repeated rejections and reports the failure", async () => {
+    vi.mocked(api.submitTx)
+      .mockRejectedValueOnce(rejection("TX_STALE"))
+      .mockRejectedValueOnce(rejection("TX_STALE"))
+      .mockRejectedValueOnce(rejection("TX_STALE"));
+
+    const { result } = renderHook(() => useVaultActions());
+    let ok: boolean | undefined;
+    await act(async () => {
+      ok = await result.current.deposit(
+        "10",
+        "blend-usdc-fixed",
+        "USDC",
+        undefined,
+        true
+      );
+    });
+
+    expect(ok).toBe(false);
+    // The first build plus two rebuilds.
+    expect(api.buildDeposit).toHaveBeenCalledTimes(3);
+    expect(api.submitTx).toHaveBeenCalledTimes(3);
+  });
+
+  it.each(["TX_NO_XLM", "TX_FAILED"])(
+    "does not rebuild when the rejection is %s",
+    async (code) => {
+      vi.mocked(api.submitTx).mockRejectedValueOnce(rejection(code));
+
+      const { result } = renderHook(() => useVaultActions());
+      let ok: boolean | undefined;
+      await act(async () => {
+        ok = await result.current.deposit(
+          "10",
+          "blend-usdc-fixed",
+          "USDC",
+          undefined,
+          true
+        );
+      });
+
+      expect(ok).toBe(false);
+      expect(api.buildDeposit).toHaveBeenCalledTimes(1);
+      expect(api.submitTx).toHaveBeenCalledTimes(1);
+    }
+  );
 });
