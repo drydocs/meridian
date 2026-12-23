@@ -65,6 +65,21 @@ const ALERT_EXAMPLES: Record<RpcAdminActionType, RpcAdminAction> = {
     ledgerSequence: 300,
     payload: { newAdapter: NEW_ADAPTER, earliestLedger: 17380 },
   },
+  op_set: {
+    action: "op_set",
+    ledgerSequence: 300,
+    payload: { operator: NEW_ADMIN },
+  },
+  adpt_appr: {
+    action: "adpt_appr",
+    ledgerSequence: 300,
+    payload: { adapter: NEW_ADAPTER },
+  },
+  adpt_rev: {
+    action: "adpt_rev",
+    ledgerSequence: 300,
+    payload: { adapter: NEW_ADAPTER },
+  },
   mig_canc: {
     action: "mig_canc",
     ledgerSequence: 300,
@@ -185,6 +200,17 @@ describe("formatAlertMessage", () => {
     expect(msg).toContain("migration cooldown started");
     expect(msg).toContain(NEW_ADAPTER.slice(0, 8));
     expect(msg).toContain("17380");
+  });
+});
+
+describe("formatAlertMessage for a cleared operator", () => {
+  it("reports the operator as cleared when the payload has no address", () => {
+    const message = formatAlertMessage("meridian-usdc", {
+      action: "op_set",
+      ledgerSequence: 300,
+      payload: { operator: null },
+    });
+    expect(message).toContain("operator cleared");
   });
 });
 

@@ -3,6 +3,8 @@ use soroban_sdk::{contracttype, symbol_short, Address, Env, Symbol};
 // Storage keys
 pub const ADMIN: Symbol = symbol_short!("ADMIN");
 pub const PEND_ADM: Symbol = symbol_short!("PEND_ADM");
+pub const OPERATOR: Symbol = symbol_short!("OPERATOR");
+pub const APPROVED_ADPT: Symbol = symbol_short!("APPR_ADPT");
 pub const USDC: Symbol = symbol_short!("USDC");
 pub const MUSDC: Symbol = symbol_short!("MUSDC");
 pub const ADAPTER: Symbol = symbol_short!("ADAPTER");
