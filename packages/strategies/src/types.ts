@@ -1,4 +1,4 @@
-import type { KnownAssetSymbol } from "./config";
+import { KNOWN_ASSET_SYMBOLS, type KnownAssetSymbol } from "./config";
 
 export const STROOPS_PER_UNIT = 10_000_000n;
 
@@ -202,4 +202,90 @@ export interface FundingRate {
  */
 export interface FundingPosition {
   readonly notional: FixedPointDecimal;
+}
+
+/**
+ * A point-in-time record of a simulation run's value, captured when the run
+ * completed. Values and prices are stored as fixed-point strings so the
+ * snapshot round-trips through JSON storage without losing precision.
+ */
+export interface ValuationSnapshot {
+  /** Identifier of the run that produced this snapshot. */
+  runId: string;
+  /** ISO-8601 timestamp of when the snapshot was recorded. */
+  timestamp: string;
+  /** Value of the run in each unit, keyed by unit/asset symbol. */
+  values: Record<string, string>;
+  /** Price table used to compute the values, keyed by asset symbol. */
+  prices: Record<string, string>;
+}
+
+const FIXED_POINT_STRING_PATTERN = /^-?\d+(\.\d{1,7})?$/;
+
+function isFixedPointString(value: unknown): value is string {
+  return typeof value === "string" && FIXED_POINT_STRING_PATTERN.test(value);
+}
+
+function isKnownAssetSymbol(value: string): value is AssetSymbol {
+  return Object.prototype.hasOwnProperty.call(KNOWN_ASSET_SYMBOLS, value);
+}
+
+function parseFixedPointRecord(
+  input: unknown,
+  requireKnownAssets: boolean
+): Record<string, string> | null {
+  if (typeof input !== "object" || input === null || Array.isArray(input)) {
+    return null;
+  }
+  const result: Record<string, string> = {};
+  for (const [key, value] of Object.entries(input as Record<string, unknown>)) {
+    if (requireKnownAssets && !isKnownAssetSymbol(key)) return null;
+    if (!isFixedPointString(value)) return null;
+    result[key] = value;
+  }
+  return result;
+}
+
+/** Serializes a snapshot to a JSON string suitable for storage. */
+export function serializeValuationSnapshot(snapshot: ValuationSnapshot): string {
+  return JSON.stringify({
+    runId: snapshot.runId,
+    timestamp: snapshot.timestamp,
+    values: snapshot.values,
+    prices: snapshot.prices,
+  });
+}
+
+/**
+ * Parses a serialized snapshot, validating fixed-point strings and known
+ * asset symbols. Returns null on malformed input.
+ */
+export function parseValuationSnapshot(
+  input: string
+): ValuationSnapshot | null {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(input);
+  } catch {
+    return null;
+  }
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
+    return null;
+  }
+  const record = raw as Record<string, unknown>;
+  const { runId, timestamp, values, prices } = record;
+  if (typeof runId !== "string" || runId.length === 0) return null;
+  if (typeof timestamp !== "string" || Number.isNaN(Date.parse(timestamp))) {
+    return null;
+  }
+  const parsedValues = parseFixedPointRecord(values, false);
+  if (parsedValues === null) return null;
+  const parsedPrices = parseFixedPointRecord(prices, true);
+  if (parsedPrices === null) return null;
+  return {
+    runId,
+    timestamp,
+    values: parsedValues,
+    prices: parsedPrices,
+  };
 }
