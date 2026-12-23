@@ -406,6 +406,22 @@ async function verifyBlendPools(network: DeploymentNetwork): Promise<string[]> {
   return failures;
 }
 
+function resolveActiveAdapter(deployment: NetworkDeployment): {
+  label: string;
+  address: string;
+} {
+  const active = deployment.expectedState.activeAdapter;
+  if (deployment.blendAdapter.address === active) {
+    return { label: "Blend adapter", address: active };
+  }
+  if (deployment.defindexAdapter?.address === active) {
+    return { label: "DeFindex adapter", address: active };
+  }
+  throw new Error(
+    "Active adapter " + active + " is not recorded in this deployment"
+  );
+}
+
 async function verifyLiveState(manifest: DeploymentManifest): Promise<void> {
   let failed = false;
   for (const network of DEPLOYMENT_NETWORKS) {
