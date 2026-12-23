@@ -1,4 +1,4 @@
-import { withRaceTimeout } from "@meridian/shared";
+import { upstashCommand, withRaceTimeout } from "@meridian/shared";
 import { readServer, resolveRpcUrls, type RpcEndpointTarget } from "./rpc-pool";
 import type { PositionSnapshotStore } from "./position-snapshots";
 import { trackedUsersKey } from "./position-snapshots";
@@ -106,44 +106,19 @@ export async function checkUpstashRedisHealth(options: {
   const timeoutMs = options.timeoutMs ?? HEALTH_CHECK_TIMEOUT_MS;
   const url = options.url.trim().replace(/\/+$/, "");
   const token = options.token.trim();
-  const fetchImpl = options.fetchImpl ?? fetch;
 
   if (!url || !token) {
     throw new Error("Upstash Redis credentials are not configured");
   }
 
-  await withRaceTimeout(
-    async () => {
-      const response = await fetchImpl(url, {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${token}`,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify(["PING"]),
-        signal: AbortSignal.timeout(timeoutMs),
-      });
-
-      if (!response.ok) {
-        throw new Error(`Upstash Redis returned HTTP ${response.status}`);
-      }
-
-      const body = (await response.json()) as {
-        result?: unknown;
-        error?: string;
-      };
-
-      if (body.error) {
-        throw new Error(`Upstash Redis error: ${body.error}`);
-      }
-
-      if (body.result !== "PONG") {
-        throw new Error("Upstash Redis returned an invalid PING response");
-      }
-    },
+  const result = await upstashCommand({ url, token }, ["PING"], {
     timeoutMs,
-    "Upstash Redis readiness check"
-  );
+    ...(options.fetchImpl && { fetchImpl: options.fetchImpl }),
+  });
+
+  if (result !== "PONG") {
+    throw new Error("Upstash Redis returned an invalid PING response");
+  }
 }
 
 /**

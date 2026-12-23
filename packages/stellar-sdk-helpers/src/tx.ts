@@ -1028,6 +1028,29 @@ export async function submitTx(
   return { hash: sent.hash, status: "SUCCESS", ledger: confirmed.ledger };
 }
 
+export type TxLookupStatus = "SUCCESS" | "FAILED" | "NOT_FOUND";
+
+export interface TxStatusResult {
+  status: TxLookupStatus;
+  hash: string;
+}
+
+/**
+ * Looks up a previously submitted transaction on Soroban RPC by its 64-char
+ * hex hash and returns its current status (`SUCCESS`, `FAILED`, or `NOT_FOUND`).
+ */
+export async function getTxStatus(
+  hash: string,
+  network: StellarNetwork
+): Promise<TxStatusResult> {
+  const server = getRpcServer(network.rpcUrl, 8_000);
+  const res = await withSorobanTimeout(() => server.getTransaction(hash));
+  const rawStatus = res?.status;
+  const status: TxLookupStatus =
+    rawStatus === "SUCCESS" || rawStatus === "FAILED" ? rawStatus : "NOT_FOUND";
+  return { status, hash };
+}
+
 // A faucet grant well above anything a real testnet request would need.
 // Bounds the payment amount as a defence-in-depth check; the operation-type
 // and destination checks below are what actually stop an unrelated transaction.

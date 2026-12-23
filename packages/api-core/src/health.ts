@@ -1,5 +1,10 @@
 import { createHash } from "node:crypto";
-import { APP_NETWORK, withRaceTimeout } from "@meridian/shared";
+import {
+  APP_NETWORK,
+  isDeployedEnvironment,
+  resolveUpstashConfig,
+  withRaceTimeout,
+} from "@meridian/shared";
 import {
   checkPositionSnapshotStoreHealth,
   checkSorobanRpcHealth,
@@ -97,11 +102,7 @@ function getBuildMetadata(
 }
 
 function isDeployed(env: Record<string, string | undefined>): boolean {
-  return Boolean(
-    env.VERCEL_ENV?.trim() ||
-    env.DEPLOYMENT_ENV?.trim() ||
-    env.NODE_ENV === "production"
-  );
+  return isDeployedEnvironment(env);
 }
 
 function redisCredentials(env: Record<string, string | undefined>): {
@@ -110,17 +111,26 @@ function redisCredentials(env: Record<string, string | undefined>): {
   configured: boolean;
   partiallyConfigured: boolean;
 } {
-  const url = (
-    env.UPSTASH_REDIS_REST_URL ?? env.UPSTASH_REDIS_REST_KV_REST_API_URL
-  )?.trim();
-  const token = (
-    env.UPSTASH_REDIS_REST_TOKEN ?? env.UPSTASH_REDIS_REST_KV_REST_API_TOKEN
-  )?.trim();
+  const config = resolveUpstashConfig(env);
+  if (config) {
+    return {
+      url: config.url,
+      token: config.token,
+      configured: true,
+      partiallyConfigured: false,
+    };
+  }
+  const hasUrl = Boolean(
+    env.UPSTASH_REDIS_REST_URL?.trim() ||
+    env.UPSTASH_REDIS_REST_KV_REST_API_URL?.trim()
+  );
+  const hasToken = Boolean(
+    env.UPSTASH_REDIS_REST_TOKEN?.trim() ||
+    env.UPSTASH_REDIS_REST_KV_REST_API_TOKEN?.trim()
+  );
   return {
-    ...(url && { url }),
-    ...(token && { token }),
-    configured: Boolean(url && token),
-    partiallyConfigured: Boolean(url) !== Boolean(token),
+    configured: false,
+    partiallyConfigured: hasUrl !== hasToken,
   };
 }
 
