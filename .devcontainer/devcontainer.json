@@ -1,0 +1,16 @@
+{
+  "name": "Meridian Local Development",
+  "image": "mcr.microsoft.com/devcontainers/typescript-node:5.2.7-22-bookworm",
+  "features": {
+    "ghcr.io/devcontainers/features/docker-outside-of-docker:1": {}
+  },
+  "forwardPorts": [3000, 3001, 6379, 8079],
+  "portsAttributes": {
+    "3000": { "label": "Web App" },
+    "3001": { "label": "Local API" },
+    "6379": { "label": "Redis" },
+    "8079": { "label": "Upstash REST Proxy" }
+  },
+  "postCreateCommand": "corepack enable && pnpm install --frozen-lockfile && pnpm dev:setup",
+  "postStartCommand": "docker compose up -d"
+}
