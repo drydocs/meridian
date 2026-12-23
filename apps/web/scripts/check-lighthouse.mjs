@@ -171,7 +171,7 @@ export function checkThresholds(medians) {
     }
     if ("max" in threshold && value > threshold.max) {
       failures.push(
-        `${threshold.label}: ${Math.round(value)} > threshold ${threshold.max}`
+        `${threshold.label}: ${key === "cumulative-layout-shift" ? value.toFixed(3) : Math.round(value)} > threshold ${threshold.max}`
       );
     }
   }
@@ -213,7 +213,9 @@ export function printSummary(medians) {
         ? "  ❌"
         : "  ✓";
     const display =
-      val !== null ? `${Math.round(val)}${unit ? " " + unit : ""}` : "n/a";
+      val !== null
+        ? `${key === "cumulative-layout-shift" ? val.toFixed(3) : Math.round(val)}${unit ? " " + unit : ""}`
+        : "n/a";
     console.log(`  ${label.padEnd(20)} ${display}${marker}`);
   }
   console.log("");
