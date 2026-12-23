@@ -1,12 +1,15 @@
 #!/usr/bin/env tsx
 import { execFileSync } from "node:child_process";
 import { readFileSync, renameSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import {
   DEPLOYMENT_NETWORKS,
   deploymentManifestSchema,
+  recordNetworkAdapter,
   replaceNetworkDeployment,
+  setActiveAdapter,
+  type DeploymentManifest,
   type DeploymentNetwork,
   type NetworkDeployment,
 } from "../packages/shared/src/deployment-manifest";
@@ -19,43 +22,46 @@ const MANIFEST_PATH = join(
   "deployed-contracts.json"
 );
 
-const { values } = parseArgs({
-  args: process.argv
-    .slice(2)
-    .filter((arg, index) => index !== 0 || arg !== "--"),
-  options: {
-    network: { type: "string" },
-    "vault-address": { type: "string" },
-    "vault-hash": { type: "string" },
-    "vault-salt": { type: "string" },
-    "vault-tx": { type: "string" },
-    "blend-address": { type: "string" },
-    "blend-hash": { type: "string" },
-    "blend-salt": { type: "string" },
-    "blend-tx": { type: "string" },
-    "defindex-address": { type: "string" },
-    "defindex-hash": { type: "string" },
-    "defindex-salt": { type: "string" },
-    "defindex-tx": { type: "string" },
-    "defindex-vault": { type: "string" },
-    "musdc-address": { type: "string" },
-    "musdc-hash": { type: "string" },
-    "musdc-salt": { type: "string" },
-    "musdc-tx": { type: "string" },
-    admin: { type: "string" },
-    treasury: { type: "string" },
-    usdc: { type: "string" },
-    "blend-pool": { type: "string" },
-  },
-  strict: true,
-});
+export interface WriteManifestDeps {
+  readManifest: () => DeploymentManifest;
+  writeManifest: (manifest: DeploymentManifest) => void;
+  getSourceCommit: () => string;
+  assertCleanContracts: () => void;
+}
 
-function required(name: keyof typeof values): string {
-  const value = values[name]?.trim();
-  if (!value) {
-    throw new Error("Missing required --" + name + " value");
-  }
-  return value;
+function parseCliArgs(argv: string[]) {
+  return parseArgs({
+    args: argv.filter((arg, index) => index !== 0 || arg !== "--"),
+    options: {
+      network: { type: "string" },
+      "record-adapter": { type: "boolean", default: false },
+      "set-active-adapter": { type: "string" },
+      ledger: { type: "string" },
+      tx: { type: "string" },
+      "vault-address": { type: "string" },
+      "vault-hash": { type: "string" },
+      "vault-salt": { type: "string" },
+      "vault-tx": { type: "string" },
+      "blend-address": { type: "string" },
+      "blend-hash": { type: "string" },
+      "blend-salt": { type: "string" },
+      "blend-tx": { type: "string" },
+      "defindex-address": { type: "string" },
+      "defindex-hash": { type: "string" },
+      "defindex-salt": { type: "string" },
+      "defindex-tx": { type: "string" },
+      "defindex-vault": { type: "string" },
+      "musdc-address": { type: "string" },
+      "musdc-hash": { type: "string" },
+      "musdc-salt": { type: "string" },
+      "musdc-tx": { type: "string" },
+      admin: { type: "string" },
+      treasury: { type: "string" },
+      usdc: { type: "string" },
+      "blend-pool": { type: "string" },
+    },
+    strict: true,
+  });
 }
 
 function git(args: string[]): string {
@@ -65,70 +71,195 @@ function git(args: string[]): string {
   }).trim();
 }
 
-function optionalDefindex(
-  sourceCommit: string,
-  vaultAddress: string,
-  usdc: string
-): NetworkDeployment["defindexAdapter"] {
-  const names = [
-    "defindex-address",
-    "defindex-hash",
-    "defindex-salt",
-    "defindex-tx",
-    "defindex-vault",
-  ] as const;
-  const present = names.filter((name) => values[name]?.trim());
-  if (present.length === 0) {
-    return null;
-  }
-  if (present.length !== names.length) {
-    throw new Error(
-      "DeFindex deployment metadata must be all-or-none; received " +
-        present.join(", ")
-    );
-  }
-
+function defaultDeps(manifestPath = MANIFEST_PATH): WriteManifestDeps {
   return {
-    address: required("defindex-address"),
-    wasmHash: required("defindex-hash"),
-    salt: required("defindex-salt"),
-    deploymentTransaction: required("defindex-tx"),
-    sourceCommit,
-    constructorArgs: {
-      vault: vaultAddress,
-      defindexVault: required("defindex-vault"),
-      usdc,
+    readManifest: () =>
+      deploymentManifestSchema.parse(
+        JSON.parse(readFileSync(manifestPath, "utf8"))
+      ),
+    writeManifest: (updated) => {
+      const temporaryPath = manifestPath + "." + process.pid + ".tmp";
+      writeFileSync(temporaryPath, JSON.stringify(updated, null, 2) + "\n", {
+        mode: 0o644,
+      });
+      renameSync(temporaryPath, manifestPath);
+    },
+    getSourceCommit: () => git(["rev-parse", "HEAD"]),
+    assertCleanContracts: () => {
+      const dirtyContracts = git([
+        "status",
+        "--porcelain",
+        "--untracked-files=all",
+        "--",
+        "packages/contracts",
+      ]);
+      if (dirtyContracts) {
+        throw new Error(
+          "Refusing to record a source commit while packages/contracts has uncommitted changes"
+        );
+      }
     },
   };
 }
 
-function main(): void {
+export function runWriteDeploymentManifest(
+  argv: string[],
+  deps: WriteManifestDeps = defaultDeps()
+): { network: DeploymentNetwork; manifest: DeploymentManifest } {
+  const { values } = parseCliArgs(argv);
+
+  function required(name: keyof typeof values): string {
+    const raw = values[name];
+    const value = typeof raw === "string" ? raw.trim() : "";
+    if (!value) {
+      throw new Error("Missing required --" + name + " value");
+    }
+    return value;
+  }
+
   const networkValue = required("network");
   if (!DEPLOYMENT_NETWORKS.includes(networkValue as DeploymentNetwork)) {
     throw new Error("Unsupported network: " + networkValue);
   }
   const network = networkValue as DeploymentNetwork;
 
-  const dirtyContracts = git([
-    "status",
-    "--porcelain",
-    "--untracked-files=all",
-    "--",
-    "packages/contracts",
-  ]);
-  if (dirtyContracts) {
+  const isRecordAdapter = Boolean(values["record-adapter"]);
+  const activeAdapterTarget = values["set-active-adapter"]?.trim();
+
+  if (isRecordAdapter && activeAdapterTarget) {
     throw new Error(
-      "Refusing to record a source commit while packages/contracts has uncommitted changes"
+      "Cannot combine --record-adapter and --set-active-adapter in the same invocation"
     );
   }
 
-  const sourceCommit = git(["rev-parse", "HEAD"]);
+  const manifest = deps.readManifest();
+
+  if (activeAdapterTarget) {
+    const ledgerRaw = required("ledger");
+    if (!/^\d+$/.test(ledgerRaw)) {
+      throw new Error("Invalid --ledger value: " + ledgerRaw);
+    }
+    const ledger = Number(ledgerRaw);
+    const transaction = required("tx");
+    const updated = setActiveAdapter(manifest, network, {
+      activeAdapter: activeAdapterTarget,
+      ledger,
+      transaction,
+    });
+    deps.writeManifest(updated);
+    return { network, manifest: updated };
+  }
+
+  deps.assertCleanContracts();
+  const sourceCommit = deps.getSourceCommit();
+
+  if (isRecordAdapter) {
+    const current = manifest.contracts[network];
+    const vaultAddress =
+      values["vault-address"]?.trim() || current.vault.address;
+    const usdc = values.usdc?.trim() || current.expectedState.usdc;
+
+    const blendFields = [
+      "blend-address",
+      "blend-hash",
+      "blend-salt",
+      "blend-tx",
+      "blend-pool",
+    ] as const;
+    const defindexFields = [
+      "defindex-address",
+      "defindex-hash",
+      "defindex-salt",
+      "defindex-tx",
+      "defindex-vault",
+    ] as const;
+
+    const hasBlend = blendFields.some((name) => values[name]?.trim());
+    const hasDefindex = defindexFields.some((name) => values[name]?.trim());
+
+    if (hasBlend && hasDefindex) {
+      throw new Error(
+        "--record-adapter accepts either Blend or DeFindex metadata, not both"
+      );
+    }
+    if (!hasBlend && !hasDefindex) {
+      throw new Error(
+        "--record-adapter requires either --blend-* or --defindex-* flags"
+      );
+    }
+
+    const updated = hasBlend
+      ? recordNetworkAdapter(manifest, network, {
+          kind: "blend",
+          record: {
+            address: required("blend-address"),
+            wasmHash: required("blend-hash"),
+            salt: required("blend-salt"),
+            deploymentTransaction: required("blend-tx"),
+            sourceCommit,
+            constructorArgs: {
+              vault: vaultAddress,
+              pool: required("blend-pool"),
+              usdc,
+            },
+          },
+        })
+      : recordNetworkAdapter(manifest, network, {
+          kind: "defindex",
+          record: {
+            address: required("defindex-address"),
+            wasmHash: required("defindex-hash"),
+            salt: required("defindex-salt"),
+            deploymentTransaction: required("defindex-tx"),
+            sourceCommit,
+            constructorArgs: {
+              vault: vaultAddress,
+              defindexVault: required("defindex-vault"),
+              usdc,
+            },
+          },
+        });
+
+    deps.writeManifest(updated);
+    return { network, manifest: updated };
+  }
+
   const vaultAddress = required("vault-address");
   const blendAddress = required("blend-address");
   const musdcAddress = required("musdc-address");
   const admin = required("admin");
   const treasury = required("treasury");
   const usdc = required("usdc");
+
+  const defindexNames = [
+    "defindex-address",
+    "defindex-hash",
+    "defindex-salt",
+    "defindex-tx",
+    "defindex-vault",
+  ] as const;
+  const presentDefindex = defindexNames.filter((name) => values[name]?.trim());
+  let defindexAdapter: NetworkDeployment["defindexAdapter"] = null;
+  if (presentDefindex.length > 0) {
+    if (presentDefindex.length !== defindexNames.length) {
+      throw new Error(
+        "DeFindex deployment metadata must be all-or-none; received " +
+          presentDefindex.join(", ")
+      );
+    }
+    defindexAdapter = {
+      address: required("defindex-address"),
+      wasmHash: required("defindex-hash"),
+      salt: required("defindex-salt"),
+      deploymentTransaction: required("defindex-tx"),
+      sourceCommit,
+      constructorArgs: {
+        vault: vaultAddress,
+        defindexVault: required("defindex-vault"),
+        usdc,
+      },
+    };
+  }
 
   const deployment: NetworkDeployment = {
     vault: {
@@ -157,7 +288,7 @@ function main(): void {
         usdc,
       },
     },
-    defindexAdapter: optionalDefindex(sourceCommit, vaultAddress, usdc),
+    defindexAdapter,
     musdc: {
       address: musdcAddress,
       wasmHash: required("musdc-hash"),
@@ -179,20 +310,25 @@ function main(): void {
       activeAdapter: blendAddress,
       paused: false,
     },
+    adapterHistory: [],
   };
 
-  const manifest = deploymentManifestSchema.parse(
-    JSON.parse(readFileSync(MANIFEST_PATH, "utf8"))
-  );
   const updated = replaceNetworkDeployment(manifest, network, deployment);
-  const temporaryPath = MANIFEST_PATH + "." + process.pid + ".tmp";
-  writeFileSync(temporaryPath, JSON.stringify(updated, null, 2) + "\n", {
-    mode: 0o644,
-  });
-  renameSync(temporaryPath, MANIFEST_PATH);
+  deps.writeManifest(updated);
+  return { network, manifest: updated };
+}
+
+function main(): void {
+  const { network } = runWriteDeploymentManifest(process.argv.slice(2));
   console.log(
     "Updated deployment manifest for " + network + ": " + MANIFEST_PATH
   );
 }
 
-main();
+const isMain =
+  process.argv[1] !== undefined &&
+  resolve(process.argv[1]) === resolve(__filename);
+
+if (isMain) {
+  main();
+}

@@ -67,6 +67,15 @@ const musdcSchema = legacyMetadataSchema.extend({
     .strict(),
 });
 
+const adapterHistoryEntrySchema = z
+  .object({
+    from: addressSchema,
+    to: addressSchema,
+    ledger: z.number().int().nonnegative(),
+    transaction: hashSchema,
+  })
+  .strict();
+
 const deploymentSchema = z
   .object({
     vault: vaultSchema,
@@ -83,6 +92,7 @@ const deploymentSchema = z
         paused: z.boolean(),
       })
       .strict(),
+    adapterHistory: z.array(adapterHistoryEntrySchema).default([]),
   })
   .strict()
   .superRefine((deployment, context) => {
@@ -111,11 +121,32 @@ const deploymentSchema = z
         actual: deployment.vault.constructorArgs.treasury,
         expected: deployment.expectedState.treasury,
       },
-      {
-        path: ["vault", "constructorArgs", "adapter"],
-        actual: deployment.vault.constructorArgs.adapter,
-        expected: deployment.expectedState.activeAdapter,
-      },
+      ...(deployment.adapterHistory.length === 0
+        ? [
+            {
+              path: ["vault", "constructorArgs", "adapter"],
+              actual: deployment.vault.constructorArgs.adapter,
+              expected: deployment.expectedState.activeAdapter,
+            },
+          ]
+        : [
+            {
+              path: ["adapterHistory", 0, "from"],
+              actual: deployment.adapterHistory[0]!.from,
+              expected: deployment.vault.constructorArgs.adapter,
+            },
+            {
+              path: [
+                "adapterHistory",
+                deployment.adapterHistory.length - 1,
+                "to",
+              ],
+              actual:
+                deployment.adapterHistory[deployment.adapterHistory.length - 1]!
+                  .to,
+              expected: deployment.expectedState.activeAdapter,
+            },
+          ]),
       {
         path: ["blendAdapter", "constructorArgs", "vault"],
         actual: deployment.blendAdapter.constructorArgs.vault,
@@ -153,6 +184,19 @@ const deploymentSchema = z
           code: "custom",
           path: relationship.path,
           message: "Deployment relationship does not match the recorded stack",
+        });
+      }
+    }
+
+    for (let i = 1; i < deployment.adapterHistory.length; i += 1) {
+      if (
+        deployment.adapterHistory[i]!.from !==
+        deployment.adapterHistory[i - 1]!.to
+      ) {
+        context.addIssue({
+          code: "custom",
+          path: ["adapterHistory", i, "from"],
+          message: "Adapter history entries must form a continuous chain",
         });
       }
     }
@@ -195,6 +239,11 @@ export type DeploymentManifest = z.infer<typeof deploymentManifestSchema>;
 export type DeploymentNetwork = (typeof DEPLOYMENT_NETWORKS)[number];
 export type NetworkDeployment =
   DeploymentManifest["contracts"][DeploymentNetwork];
+export type BlendAdapterRecord = NetworkDeployment["blendAdapter"];
+export type DefindexAdapterRecord = NonNullable<
+  NetworkDeployment["defindexAdapter"]
+>;
+export type AdapterHistoryEntry = z.infer<typeof adapterHistoryEntrySchema>;
 
 export interface LiveContractSnapshot {
   wasmHash: string;
@@ -356,4 +405,53 @@ export function replaceNetworkDeployment(
       [network]: deployment,
     },
   });
+}
+
+export function recordNetworkAdapter(
+  manifest: DeploymentManifest,
+  network: DeploymentNetwork,
+  adapter:
+    | { kind: "blend"; record: BlendAdapterRecord }
+    | { kind: "defindex"; record: DefindexAdapterRecord }
+): DeploymentManifest {
+  const current = manifest.contracts[network];
+  const updated: NetworkDeployment =
+    adapter.kind === "blend"
+      ? { ...current, blendAdapter: adapter.record }
+      : { ...current, defindexAdapter: adapter.record };
+  return replaceNetworkDeployment(manifest, network, updated);
+}
+
+export function setActiveAdapter(
+  manifest: DeploymentManifest,
+  network: DeploymentNetwork,
+  update: {
+    activeAdapter: string;
+    ledger: number;
+    transaction: string;
+  }
+): DeploymentManifest {
+  const current = manifest.contracts[network];
+  if (current.expectedState.activeAdapter === update.activeAdapter) {
+    throw new Error(
+      `Active adapter for ${network} is already ${update.activeAdapter}`
+    );
+  }
+  const updated: NetworkDeployment = {
+    ...current,
+    expectedState: {
+      ...current.expectedState,
+      activeAdapter: update.activeAdapter,
+    },
+    adapterHistory: [
+      ...current.adapterHistory,
+      {
+        from: current.expectedState.activeAdapter,
+        to: update.activeAdapter,
+        ledger: update.ledger,
+        transaction: update.transaction,
+      },
+    ],
+  };
+  return replaceNetworkDeployment(manifest, network, updated);
 }
