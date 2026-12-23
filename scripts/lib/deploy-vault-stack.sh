@@ -1,3 +1,4 @@
+# shellcheck shell=bash disable=SC2034,SC2153
 # Shared vault + BlendAdapter + mUSDC deployment orchestration for
 # scripts/deploy-testnet.sh and scripts/deploy-mainnet.sh (#717).
 #
@@ -165,7 +166,7 @@ deploy_vault_stack() {
     echo "ERROR: admin, USDC, mUSDC, adapter, and treasury must not alias the vault address ($VAULT_ID)." >&2
     return 1
   fi
-  cd "$repo_root/packages/contracts"
+  cd "$repo_root/packages/contracts" || return 1
   # #1421: a normal run builds every contract twice in clean target
   # directories, refuses to continue unless both builds are byte-identical, and
   # stages the verified artifacts for upload. SKIP_BUILD keeps a caller's
