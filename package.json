@@ -38,7 +38,7 @@
   "devDependencies": {
     "@types/node": "^26.6.12",
     "esbuild": "^0.28.2",
-    "turbo": "^2.11.10",
+    "turbo": "^2.11.17",
     "tsx": "^4.23.15",
     "typescript": "^6.0.3",
     "prettier": "^3.10.2",
