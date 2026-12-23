@@ -189,9 +189,7 @@ describe("RPC read failover integration & guard", () => {
     });
 
     await expect(
-      readServer(MULTI_NETWORK, (s) =>
-        s.simulateTransaction({} as never)
-      )
+      readServer(MULTI_NETWORK, (s) => s.simulateTransaction({} as never))
     ).rejects.toThrow(/Contract, #15/);
     expect(secondaryCalled).not.toHaveBeenCalled();
   });
