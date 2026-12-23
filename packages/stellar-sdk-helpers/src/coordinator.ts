@@ -3,9 +3,12 @@ import {
   prepareSorobanTx,
   prepareSorobanTxWithResult,
   simulateView,
+  type PrepareSorobanTxOptions,
+  type PreparedSorobanTxWithResult,
 } from "./tx";
 import { toBigInt } from "./internal";
 import { readServer } from "./rpc-pool";
+import { MIN_LEDGER_GAP } from "@meridian/shared";
 import type { StellarNetwork } from "./types";
 import { computePosition, type PositionInfo } from "./positions";
 
@@ -31,8 +34,9 @@ export async function buildCoordinatorDepositTx(
   config: CoordinatorConfig,
   walletAddress: string,
   amount: bigint,
-  minSharesOut: bigint = 0n
-): Promise<{ xdr: string; fee: string; simulationResult: string }> {
+  minSharesOut: bigint = 0n,
+  options?: PrepareSorobanTxOptions
+): Promise<PreparedSorobanTxWithResult> {
   if (amount <= 0n) throw new Error("amount must be positive");
   if (minSharesOut < 0n) throw new Error("minSharesOut must be non-negative");
   const contract = new Contract(config.contractId);
@@ -44,7 +48,8 @@ export async function buildCoordinatorDepositTx(
       Address.fromString(walletAddress).toScVal(),
       i128(amount),
       i128(minSharesOut)
-    )
+    ),
+    options
   );
 }
 
@@ -62,7 +67,29 @@ export async function buildCoordinatorSetPausedTx(
   return prepareSorobanTx(
     config.network,
     adminAddress,
-    contract.call("set_paused", nativeToScVal(paused, { type: "bool" }))
+    contract.call(
+      "set_paused",
+      Address.fromString(adminAddress).toScVal(),
+      nativeToScVal(paused, { type: "bool" })
+    )
+  );
+}
+
+/**
+ * Build an unsigned transaction that calls the coordinator vault's
+ * `cancel_migration()` function. The contract requires the vault admin's
+ * authorization and rejects the call with `NoPendingMigration` when there is
+ * nothing to cancel, so the transaction must be signed by the admin account.
+ */
+export async function buildCoordinatorCancelMigrationTx(
+  config: CoordinatorConfig,
+  adminAddress: string
+): Promise<{ xdr: string; fee: string }> {
+  const contract = new Contract(config.contractId);
+  return prepareSorobanTx(
+    config.network,
+    adminAddress,
+    contract.call("cancel_migration")
   );
 }
 
@@ -79,8 +106,9 @@ export async function buildCoordinatorWithdrawTx(
   config: CoordinatorConfig,
   walletAddress: string,
   shares: bigint,
-  minUsdcOut: bigint = 0n
-): Promise<{ xdr: string; fee: string; simulationResult: string }> {
+  minUsdcOut: bigint = 0n,
+  options?: PrepareSorobanTxOptions
+): Promise<PreparedSorobanTxWithResult> {
   if (shares <= 0n) throw new Error("shares must be positive");
   if (minUsdcOut < 0n) throw new Error("minUsdcOut must be non-negative");
   const contract = new Contract(config.contractId);
@@ -92,7 +120,8 @@ export async function buildCoordinatorWithdrawTx(
       Address.fromString(walletAddress).toScVal(),
       i128(shares),
       i128(minUsdcOut)
-    )
+    ),
+    options
   );
 }
 
@@ -109,8 +138,9 @@ export async function buildCoordinatorWithdrawAssetsTx(
   config: CoordinatorConfig,
   walletAddress: string,
   assets: bigint,
-  maxSharesIn: bigint
-): Promise<{ xdr: string; fee: string; simulationResult: string }> {
+  maxSharesIn: bigint,
+  options?: PrepareSorobanTxOptions
+): Promise<PreparedSorobanTxWithResult> {
   if (assets <= 0n) throw new Error("assets must be positive");
   if (maxSharesIn < 0n) throw new Error("maxSharesIn must be non-negative");
   const contract = new Contract(config.contractId);
@@ -122,7 +152,8 @@ export async function buildCoordinatorWithdrawAssetsTx(
       Address.fromString(walletAddress).toScVal(),
       i128(assets),
       i128(maxSharesIn)
-    )
+    ),
+    options
   );
 }
 
@@ -303,4 +334,95 @@ export async function fetchCoordinatorState(
 
 function toHumanUnits(stroops: bigint): number {
   return Number((Number(stroops) / 1e7).toFixed(2));
+}
+
+export interface GovernanceMigration {
+  /** The adapter `begin_migration` snapshotted. */
+  adapter: string;
+  /** The target's `total_assets()` at the snapshot, in USDC stroops. */
+  snapshotAssets: string;
+  /** Ledger `begin_migration` ran in. */
+  ledgerSeq: number;
+  /** First ledger `migrate_adapter` is accepted in. */
+  executableLedger: number;
+  currentLedger: number;
+  status: "cooling" | "ready";
+}
+
+export interface GovernanceState {
+  /** Null when no migration is pending. */
+  migration: GovernanceMigration | null;
+  /** Null when no admin handover is pending. */
+  pendingAdmin: string | null;
+  /** USDC stroops; "0" means uncapped. */
+  totalDepositCap: string;
+  /** Alias of `totalDepositCap`, as on the contract. */
+  depositCap: string;
+}
+
+// `get_migration_snapshot` fails with MigrationNotInitialized (#19) when no
+// migration is pending. Anything else is a read failure, not an absence.
+const NO_MIGRATION_PATTERN =
+  /MigrationNotInitialized|Start a migration before calling migrate|Error\(Contract, #19\)/i;
+
+export function migrationStatus(
+  currentLedger: number,
+  executableLedger: number
+): "cooling" | "ready" {
+  return currentLedger >= executableLedger ? "ready" : "cooling";
+}
+
+/**
+ * Reads the vault's governance state: the pending migration and where it is
+ * in its cooldown, the pending admin nominee and the deposit caps.
+ */
+export async function fetchGovernanceState(
+  config: CoordinatorConfig
+): Promise<GovernanceState> {
+  const { contractId, network } = config;
+  const passphrase = network.passphrase;
+
+  const [snapshot, pendingAdmin, totalCap, cap, latest] = await readServer(
+    network,
+    (server) =>
+      Promise.all([
+        simulateView(server, contractId, passphrase, "get_migration_snapshot")
+          .then((value) => value as Record<string, unknown> | null)
+          .catch((err: unknown) => {
+            if (
+              err instanceof Error &&
+              NO_MIGRATION_PATTERN.test(err.message)
+            ) {
+              return null;
+            }
+            throw err;
+          }),
+        simulateView(server, contractId, passphrase, "get_pending_admin"),
+        simulateView(server, contractId, passphrase, "get_total_deposit_cap"),
+        simulateView(server, contractId, passphrase, "get_deposit_cap"),
+        server.getLatestLedger(),
+      ]),
+    { timeoutMs: 12_000 }
+  );
+
+  let migration: GovernanceMigration | null = null;
+  if (snapshot) {
+    const ledgerSeq = Number(snapshot.ledger_seq);
+    const executableLedger = ledgerSeq + MIN_LEDGER_GAP;
+    migration = {
+      adapter: String(snapshot.adapter),
+      snapshotAssets: toBigInt(snapshot.total_assets).toString(),
+      ledgerSeq,
+      executableLedger,
+      currentLedger: latest.sequence,
+      status: migrationStatus(latest.sequence, executableLedger),
+    };
+  }
+
+  return {
+    migration,
+    pendingAdmin: pendingAdmin ? String(pendingAdmin) : null,
+    totalDepositCap: toBigInt(totalCap).toString(),
+    depositCap: toBigInt(cap).toString(),
+  };
 }
