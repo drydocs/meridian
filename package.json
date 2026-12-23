@@ -5,6 +5,8 @@
   "scripts": {
     "preinstall": "node scripts/check-version.js",
     "dev": "turbo run dev",
+    "dev:setup": "tsx scripts/dev-setup.ts",
+    "smoke:local": "tsx scripts/smoke-local-dev.ts",
     "build": "turbo run build",
     "test": "turbo run test",
     "coverage": "turbo run coverage",
@@ -56,7 +58,9 @@
       "katex": ">=0.18.2",
       "cross-spawn": ">=7.1.1",
       "tar": ">=8.0.0",
-      "vite@<6.4.6": "6.4.6"
+      "vite@<6.4.6": "6.4.6",
+      "axios": "^1.21.0",
+      "es-toolkit": "^1.53.1"
     }
   }
 }

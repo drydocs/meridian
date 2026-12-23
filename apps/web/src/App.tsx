@@ -54,6 +54,10 @@ const StatusPage = lazy(() =>
   import("./pages/StatusPage").then((m) => ({ default: m.StatusPage }))
 );
 
+const ActivityPage = lazy(() =>
+  import("./pages/ActivityPage").then((m) => ({ default: m.ActivityPage }))
+);
+
 function NotificationPoller() {
   useNotificationPolling();
   return null;
@@ -76,7 +80,7 @@ function OfflineBanner({ online }: { online: boolean }) {
   );
 }
 
-type AppRoute = "admin" | "status" | "notifications" | "dashboard" | "notFound";
+type AppRoute = "admin" | "status" | "activity" | "dashboard" | "notFound";
 
 // No router dependency for a few extra routes: the app has a handful of
 // pages, and pulling in react-router for a couple of static path splits
@@ -99,10 +103,8 @@ function isStatusRoute(pathname: string): boolean {
   return pathname.startsWith("/app/status");
 }
 
-function isNotificationsRoute(pathname: string): boolean {
-  return (
-    pathname === "/app/notifications" || pathname === "/app/notifications/"
-  );
+function isActivityRoute(pathname: string): boolean {
+  return pathname === "/app/activity" || pathname.startsWith("/app/activity/");
 }
 
 // The SPA is served under /app/; only the dashboard root is a real page there.
@@ -115,7 +117,7 @@ function isDashboardRoute(pathname: string): boolean {
 function resolveRoute(pathname: string): AppRoute {
   if (isAdminRoute(pathname)) return "admin";
   if (isStatusRoute(pathname)) return "status";
-  if (isNotificationsRoute(pathname)) return "notifications";
+  if (isActivityRoute(pathname)) return "activity";
   if (isDashboardRoute(pathname)) return "dashboard";
   return "notFound";
 }
@@ -166,9 +168,17 @@ function Dashboard({ online }: { online: boolean }) {
       <header className="sticky top-0 z-50 pt-safe">
         <div className="max-w-xl mx-auto px-safe sm:px-6 pt-2 sm:pt-4">
           <div className="flex items-center justify-between gap-2 rounded-full border border-gray-700/80 bg-deep/95 py-2 pl-5 pr-2 backdrop-blur-sm">
-            <span className="font-extrabold text-base sm:text-lg tracking-tight text-paper">
-              {t("header.title")}
-            </span>
+            <div className="flex items-center gap-1 sm:gap-4">
+              <span className="font-extrabold text-base sm:text-lg tracking-tight text-paper">
+                {t("header.title")}
+              </span>
+              <a
+                href="/app/activity"
+                className="hidden min-h-11 min-w-11 items-center justify-center px-1 text-xs font-medium text-gray-300 hover:text-paper focus-visible:ring-2 focus-visible:ring-settled focus-visible:outline-none rounded sm:inline-flex"
+              >
+                {t("header.activity")}
+              </a>
+            </div>
             <div className="flex min-w-0 items-center justify-end gap-2">
               <WalletConnect />
               <NotificationBell />
@@ -191,6 +201,12 @@ function Dashboard({ online }: { online: boolean }) {
         className="relative z-10 max-w-xl mx-auto px-safe sm:px-6 pt-4 sm:pt-6 pb-safe sm:pb-10 outline-none"
       >
         <h1 className="sr-only">{t("header.title")}</h1>
+        <a
+          href="/app/activity"
+          className="mb-2 inline-flex min-h-11 min-w-11 items-center rounded text-sm font-medium text-gray-300 hover:text-paper focus-visible:ring-2 focus-visible:ring-settled focus-visible:outline-none sm:hidden"
+        >
+          {t("header.activity")}
+        </a>
         <div className="mb-4 empty:hidden">
           <NetworkMismatchGate />
         </div>
@@ -297,6 +313,16 @@ export default function App() {
         }
       >
         <StatusPage />
+      </Suspense>
+    ) : route === "activity" ? (
+      <Suspense
+        fallback={
+          <div className="min-h-[100dvh] bg-night text-paper flex items-center justify-center">
+            <div className="h-8 w-8 animate-spin rounded-full border-2 border-emerald-500 border-t-transparent" />
+          </div>
+        }
+      >
+        <ActivityPage />
       </Suspense>
     ) : route === "dashboard" ? (
       <Dashboard online={online} />

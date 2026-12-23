@@ -21,7 +21,11 @@
 // caller: writes and reads swallow store errors (logged) so a monitoring
 // store outage can't break the live positions endpoint.
 
-import { withRaceTimeout } from "@meridian/shared";
+import {
+  resolveUpstashConfig,
+  upstashCommand,
+  withRaceTimeout,
+} from "@meridian/shared";
 import { errorMessage, type KeeperLogger } from "./keeper-retry";
 import { KNOWN_POOLS } from "./known-pools";
 import type { PositionInfo } from "./positions";
@@ -391,36 +395,15 @@ export function createUpstashPositionSnapshotStore(options: {
   fetchImpl?: typeof fetch;
   timeoutMs?: number;
 }): PositionSnapshotStore {
-  const url = options.url.replace(/\/+$/, "");
-  const fetchImpl = options.fetchImpl ?? fetch;
-  const timeoutMs = options.timeoutMs ?? 5_000;
+  const config = { url: options.url, token: options.token };
+  const cmdOpts = {
+    timeoutMs: options.timeoutMs ?? 5_000,
+    ...(options.fetchImpl ? { fetchImpl: options.fetchImpl } : {}),
+  };
 
   async function command(args: (string | number)[]): Promise<unknown> {
-    const response = await withRaceTimeout(
-      () =>
-        fetchImpl(url, {
-          method: "POST",
-          headers: {
-            Authorization: `Bearer ${options.token}`,
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify(args),
-          signal: AbortSignal.timeout(timeoutMs),
-        }),
-      timeoutMs,
-      "Upstash Redis"
-    );
-    if (!response.ok) {
-      throw new Error(
-        `Upstash Redis request failed with HTTP ${response.status}`
-      );
-    }
-    const body = (await response.json()) as {
-      result?: unknown;
-      error?: string;
-    };
-    if (body.error) throw new Error(`Upstash Redis error: ${body.error}`);
-    return body.result ?? null;
+    const result = await upstashCommand(config, args, cmdOpts);
+    return result ?? null;
   }
 
   function parseMembers(result: unknown): PositionSnapshot[] {
@@ -481,17 +464,10 @@ export function loadPositionSnapshotStore(
     timeoutMs?: number;
   }
 ): PositionSnapshotStore {
-  // Match keeper-state's support for Vercel's store-prefixed Upstash names.
-  const url = (
-    env.UPSTASH_REDIS_REST_URL ?? env.UPSTASH_REDIS_REST_KV_REST_API_URL
-  )?.trim();
-  const token = (
-    env.UPSTASH_REDIS_REST_TOKEN ?? env.UPSTASH_REDIS_REST_KV_REST_API_TOKEN
-  )?.trim();
-  if (url && token) {
+  const config = resolveUpstashConfig(env);
+  if (config) {
     return createUpstashPositionSnapshotStore({
-      url,
-      token,
+      ...config,
       ...(options.fetchImpl && { fetchImpl: options.fetchImpl }),
       ...(options.timeoutMs !== undefined && { timeoutMs: options.timeoutMs }),
     });
