@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("../_lib/middleware.js", () => ({
   applyCors: vi.fn(() => false),
   checkRateLimit: vi.fn(async () => true),
+  getRequestId: vi.fn(() => "test-request-id"),
   sendResponse: vi.fn(
     (_req: unknown, res: VercelResponse, status: number, body: unknown) =>
       res.status(status).json(body)

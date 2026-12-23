@@ -82,6 +82,15 @@ vi.mock("./internal", async (importOriginal) => {
   };
 });
 
+vi.mock("./rpc-pool", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./rpc-pool")>();
+  return {
+    ...actual,
+    createPooledRpcServer: (network: { rpcUrl: string }, timeoutMs?: number) =>
+      stellarMocks.getRpcServer(network.rpcUrl, timeoutMs),
+  };
+});
+
 vi.mock("./tx", () => ({
   describeSendError: (res: {
     errorResult?: { result(): { switch(): { name: string } } };

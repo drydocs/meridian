@@ -487,6 +487,37 @@ paths:
           $ref: "#/components/responses/ServiceUnavailable"
       parameters:
         - $ref: "#/components/parameters/IdempotencyKey"
+  /api/v1/tx/{hash}:
+    get:
+      operationId: getTxStatus
+      summary: Look up the on-chain status of a submitted transaction
+      tags:
+        - Transactions
+      parameters:
+        - name: hash
+          in: path
+          required: true
+          description: 64-character hex transaction hash
+          schema:
+            type: string
+            pattern: "^[0-9a-fA-F]{64}$"
+      responses:
+        "200":
+          description: Transaction status retrieved from Soroban RPC
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TxStatusResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "405":
+          $ref: "#/components/responses/MethodNotAllowed"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
   /api/v1/keepers/health:
     get:
       operationId: getKeeperHealth
@@ -1506,6 +1537,21 @@ components:
           type: integer
         code:
           type: string
+    TxStatusResponse:
+      type: object
+      required:
+        - hash
+        - status
+      properties:
+        hash:
+          type: string
+          description: Lowercase 64-character hex transaction hash
+        status:
+          type: string
+          enum:
+            - SUCCESS
+            - FAILED
+            - NOT_FOUND
     WalletRequest:
       type: object
       required:

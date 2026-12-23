@@ -3,6 +3,8 @@ use soroban_sdk::{contracttype, symbol_short, Address, Env, Symbol};
 // Storage keys
 pub const ADMIN: Symbol = symbol_short!("ADMIN");
 pub const PEND_ADM: Symbol = symbol_short!("PEND_ADM");
+pub const OPERATOR: Symbol = symbol_short!("OPERATOR");
+pub const APPROVED_ADPT: Symbol = symbol_short!("APPR_ADPT");
 pub const USDC: Symbol = symbol_short!("USDC");
 pub const MUSDC: Symbol = symbol_short!("MUSDC");
 pub const ADAPTER: Symbol = symbol_short!("ADAPTER");
@@ -86,6 +88,15 @@ pub struct MigrationSnapshot {
     pub adapter: Address,
     pub total_assets: i128,
     pub ledger_seq: u32,
+}
+
+/// A pending migration and when `migrate_adapter` can execute it.
+#[contracttype]
+#[derive(Clone, Debug, PartialEq)]
+pub struct MigrationStatus {
+    pub snapshot: MigrationSnapshot,
+    pub executable_ledger: u32,
+    pub remaining_ledgers: u32,
 }
 
 /// An aggregate view of a user's position in the vault at a single ledger snapshot.
