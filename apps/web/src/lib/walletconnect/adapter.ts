@@ -5,7 +5,7 @@ import {
   withWalletDeadline,
   type WalletAdapter,
   type WalletCallOptions,
-} from "../wallet";
+} from "../walletErrors";
 import {
   getSignClient,
   isWalletConnectConfigured,
@@ -26,6 +26,15 @@ function readStoredSessionTopic(): string | null {
     return window.localStorage.getItem(WALLETCONNECT_SESSION_STORAGE_KEY);
   } catch {
     return null;
+  }
+}
+
+function clearSessionTopic(): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.removeItem(WALLETCONNECT_SESSION_STORAGE_KEY);
+  } catch {
+    // Storage unavailable; nothing to clear.
   }
 }
 
@@ -72,6 +81,21 @@ export class WalletConnectWallet implements WalletAdapter {
 
     storeSessionTopic(session.topic);
     return address;
+  }
+
+  async disconnect(): Promise<void> {
+    const topic = readStoredSessionTopic();
+    clearSessionTopic();
+    if (topic === null) return;
+    try {
+      const client = await getSignClient();
+      await client.disconnect?.({
+        topic,
+        reason: { code: 6000, message: "User disconnected" },
+      });
+    } catch {
+      // The local session is already cleared; a relay error changes nothing.
+    }
   }
 
   async sign(
