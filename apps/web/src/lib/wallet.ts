@@ -165,24 +165,30 @@ export interface E2EMockWallet {
 declare global {
   interface Window {
     __E2E_MOCK_WALLET__?: E2EMockWallet;
+    __E2E_MOCK_WALLETS__?: Partial<Record<WalletId, E2EMockWallet>>;
   }
 }
 
-function mockWallet(): E2EMockWallet | undefined {
-  return typeof window !== "undefined" ? window.__E2E_MOCK_WALLET__ : undefined;
+function mockWallet(walletId?: WalletId): E2EMockWallet | undefined {
+  if (typeof window === "undefined") return undefined;
+  if (walletId && window.__E2E_MOCK_WALLETS__) {
+    return window.__E2E_MOCK_WALLETS__[walletId];
+  }
+  return window.__E2E_MOCK_WALLET__;
 }
 
 /**
- * Runs `real` unless the e2e mock wallet is present, in which case it runs
- * `mocked` instead. Every adapter method short-circuits through this so the
- * `const mock = mockWallet(); if (mock) ...` dance lives in one place instead
- * of being duplicated in each wallet adapter.
+ * Runs `real` unless an e2e mock wallet is present for `walletId` (or the
+ * legacy global `__E2E_MOCK_WALLET__` is set), in which case it runs `mocked`
+ * instead. Every adapter method short-circuits through this so the mock lookup
+ * lives in one place instead of being duplicated in each wallet adapter.
  */
 async function withMockWallet<T>(
+  walletId: WalletId,
   mocked: (mock: E2EMockWallet) => T | Promise<T>,
   real: () => T | Promise<T>
 ): Promise<T> {
-  const mock = mockWallet();
+  const mock = mockWallet(walletId);
   if (mock) return mocked(mock);
   return real();
 }
@@ -193,6 +199,7 @@ class FreighterWallet implements WalletAdapter {
       "install",
       () =>
         withMockWallet(
+          "freighter",
           (mock) => mock.installed,
           async () => {
             const { isConnected } = await getFreighter();
@@ -209,6 +216,7 @@ class FreighterWallet implements WalletAdapter {
       "authorize",
       () =>
         withMockWallet(
+          "freighter",
           (mock) => mock.installed && mock.authorized,
           async () => {
             const installed = await this.isInstalled();
@@ -227,6 +235,7 @@ class FreighterWallet implements WalletAdapter {
       "connect",
       () =>
         withMockWallet(
+          "freighter",
           (mock) => mock.address,
           async () => {
             const { requestAccess } = await getFreighter();
@@ -248,6 +257,7 @@ class FreighterWallet implements WalletAdapter {
       "sign",
       () =>
         withMockWallet(
+          "freighter",
           (mock) => mock.sign(xdr, networkPassphrase),
           async () => {
             const { signTransaction } = await getFreighter();
@@ -263,6 +273,7 @@ class FreighterWallet implements WalletAdapter {
 
   async signMessage(message: string): Promise<string> {
     return withMockWallet(
+      "freighter",
       async (mock) => {
         if (!mock.signMessage)
           throw new Error("This wallet cannot sign an admin login message");
@@ -286,6 +297,7 @@ class FreighterWallet implements WalletAdapter {
 
   async getAddress(): Promise<string | null> {
     return withMockWallet(
+      "freighter",
       (mock) => (mock.getAddress ? mock.getAddress() : (mock.address ?? null)),
       async () => {
         const installed = await this.isInstalled();
@@ -301,6 +313,7 @@ class FreighterWallet implements WalletAdapter {
 
   async getNetwork(): Promise<string | null> {
     return withMockWallet(
+      "freighter",
       (mock) => (mock.getNetwork ? mock.getNetwork() : (mock.network ?? null)),
       async () => {
         const installed = await this.isInstalled();
@@ -362,6 +375,7 @@ export class LobstrWallet implements WalletAdapter {
       "install",
       () =>
         withMockWallet(
+          "lobstr",
           (mock) => mock.installed,
           async () => {
             const { isConnected } = await getLobstr();
@@ -385,6 +399,7 @@ export class LobstrWallet implements WalletAdapter {
       "authorize",
       () =>
         withMockWallet(
+          "lobstr",
           (mock) => mock.installed && mock.authorized,
           async () => {
             const installed = await this.isInstalled();
@@ -401,6 +416,7 @@ export class LobstrWallet implements WalletAdapter {
       "connect",
       () =>
         withMockWallet(
+          "lobstr",
           (mock) => mock.address,
           async () => {
             const { getPublicKey } = await getLobstr();
@@ -424,6 +440,7 @@ export class LobstrWallet implements WalletAdapter {
       "sign",
       () =>
         withMockWallet(
+          "lobstr",
           (mock) => mock.sign(xdr, networkPassphrase),
           async () => {
             // LOBSTR's signTransaction does not accept a networkPassphrase; the
@@ -472,6 +489,7 @@ export class XBullWallet implements WalletAdapter {
       "install",
       () =>
         withMockWallet(
+          "xbull",
           (mock) => mock.installed,
           async () => isXBullExtensionPresent()
         ),
@@ -484,6 +502,7 @@ export class XBullWallet implements WalletAdapter {
       "authorize",
       () =>
         withMockWallet(
+          "xbull",
           (mock) => mock.installed && mock.authorized,
           async () => {
             const installed = await this.isInstalled();
@@ -500,6 +519,7 @@ export class XBullWallet implements WalletAdapter {
       "connect",
       () =>
         withMockWallet(
+          "xbull",
           (mock) => mock.address,
           async () => {
             const { xBullWalletConnect } = await getXBull();
@@ -528,6 +548,7 @@ export class XBullWallet implements WalletAdapter {
       "sign",
       () =>
         withMockWallet(
+          "xbull",
           (mock) => mock.sign(xdr, networkPassphrase),
           async () => {
             const { xBullWalletConnect } = await getXBull();
@@ -574,6 +595,7 @@ export class AlbedoWallet implements WalletAdapter {
       "install",
       () =>
         withMockWallet(
+          "albedo",
           (mock) => mock.installed,
           async () => true
         ),
@@ -591,6 +613,7 @@ export class AlbedoWallet implements WalletAdapter {
       "authorize",
       () =>
         withMockWallet(
+          "albedo",
           (mock) => mock.installed && mock.authorized,
           async () => {
             const installed = await this.isInstalled();
@@ -607,6 +630,7 @@ export class AlbedoWallet implements WalletAdapter {
       "connect",
       () =>
         withMockWallet(
+          "albedo",
           (mock) => mock.address,
           async () => {
             const albedo = await getAlbedo();
@@ -633,6 +657,7 @@ export class AlbedoWallet implements WalletAdapter {
       "sign",
       () =>
         withMockWallet(
+          "albedo",
           (mock) => mock.sign(xdr, networkPassphrase),
           async () => {
             const albedo = await getAlbedo();
