@@ -3,6 +3,7 @@ import type {
   GovernanceMigration,
   GovernanceState,
   PositionInfo,
+  TransactionQuote,
   TreasurySummary,
   VaultEvent,
 } from "@meridian/stellar-sdk-helpers";
@@ -19,6 +20,17 @@ export type {
   TreasuryFeeRow,
   TreasurySummary,
 } from "@meridian/stellar-sdk-helpers";
+export type { TransactionQuote };
+
+export type TransactionQuoteRequest = {
+  walletAddress: string;
+  vaultId: string;
+  action: TransactionQuote["action"];
+  amount?: string;
+  shares?: string;
+  assets?: string;
+  slippageBps?: number;
+};
 
 /** The governance read with the server's check of the target adapter added. */
 export type AdminGovernanceState = Omit<GovernanceState, "migration"> & {
@@ -276,21 +288,10 @@ export const api = {
         body: JSON.stringify(body),
       }
     ),
-  quoteWithdrawAssets: (body: {
-    walletAddress: string;
-    vaultId: string;
-    assets: string;
-  }) =>
-    apiFetch<{
-      action: "withdraw_assets";
-      expectedShares: string;
-      expectedAssets: string;
-      recommendedMinimum: string;
-      recommendedMaximum: string;
-      slippageBps: number;
-    }>("/api/v1/tx/quote", {
+  quote: (body: TransactionQuoteRequest) =>
+    apiFetch<TransactionQuote>("/api/v1/tx/quote", {
       method: "POST",
-      body: JSON.stringify({ action: "withdraw_assets", ...body }),
+      body: JSON.stringify(body),
     }),
   buildSetPaused: (body: {
     walletAddress: string;

@@ -2,11 +2,31 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, fireEvent } from "@testing-library/react";
 import { WithdrawTab } from "../../components/dashboard/WithdrawTab";
 
+const quoteState = vi.hoisted(() => ({
+  data: undefined as
+    | {
+        grossAssets: string | null;
+        availableLiquidity: string | null;
+        isLiquidityExceeded: boolean;
+      }
+    | undefined,
+  isFetching: false,
+}));
+
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({
     t: (key: string) => key,
     i18n: { language: "en" },
   }),
+}));
+
+vi.mock("../../hooks/useTransactionQuote", () => ({
+  useTransactionQuote: () => quoteState,
+}));
+
+vi.mock("../../store/wallet", () => ({
+  useWalletStore: (selector: (state: { publicKey: string }) => unknown) =>
+    selector({ publicKey: "GTEST" }),
 }));
 
 const VAULT = {
@@ -54,6 +74,7 @@ function renderWithdrawTab(
 
 beforeEach(() => {
   vi.clearAllMocks();
+  quoteState.data = undefined;
 });
 
 describe("WithdrawTab", () => {
@@ -164,6 +185,37 @@ describe("WithdrawTab idSuffix", () => {
 });
 
 describe("WithdrawTab modes", () => {
+  it("disables an over-liquidity withdrawal and explains the current limit", () => {
+    quoteState.data = {
+      grossAssets: "5.0000001",
+      availableLiquidity: "5",
+      isLiquidityExceeded: false,
+    };
+    renderWithdrawTab({ mode: "usdc", amount: "5" });
+
+    expect(screen.getByTestId("withdraw-liquidity-error").textContent).toBe(
+      "vaultActions.onlyWithdrawable"
+    );
+    expect(screen.getByTestId("vault-withdraw-submit").hasAttribute("disabled"))
+      .toBe(true);
+  });
+
+  it("blocks exact withdrawals when the quote cannot simulate above available liquidity", () => {
+    quoteState.data = {
+      grossAssets: null,
+      availableLiquidity: "4",
+      isLiquidityExceeded: true,
+    };
+    renderWithdrawTab({ mode: "usdc", amount: "5" });
+
+    expect(screen.getByTestId("withdraw-liquidity-error").textContent).toBe(
+      "vaultActions.onlyWithdrawable"
+    );
+    expect(
+      screen.getByTestId("vault-withdraw-submit").hasAttribute("disabled")
+    ).toBe(true);
+  });
+
   const onModeChange = vi.fn();
 
   it("receives an exact USDC amount by default", () => {

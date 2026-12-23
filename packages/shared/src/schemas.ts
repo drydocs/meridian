@@ -108,6 +108,7 @@ export const QuoteRequestSchema = z
       .regex(/^\d+(\.\d{1,7})?$/)
       .optional(),
     assets: positiveDecimal.optional(),
+    slippageBps: z.number().int().min(0).max(500).optional(),
   })
   .superRefine((value, ctx) => {
     if (value.action === "deposit" && !value.amount) {

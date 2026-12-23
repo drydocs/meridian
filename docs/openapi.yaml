@@ -1510,6 +1510,70 @@ components:
           description: Unsigned trustline transaction envelope XDR
     QuoteResponse:
       type: object
+      required:
+        - action
+        - grossAssets
+        - performanceFee
+        - treasuryShares
+        - availableLiquidity
+        - depositCapHeadroom
+        - maxWithdrawable
+        - isLiquidityExceeded
+        - networkFee
+        - ledger
+        - recommendedMinimum
+        - slippageBps
+      properties:
+        action:
+          type: string
+          enum:
+            - deposit
+            - withdraw
+            - withdraw_assets
+        expectedShares:
+          type: string
+        expectedAssets:
+          type: string
+        grossAssets:
+          type:
+            - string
+            - "null"
+        performanceFee:
+          type:
+            - string
+            - "null"
+        treasuryShares:
+          type:
+            - string
+            - "null"
+        availableLiquidity:
+          type:
+            - string
+            - "null"
+        depositCapHeadroom:
+          type:
+            - string
+            - "null"
+        maxWithdrawable:
+          type:
+            - string
+            - "null"
+        isLiquidityExceeded:
+          type: boolean
+        networkFee:
+          type:
+            - string
+            - "null"
+        ledger:
+          type: integer
+        recommendedMinimum:
+          type: string
+        recommendedMaximum:
+          type: string
+        slippageBps:
+          type: integer
+          minimum: 0
+          maximum: 500
     SubmitRequest:
       type: object
       required:
@@ -1716,6 +1780,10 @@ components:
           type: string
           pattern: ^\d+(\.\d{1,7})?$
           description: Required for a withdraw_assets quote.
+        slippageBps:
+          type: integer
+          minimum: 0
+          maximum: 500
     KeeperHealthResponse:
       type: object
       required:

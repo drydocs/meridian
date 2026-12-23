@@ -71,7 +71,14 @@ vi.mock("@meridian/stellar-sdk-helpers", async (importOriginal) => ({
           : action === "withdraw_assets"
             ? "5"
             : undefined,
-      fee: "100",
+      grossAssets: "5",
+      performanceFee: "0.1",
+      treasuryShares: "0.05",
+      availableLiquidity: "10",
+      depositCapHeadroom: null,
+      maxWithdrawable: "10",
+      isLiquidityExceeded: false,
+      networkFee: null,
       ledger: 123,
       recommendedMinimum:
         action === "deposit"
@@ -906,6 +913,34 @@ describe("handleQuoteRequest", () => {
       walletAddress: PUBKEY,
       vaultId: "blend-usdc-fixed",
       shares: "5",
+    });
+
+    it("passes the selected slippage to the server quote", async () => {
+      const result = await handleQuoteRequest({
+        action: "deposit",
+        walletAddress: PUBKEY,
+        vaultId: "blend-usdc-fixed",
+        amount: "10",
+        slippageBps: 100,
+      });
+
+      expect(result.status).toBe(200);
+      expect(quoteVaultAction).toHaveBeenCalledWith(
+        expect.objectContaining({ slippageBps: 100 })
+      );
+    });
+
+    it("rejects quote slippage above 500 bps", async () => {
+      const result = await handleQuoteRequest({
+        action: "deposit",
+        walletAddress: PUBKEY,
+        vaultId: "blend-usdc-fixed",
+        amount: "10",
+        slippageBps: 501,
+      });
+
+      expect(result.status).toBe(400);
+      expect(quoteVaultAction).not.toHaveBeenCalled();
     });
 
     expect(result.status).toBe(200);
