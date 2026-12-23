@@ -13,7 +13,10 @@ import {
   createUpstashPositionSnapshotStore,
   HEALTH_CHECK_TIMEOUT_MS,
 } from "@meridian/stellar-sdk-helpers";
-import type { PositionSnapshotStore } from "@meridian/stellar-sdk-helpers";
+import type {
+  PositionSnapshotStore,
+  SorobanRpcEndpointStatus,
+} from "@meridian/stellar-sdk-helpers";
 import type { RouteResult } from "./types";
 
 export const READINESS_TIMEOUT_MS = 1_900;
@@ -42,7 +45,10 @@ export interface ReadinessBody {
   version: string;
   build: HealthBuildMetadata;
   dependencies: {
-    sorobanRpc: HealthCheck<{ latestLedger: number }>;
+    sorobanRpc: HealthCheck<{
+      latestLedger: number;
+      endpoints?: SorobanRpcEndpointStatus[];
+    }>;
     upstashRedis: HealthCheck;
     positionSnapshots: HealthCheck<{
       mode: "persistent" | "in-memory";
@@ -54,7 +60,10 @@ export interface ReadinessBody {
 }
 
 interface ReadinessProbes {
-  sorobanRpc(): Promise<{ latestLedger: number }>;
+  sorobanRpc(): Promise<{
+    latestLedger: number;
+    endpoints?: SorobanRpcEndpointStatus[];
+  }>;
   upstashRedis(): Promise<void>;
   positionSnapshots(): Promise<{
     mode: "persistent" | "in-memory";
@@ -130,7 +139,8 @@ function defaultProbes(
 ): ReadinessProbes {
   const redis = redisCredentials(env);
   return {
-    sorobanRpc: () => checkSorobanRpcHealth(APP_NETWORK.rpcUrl),
+    sorobanRpc: () =>
+      checkSorobanRpcHealth(APP_NETWORK.rpcUrls ?? APP_NETWORK.rpcUrl),
     upstashRedis: () => {
       if (!redis.configured) {
         if (!isDeployed(env) && !redis.partiallyConfigured) {
@@ -203,6 +213,7 @@ function cacheKey(
       JSON.stringify([
         APP_NETWORK.network,
         APP_NETWORK.rpcUrl,
+        APP_NETWORK.rpcUrls ?? [],
         redis.url ?? "",
         redis.token ?? "",
         redis.configured,
