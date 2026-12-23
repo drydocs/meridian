@@ -49,7 +49,7 @@ meridian/
 │   │       └── services/vaults.ts
 │   │
 │   ├── docs/                     # Documentation site (VitePress)
-│   ├── landing/                  # Static landing page
+│   ├── landing/                  # Static landing page (en, fr), rendered by build.mjs
 │   └── strategies/               # Strategies simulation and visualization dashboard
 │
 ├── packages/
