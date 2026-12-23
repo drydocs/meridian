@@ -379,6 +379,20 @@ export function formatAlertMessage(
       };
       return `[meridian] ${vaultId}: migration cooldown started for ${shortAddr(newAdapter)} at ${at} (earliest completion ledger ${earliestLedger})`;
     }
+    case "op_set": {
+      const { operator } = action.payload as { operator: string | null };
+      return operator
+        ? `[meridian] ${vaultId}: operator set to ${shortAddr(operator)} at ${at}`
+        : `[meridian] ${vaultId}: operator cleared at ${at}`;
+    }
+    case "adpt_appr": {
+      const { adapter } = action.payload as { adapter: string };
+      return `[meridian] ${vaultId}: adapter ${shortAddr(adapter)} approved for operator migrations at ${at}`;
+    }
+    case "adpt_rev": {
+      const { adapter } = action.payload as { adapter: string };
+      return `[meridian] ${vaultId}: adapter ${shortAddr(adapter)} revoked from operator migrations at ${at}`;
+    }
     case "mig_canc": {
       const { cancelledAdapter } = action.payload as {
         cancelledAdapter: string;
