@@ -1,5 +1,5 @@
 import type { VercelRequest, VercelResponse } from "@vercel/node";
-import { applyCors, checkRateLimit } from "../_lib/middleware.js";
+import { applyCors, checkRateLimit, sendResponse } from "../_lib/middleware.js";
 
 const MAX_BODY_BYTES = 8 * 1024;
 const MAX_REPORTS_PER_REQUEST = 5;
@@ -107,7 +107,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
   if (req.method !== "POST") {
     res.setHeader("Allow", "POST");
-    return res.status(405).json({ error: "Method not allowed" });
+    return sendResponse(req, res, 405, { error: "Method not allowed" });
   }
 
   try {
@@ -116,7 +116,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     if (!(await checkRateLimit(req, res, { bucket: "csp-report" }))) return;
   } catch {
     console.error("[csp-report] rate limit check failed");
-    return res.status(503).json({ error: "Report service unavailable" });
+    return sendResponse(req, res, 503, { error: "Report service unavailable" });
   }
 
   const [mediaType] =
@@ -127,12 +127,15 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     contentType !== "application/reports+json" &&
     contentType !== "application/json"
   ) {
-    return res.status(415).json({ error: "Unsupported media type" });
+    return sendResponse(req, res, 415, { error: "Unsupported media type" });
   }
 
   const contentLength = Number(headerValue(req.headers["content-length"]));
   if (Number.isFinite(contentLength) && contentLength > MAX_BODY_BYTES) {
-    return res.status(413).json({ error: "Report payload too large" });
+    return sendResponse(req, res, 413, {
+      error: "Report payload too large",
+      code: "PAYLOAD_TOO_LARGE",
+    });
   }
 
   let body: string;
@@ -140,22 +143,25 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     body = await readRequestBody(req);
   } catch (error) {
     if (error instanceof PayloadTooLargeError) {
-      return res.status(413).json({ error: "Report payload too large" });
+      return sendResponse(req, res, 413, {
+        error: "Report payload too large",
+        code: "PAYLOAD_TOO_LARGE",
+      });
     }
     console.error("[csp-report] request body read failed");
-    return res.status(400).json({ error: "Invalid report payload" });
+    return sendResponse(req, res, 400, { error: "Invalid report payload" });
   }
 
   let parsed: unknown;
   try {
     parsed = JSON.parse(body);
   } catch {
-    return res.status(400).json({ error: "Invalid report payload" });
+    return sendResponse(req, res, 400, { error: "Invalid report payload" });
   }
 
   const reports = normalizeReports(parsed);
   if (!reports) {
-    return res.status(400).json({ error: "Invalid CSP report" });
+    return sendResponse(req, res, 400, { error: "Invalid CSP report" });
   }
 
   for (const report of reports) {

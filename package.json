@@ -5,6 +5,8 @@
   "scripts": {
     "preinstall": "node scripts/check-version.js",
     "dev": "turbo run dev",
+    "dev:setup": "tsx scripts/dev-setup.ts",
+    "smoke:local": "tsx scripts/smoke-local-dev.ts",
     "build": "turbo run build",
     "test": "turbo run test",
     "coverage": "turbo run coverage",
