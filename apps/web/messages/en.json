@@ -385,6 +385,7 @@
     "receipt": "Transaction receipt",
     "dismiss": "Dismiss receipt",
     "viewTx": "View tx",
+    "didNotFinish": "Transaction did not finish signing.",
     "viewAll": "View all activity",
     "actions": {
       "deposit": "Deposited",
@@ -392,6 +393,7 @@
     },
     "status": {
       "pending": "Pending",
+      "submitted": "Confirming",
       "confirmed": "Confirmed",
       "failed": "Failed"
     },
