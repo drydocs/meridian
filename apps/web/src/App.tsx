@@ -30,6 +30,12 @@ const NetworkMismatchBanner = lazy(() =>
   }))
 );
 
+const NotificationsPage = lazy(() =>
+  import("./pages/NotificationsPage").then((m) => ({
+    default: m.NotificationsPage,
+  }))
+);
+
 function NetworkMismatchGate() {
   const { connected, walletNetwork } = useWalletStore();
   if (!connected || walletNetwork === APP_NETWORK.network) return null;
@@ -320,6 +326,16 @@ export default function App() {
       </Suspense>
     ) : route === "dashboard" ? (
       <Dashboard online={online} />
+    ) : route === "notifications" ? (
+      <Suspense
+        fallback={
+          <div className="min-h-[100dvh] bg-night text-paper flex items-center justify-center">
+            <div className="h-8 w-8 animate-spin rounded-full border-2 border-emerald-500 border-t-transparent" />
+          </div>
+        }
+      >
+        <NotificationsPage />
+      </Suspense>
     ) : (
       <NotFound />
     );
