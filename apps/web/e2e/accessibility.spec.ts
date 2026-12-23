@@ -78,6 +78,21 @@ test.describe("Automated Accessibility Gate (#1305)", () => {
       await checkA11y(page, "Dashboard (risk disclosure modal open)");
     });
 
+    test("Dashboard — mobile wallet pairing dialog has zero critical or serious violations", async ({
+      page,
+      mockWalletConnect,
+    }) => {
+      await mockWalletConnect();
+      await page.goto("./");
+
+      await page.getByTestId("wallet-picker-toggle").click();
+      await page.getByTestId("wallet-picker-option-walletconnect").click();
+      await acknowledgeRiskDisclosure(page);
+
+      await expect(page.getByTestId("pairing-dialog")).toBeVisible();
+      await checkA11y(page, "Dashboard (mobile wallet pairing dialog open)");
+    });
+
     test("Dashboard — notification popover has zero critical or serious violations and is not clipped by the header pill", async ({
       page,
       mockWallet,
