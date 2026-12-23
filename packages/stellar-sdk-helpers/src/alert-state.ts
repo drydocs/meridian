@@ -16,7 +16,6 @@ import {
   isDeployedEnvironment,
   resolveUpstashConfig,
   upstashCommand,
-  withRaceTimeout,
 } from "@meridian/shared";
 import { type KeeperLogger } from "./keeper-retry";
 
@@ -185,8 +184,6 @@ export async function probeUpstashAlertStateStore(options: {
   fetchImpl?: typeof fetch;
   timeoutMs?: number;
 }): Promise<void> {
-  const url = options.url.replace(/\/+$/, "");
-  const fetchImpl = options.fetchImpl ?? fetch;
   const timeoutMs = options.timeoutMs ?? DEFAULT_STORE_TIMEOUT_MS;
   const nonce =
     typeof globalThis !== "undefined" && globalThis.crypto?.randomUUID
@@ -202,32 +199,14 @@ export async function probeUpstashAlertStateStore(options: {
   ].join(":");
   const value = `probe:${nonce}`;
 
+  const config = { url: options.url, token: options.token };
+  const commandOptions = {
+    timeoutMs,
+    ...(options.fetchImpl && { fetchImpl: options.fetchImpl }),
+  };
+
   async function command(args: (string | number)[]): Promise<unknown> {
-    const response = await withRaceTimeout(
-      () =>
-        fetchImpl(url, {
-          method: "POST",
-          headers: {
-            Authorization: `Bearer ${options.token}`,
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify(args),
-          signal: AbortSignal.timeout(timeoutMs),
-        }),
-      timeoutMs,
-      "Upstash Redis"
-    );
-    if (!response.ok) {
-      throw new Error(
-        `Upstash Redis request failed with HTTP ${response.status}`
-      );
-    }
-    const body = (await response.json()) as {
-      result?: unknown;
-      error?: string;
-    };
-    if (body.error) throw new Error(`Upstash Redis error: ${body.error}`);
-    return body.result ?? null;
+    return (await upstashCommand(config, args, commandOptions)) ?? null;
   }
 
   await command(["SET", key, value, "EX", 60]);
