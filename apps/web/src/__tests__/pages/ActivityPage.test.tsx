@@ -143,6 +143,38 @@ describe("ActivityPage", () => {
     expect(screen.queryAllByTestId("local-activity-item")).toHaveLength(0);
   });
 
+  it("applies date bounds as local calendar days", () => {
+    useActivityStore.setState({
+      activities: [
+        makeActivity({
+          id: "late",
+          timestamp: new Date(2026, 10, 15, 23, 30).toISOString(),
+        }),
+        makeActivity({
+          id: "early",
+          timestamp: new Date(2026, 10, 15, 0, 30).toISOString(),
+        }),
+        makeActivity({
+          id: "next",
+          timestamp: new Date(2026, 10, 16, 0, 30).toISOString(),
+        }),
+        makeActivity({
+          id: "prev",
+          timestamp: new Date(2026, 10, 14, 23, 30).toISOString(),
+        }),
+      ],
+    });
+    renderPage();
+
+    fireEvent.change(screen.getByLabelText("From date"), {
+      target: { value: "2026-11-15" },
+    });
+    fireEvent.change(screen.getByLabelText("To date"), {
+      target: { value: "2026-11-15" },
+    });
+    expect(screen.getAllByTestId("local-activity-item")).toHaveLength(2);
+  });
+
   it("paginates 25 items at a time with Load more", () => {
     useActivityStore.setState({
       activities: Array.from({ length: 30 }, (_, idx) =>

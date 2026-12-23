@@ -80,6 +80,20 @@ function shortPublicKey(publicKey: string): string {
   return `${publicKey.slice(0, 4)}-${publicKey.slice(-4)}`;
 }
 
+/**
+ * Converts a `YYYY-MM-DD` date input value into the start or end of that day
+ * in the local time zone, matching how row timestamps are displayed.
+ */
+function localDayBound(value: string, endOfDay: boolean): number | null {
+  const [year, month, day] = value.split("-").map(Number);
+  if (!year || !month || !day) return null;
+  const date = endOfDay
+    ? new Date(year, month - 1, day, 23, 59, 59, 999)
+    : new Date(year, month - 1, day, 0, 0, 0, 0);
+  const ms = date.getTime();
+  return Number.isFinite(ms) ? ms : null;
+}
+
 export function ActivityPage() {
   const { t, i18n } = useTranslation();
   const publicKey = useWalletStore((state) => state.publicKey);
@@ -124,8 +138,8 @@ export function ActivityPage() {
   }, [accountActivities]);
 
   const filteredActivities = useMemo(() => {
-    const fromMs = fromDate ? Date.parse(`${fromDate}T00:00:00.000Z`) : null;
-    const toMs = toDate ? Date.parse(`${toDate}T23:59:59.999Z`) : null;
+    const fromMs = fromDate ? localDayBound(fromDate, false) : null;
+    const toMs = toDate ? localDayBound(toDate, true) : null;
 
     return accountActivities.filter((item) => {
       if (actionFilter !== "all" && item.action !== actionFilter) return false;
