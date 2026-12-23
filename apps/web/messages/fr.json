@@ -292,6 +292,10 @@
       "paused": "En pause",
       "adapter": "Adaptateur",
       "migrate": "Migration",
+      "beginMigration": "Début de migration",
+      "cancelMigration": "Migration annulée",
+      "rescueToken": "Récupération de jetons",
+      "setDepositCap": "Plafond de dépôt",
       "transferAdmin": "Transférer l'admin",
       "acceptAdmin": "Accepter l'admin"
     },
