@@ -369,8 +369,7 @@ export function buildRunReport(input: BuildRunReportInput): RunReport {
     deposits: input.eventCounts.deposits,
     withdrawals: input.eventCounts.withdrawals,
     priceFeedMisses: input.eventCounts.priceFeedMisses,
-    carriedForwardPriceLookups:
-      input.result.carriedForwardPriceLookups ?? 0,
+    carriedForwardPriceLookups: input.result.carriedForwardPriceLookups ?? 0,
   };
 
   const finalState = buildFinalState(scenario, input.result, quoteAsset);

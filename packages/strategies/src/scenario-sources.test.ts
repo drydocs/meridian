@@ -539,10 +539,7 @@ describe("scenario-sources resolver (#1025)", () => {
     });
 
     expect(() =>
-      resolved.prices.getSpotPrice(
-        "USDC",
-        Date.parse("2024-01-01T01:30:00Z")
-      )
+      resolved.prices.getSpotPrice("USDC", Date.parse("2024-01-01T01:30:00Z"))
     ).toThrow("maxCarryForwardMs");
   });
 
