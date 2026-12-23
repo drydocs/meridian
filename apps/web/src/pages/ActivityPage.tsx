@@ -110,6 +110,7 @@ export function ActivityPage() {
   const [vaultFilter, setVaultFilter] = useState<string>("all");
   const [fromDate, setFromDate] = useState<string>("");
   const [toDate, setToDate] = useState<string>("");
+  const [confirmingClear, setConfirmingClear] = useState(false);
   const [visibleCount, setVisibleCount] = useState<number>(PAGE_SIZE);
 
   const toggleLanguage = useCallback(() => {
@@ -434,13 +435,40 @@ export function ActivityPage() {
                       total: filteredActivities.length,
                     })}
                   </span>
-                  <button
-                    type="button"
-                    onClick={() => clearForAccount(publicKey)}
-                    className="inline-flex min-h-11 items-center text-xs text-red-300 hover:text-red-200 focus-visible:ring-2 focus-visible:ring-red-400 focus-visible:outline-none rounded"
-                  >
-                    {t("activity.page.clearHistory")}
-                  </button>
+                  {confirmingClear ? (
+                    <div
+                      role="alertdialog"
+                      aria-label={t("activity.page.clearHistoryPrompt")}
+                      className="flex flex-wrap items-center gap-2"
+                    >
+                      <span>{t("activity.page.clearHistoryPrompt")}</span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          clearForAccount(publicKey);
+                          setConfirmingClear(false);
+                        }}
+                        className="inline-flex min-h-11 items-center rounded px-2 text-xs font-semibold text-red-300 hover:text-red-200 focus-visible:ring-2 focus-visible:ring-red-400 focus-visible:outline-none"
+                      >
+                        {t("activity.page.clearHistoryConfirm")}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmingClear(false)}
+                        className="inline-flex min-h-11 items-center rounded px-2 text-xs text-gray-300 hover:text-paper focus-visible:ring-2 focus-visible:ring-emerald-400 focus-visible:outline-none"
+                      >
+                        {t("activity.page.clearHistoryCancel")}
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setConfirmingClear(true)}
+                      className="inline-flex min-h-11 items-center text-xs text-red-300 hover:text-red-200 focus-visible:ring-2 focus-visible:ring-red-400 focus-visible:outline-none rounded"
+                    >
+                      {t("activity.page.clearHistory")}
+                    </button>
+                  )}
                 </div>
               )}
             </section>

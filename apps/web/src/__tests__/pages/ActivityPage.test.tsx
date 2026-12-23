@@ -175,6 +175,23 @@ describe("ActivityPage", () => {
     expect(screen.getAllByTestId("local-activity-item")).toHaveLength(2);
   });
 
+  it("asks for confirmation before clearing history", () => {
+    useActivityStore.setState({
+      activities: [makeActivity({ id: "keep", publicKey: KEY })],
+    });
+    renderPage();
+
+    fireEvent.click(screen.getByRole("button", { name: "Clear history" }));
+    expect(useActivityStore.getState().activities).toHaveLength(1);
+
+    fireEvent.click(screen.getByRole("button", { name: "Keep history" }));
+    expect(useActivityStore.getState().activities).toHaveLength(1);
+
+    fireEvent.click(screen.getByRole("button", { name: "Clear history" }));
+    fireEvent.click(screen.getByRole("button", { name: "Yes, delete" }));
+    expect(useActivityStore.getState().activities).toHaveLength(0);
+  });
+
   it("paginates 25 items at a time with Load more", () => {
     useActivityStore.setState({
       activities: Array.from({ length: 30 }, (_, idx) =>
