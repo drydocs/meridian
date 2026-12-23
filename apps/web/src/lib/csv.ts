@@ -5,7 +5,7 @@ const FORMULA_PREFIX = /^[=+\-@]/;
 function serializeCell(cell: CsvCell): string {
   if (cell === null || cell === undefined) return "";
   let value = String(cell);
-  if (FORMULA_PREFIX.test(value)) {
+  if (typeof cell === "string" && FORMULA_PREFIX.test(value)) {
     value = `'${value}`;
   }
   if (/[",\r\n]/.test(value)) {
@@ -15,7 +15,7 @@ function serializeCell(cell: CsvCell): string {
 }
 
 /**
- * Serializes a 2D array of rows into RFC 4180 CSV text, neutralizing cells
+ * Serializes a 2D array of rows into RFC 4180 CSV text, neutralizing string cells
  * starting with `=`, `+`, `-`, or `@` with a leading single quote to prevent
  * spreadsheet formula injection.
  */

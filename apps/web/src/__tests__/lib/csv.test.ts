@@ -21,4 +21,12 @@ describe("toCsv", () => {
     const csv = toCsv([["=SUM(A1:A2)", "+1+2", "-3", "@cmd", "safe=value"]]);
     expect(csv).toBe("'=SUM(A1:A2),'+1+2,'-3,'@cmd,safe=value");
   });
+
+  it("leaves negative numeric cells unescaped", () => {
+    expect(toCsv([[-5.25, -1, 0]])).toBe("-5.25,-1,0");
+  });
+
+  it("escapes a string cell starting with = but not a number", () => {
+    expect(toCsv([["=1+1", -2]])).toBe("'=1+1,-2");
+  });
 });
