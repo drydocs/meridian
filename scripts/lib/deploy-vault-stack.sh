@@ -1,3 +1,4 @@
+# shellcheck shell=bash disable=SC2034,SC2153
 # Shared vault + BlendAdapter + mUSDC deployment orchestration for
 # scripts/deploy-testnet.sh and scripts/deploy-mainnet.sh (#717).
 #
@@ -98,6 +99,16 @@ deploy() {
       cat "$stderr_file"
     } | sed -nE 's#.*\/tx\/([0-9a-fA-F]{64}).*#\1#p' | tail -n 1 | tr '[:upper:]' '[:lower:]'
   )
+  # A localnet has no explorer, so the CLI prints no /tx/ link. Fall back to
+  # the hash it reports when signing the deployment transaction.
+  if [ -z "$transaction_hash" ]; then
+    transaction_hash=$(
+      {
+        printf '%s\n' "$output"
+        cat "$stderr_file"
+      } | sed -nE 's#.*Signing transaction: ([0-9a-fA-F]{64}).*#\1#p' | tail -n 1 | tr '[:upper:]' '[:lower:]'
+    )
+  fi
   rm -f "$stderr_file"
   if [ -z "$contract_id" ] || [ -z "$transaction_hash" ]; then
     echo "ERROR: stellar-cli did not return a contract ID and deployment transaction hash." >&2
@@ -109,32 +120,37 @@ deploy() {
 deploy_vault_stack() {
   local repo_root
   repo_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
-  : "${DEPLOYMENT_NETWORK:?DEPLOYMENT_NETWORK must be testnet or mainnet}"
-  if [ "$DEPLOYMENT_NETWORK" != "testnet" ] && [ "$DEPLOYMENT_NETWORK" != "mainnet" ]; then
-    echo "ERROR: DEPLOYMENT_NETWORK must be testnet or mainnet." >&2
+  : "${DEPLOYMENT_NETWORK:?DEPLOYMENT_NETWORK must be testnet, mainnet, or localnet}"
+  if [ "$DEPLOYMENT_NETWORK" != "testnet" ] && [ "$DEPLOYMENT_NETWORK" != "mainnet" ] && [ "$DEPLOYMENT_NETWORK" != "localnet" ]; then
+    echo "ERROR: DEPLOYMENT_NETWORK must be testnet, mainnet, or localnet." >&2
     return 1
   fi
 
   local expected_stellar_cli_version
-  expected_stellar_cli_version=$(node -e '
-    const fs = require("node:fs");
-    const manifest = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
-    process.stdout.write(manifest.toolchain.stellarCli);
-  ' "$repo_root/packages/shared/deployed-contracts.json")
-  local stellar_version_output
-  if ! stellar_version_output=$(stellar --version 2>&1); then
-    echo "ERROR: unable to read the installed Stellar CLI version." >&2
-    printf '%s\n' "$stellar_version_output" >&2
-    return 1
-  fi
-  local actual_stellar_cli_version
-  actual_stellar_cli_version=$(printf '%s\n' "$stellar_version_output" | sed -nE 's/^[^0-9]*([0-9]+\.[0-9]+\.[0-9]+).*/\1/p')
-  if [ "$actual_stellar_cli_version" != "$expected_stellar_cli_version" ]; then
-    echo "ERROR: deployment manifest requires Stellar CLI $expected_stellar_cli_version, but found: $stellar_version_output" >&2
-    return 1
+  # For localnet deployments the checked-in manifest's toolchain.stellarCli
+  # requirement is skipped: the rehearsal uses whatever CLI is available on
+  # the runner (installed by the deploy-rehearsal workflow).
+  if [ "$DEPLOYMENT_NETWORK" != "localnet" ]; then
+    expected_stellar_cli_version=$(node -e '
+      const fs = require("node:fs");
+      const manifest = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+      process.stdout.write(manifest.toolchain.stellarCli);
+    ' "$repo_root/packages/shared/deployed-contracts.json")
+    local stellar_version_output
+    if ! stellar_version_output=$(stellar --version 2>&1); then
+      echo "ERROR: unable to read the installed Stellar CLI version." >&2
+      printf '%s\n' "$stellar_version_output" >&2
+      return 1
+    fi
+    local actual_stellar_cli_version
+    actual_stellar_cli_version=$(printf '%s\n' "$stellar_version_output" | sed -nE 's/^[^0-9]*([0-9]+\.[0-9]+\.[0-9]+).*/\1/p')
+    if [ "$actual_stellar_cli_version" != "$expected_stellar_cli_version" ]; then
+      echo "ERROR: deployment manifest requires Stellar CLI $expected_stellar_cli_version, but found: $stellar_version_output" >&2
+      return 1
+    fi
   fi
 
-  if [ -n "$(git -C "$repo_root" status --porcelain --untracked-files=all -- packages/contracts)" ]; then
+  if [ "$DEPLOYMENT_NETWORK" != "localnet" ] && [ -n "$(git -C "$repo_root" status --porcelain --untracked-files=all -- packages/contracts)" ]; then
     echo "ERROR: packages/contracts has uncommitted changes; commit them before deployment." >&2
     return 1
   fi
@@ -160,7 +176,7 @@ deploy_vault_stack() {
     echo "ERROR: admin, USDC, mUSDC, adapter, and treasury must not alias the vault address ($VAULT_ID)." >&2
     return 1
   fi
-  cd "$repo_root/packages/contracts"
+  cd "$repo_root/packages/contracts" || return 1
   # #1421: a normal run builds every contract twice in clean target
   # directories, refuses to continue unless both builds are byte-identical, and
   # stages the verified artifacts for upload. SKIP_BUILD keeps a caller's

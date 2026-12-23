@@ -4,7 +4,7 @@ import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import {
-  DEPLOYMENT_NETWORKS,
+  DEPLOYMENT_SCRIPT_NETWORKS,
   deploymentManifestSchema,
   recordNetworkAdapter,
   replaceNetworkDeployment,
@@ -25,6 +25,7 @@ const MANIFEST_PATH = join(
 export interface WriteManifestDeps {
   readManifest: () => DeploymentManifest;
   writeManifest: (manifest: DeploymentManifest) => void;
+  writeLocalnetDeployment?: (deployment: NetworkDeployment) => void;
   getSourceCommit: () => string;
   assertCleanContracts: () => void;
 }
@@ -84,6 +85,27 @@ function defaultDeps(manifestPath = MANIFEST_PATH): WriteManifestDeps {
       });
       renameSync(temporaryPath, manifestPath);
     },
+    // localnet writes only to $MANIFEST_OUT (defaults to a separate file) and
+    // never touches the checked-in deployed-contracts.json, so the deploy
+    // rehearsal CI can verify the manifest pipeline without dirtying the tree.
+    writeLocalnetDeployment: (deployment) => {
+      const outputPath =
+        process.env.MANIFEST_OUT ??
+        join(
+          REPO_ROOT,
+          "packages",
+          "shared",
+          "deployed-contracts.localnet.json"
+        );
+      const temporaryPath = outputPath + "." + process.pid + ".tmp";
+      writeFileSync(
+        temporaryPath,
+        JSON.stringify({ network: "localnet", deployment }, null, 2) + "\n",
+        { mode: 0o644 }
+      );
+      renameSync(temporaryPath, outputPath);
+      console.log("Wrote localnet deployment manifest: " + outputPath);
+    },
     getSourceCommit: () => git(["rev-parse", "HEAD"]),
     assertCleanContracts: () => {
       const dirtyContracts = git([
@@ -105,7 +127,10 @@ function defaultDeps(manifestPath = MANIFEST_PATH): WriteManifestDeps {
 export function runWriteDeploymentManifest(
   argv: string[],
   deps: WriteManifestDeps = defaultDeps()
-): { network: DeploymentNetwork; manifest: DeploymentManifest } {
+): {
+  network: DeploymentNetwork | "localnet";
+  manifest: DeploymentManifest | null;
+} {
   const { values } = parseCliArgs(argv);
 
   function required(name: keyof typeof values): string {
@@ -118,10 +143,15 @@ export function runWriteDeploymentManifest(
   }
 
   const networkValue = required("network");
-  if (!DEPLOYMENT_NETWORKS.includes(networkValue as DeploymentNetwork)) {
+  if (
+    !DEPLOYMENT_SCRIPT_NETWORKS.includes(
+      networkValue as (typeof DEPLOYMENT_SCRIPT_NETWORKS)[number]
+    )
+  ) {
     throw new Error("Unsupported network: " + networkValue);
   }
-  const network = networkValue as DeploymentNetwork;
+  const network = networkValue as (typeof DEPLOYMENT_SCRIPT_NETWORKS)[number];
+  const isLocalnet = network === "localnet";
 
   const isRecordAdapter = Boolean(values["record-adapter"]);
   const activeAdapterTarget = values["set-active-adapter"]?.trim();
@@ -132,9 +162,15 @@ export function runWriteDeploymentManifest(
     );
   }
 
-  const manifest = deps.readManifest();
+  if (isLocalnet && (isRecordAdapter || activeAdapterTarget)) {
+    throw new Error(
+      "--record-adapter and --set-active-adapter are not supported on localnet"
+    );
+  }
 
-  if (activeAdapterTarget) {
+  const manifest = isLocalnet ? null : deps.readManifest();
+
+  if (activeAdapterTarget && manifest && network !== "localnet") {
     const ledgerRaw = required("ledger");
     if (!/^\d+$/.test(ledgerRaw)) {
       throw new Error("Invalid --ledger value: " + ledgerRaw);
@@ -150,10 +186,14 @@ export function runWriteDeploymentManifest(
     return { network, manifest: updated };
   }
 
-  deps.assertCleanContracts();
-  const sourceCommit = deps.getSourceCommit();
+  // The localnet rehearsal builds from local state and writes a separate file,
+  // so it skips the clean-contracts check and records a fixed source commit.
+  if (!isLocalnet) {
+    deps.assertCleanContracts();
+  }
+  const sourceCommit = isLocalnet ? "localnet" : deps.getSourceCommit();
 
-  if (isRecordAdapter) {
+  if (isRecordAdapter && manifest && network !== "localnet") {
     const current = manifest.contracts[network];
     const vaultAddress =
       values["vault-address"]?.trim() || current.vault.address;
@@ -313,6 +353,14 @@ export function runWriteDeploymentManifest(
     adapterHistory: [],
   };
 
+  if (!manifest || network === "localnet") {
+    if (!deps.writeLocalnetDeployment) {
+      throw new Error("localnet output is not configured");
+    }
+    deps.writeLocalnetDeployment(deployment);
+    return { network: "localnet", manifest: null };
+  }
+
   const updated = replaceNetworkDeployment(manifest, network, deployment);
   deps.writeManifest(updated);
   return { network, manifest: updated };
@@ -320,9 +368,11 @@ export function runWriteDeploymentManifest(
 
 function main(): void {
   const { network } = runWriteDeploymentManifest(process.argv.slice(2));
-  console.log(
-    "Updated deployment manifest for " + network + ": " + MANIFEST_PATH
-  );
+  if (network !== "localnet") {
+    console.log(
+      "Updated deployment manifest for " + network + ": " + MANIFEST_PATH
+    );
+  }
 }
 
 const isMain =
