@@ -27,17 +27,25 @@ import {
   validateDriftRebalanceConfig,
   type DriftRebalanceConfig,
 } from "./drift-rebalancer";
+import {
+  buildMemberDependencyMap,
+  type MemberDependency,
+  type NormalizedMemberDependency,
+} from "./dependency-cascade";
 
 /**
  * A member of a composed strategy. `allocation` is the fraction of the
  * composition's starting capital assigned to the member; allocations must
  * sum to one. Each member owns its strategy instance and its strategy config.
+ * Optional `dependsOn` declarations record upstream members this member relies
+ * on for dependency failure cascade analysis.
  */
 export interface ComposedStrategyMember<TConfig = unknown> {
   readonly id: string;
   readonly strategy: Strategy<TConfig>;
   readonly allocation: FixedPointDecimal;
   readonly config: TConfig;
+  readonly dependsOn?: readonly MemberDependency[] | undefined;
 }
 
 interface InitializedMember {
@@ -80,6 +88,10 @@ export class ComposedStrategy implements Strategy<unknown> {
     readonly id: string;
     readonly allocation: FixedPointDecimal;
   }[];
+  readonly memberDependencies: ReadonlyMap<
+    string,
+    readonly NormalizedMemberDependency[]
+  >;
   readonly #members: readonly InitializedMember[];
   readonly #constraintConfig: CompositionConstraintConfig | undefined;
   readonly #driftConfig: DriftRebalanceConfig | undefined;
@@ -139,6 +151,7 @@ export class ComposedStrategy implements Strategy<unknown> {
       id,
       allocation,
     }));
+    this.memberDependencies = buildMemberDependencyMap(members);
     this.#constraintConfig = constraintConfig;
     this.#driftConfig = driftConfig;
   }
@@ -370,6 +383,7 @@ export class ComposedStrategy implements Strategy<unknown> {
 }
 
 export * from "./backtest-runner";
+export * from "./dependency-cascade";
 export * from "./drift-rebalancer";
 
 class MemberPortfolioView implements PortfolioView, VenuePortfolioView {
