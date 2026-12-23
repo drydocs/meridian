@@ -28,6 +28,9 @@ vi.mock("@meridian/stellar-sdk-helpers", async (importOriginal) => ({
   TransactionExpiredError: (
     await importOriginal<typeof import("@meridian/stellar-sdk-helpers")>()
   ).TransactionExpiredError,
+  KNOWN_POOLS: (
+    await importOriginal<typeof import("@meridian/stellar-sdk-helpers")>()
+  ).KNOWN_POOLS,
   buildDepositTx: vi.fn(async () => ({
     xdr: "DEPOSIT_XDR",
     fee: "100",
@@ -667,6 +670,50 @@ describe("handleSetPausedRequest", () => {
       true,
       expect.anything()
     );
+  });
+
+  it("returns 404 for an unknown vault id", async () => {
+    const result = await handleSetPausedRequest({
+      walletAddress: PUBKEY,
+      vault: "unknown-vault",
+      paused: true,
+    });
+    expect(result.status).toBe(404);
+    expect(buildSetPausedTx).not.toHaveBeenCalled();
+  });
+
+  it("defaults to the sole Meridian vault when vault is omitted and returns 400 when multiple exist", async () => {
+    const single = await handleSetPausedRequest({
+      walletAddress: PUBKEY,
+      paused: true,
+    });
+    expect(single.status).toBe(200);
+    expect(buildSetPausedTx).toHaveBeenCalledWith(
+      "meridian-usdc",
+      PUBKEY,
+      true,
+      expect.anything()
+    );
+
+    const { KNOWN_POOLS } = await import("@meridian/stellar-sdk-helpers");
+    const base = KNOWN_POOLS.mainnet["meridian-usdc"]!;
+    KNOWN_POOLS.mainnet["meridian-eurc"] = {
+      ...base,
+      id: "meridian-eurc",
+      asset: "EURC",
+      contractId: "CEURCAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+    };
+    try {
+      vi.mocked(buildSetPausedTx).mockClear();
+      const multi = await handleSetPausedRequest({
+        walletAddress: PUBKEY,
+        paused: true,
+      });
+      expect(multi.status).toBe(400);
+      expect(buildSetPausedTx).not.toHaveBeenCalled();
+    } finally {
+      delete KNOWN_POOLS.mainnet["meridian-eurc"];
+    }
   });
 
   it("hides builder errors from the caller while retaining them for logging", async () => {

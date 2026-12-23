@@ -7,6 +7,7 @@ vi.mock("@meridian/api-core", async (importOriginal) => {
   return {
     ...actual,
     handleGetAdminHistory: vi.fn(),
+    handleGetCoordinatorVaults: vi.fn(),
     handleGetPublicVaultState: vi.fn(),
     handleGetVaults: vi.fn(),
   };
@@ -14,6 +15,7 @@ vi.mock("@meridian/api-core", async (importOriginal) => {
 
 import {
   handleGetAdminHistory,
+  handleGetCoordinatorVaults,
   handleGetPublicVaultState,
   handleGetVaults,
 } from "@meridian/api-core";
@@ -26,7 +28,45 @@ function buildApp() {
 
 beforeEach(() => vi.clearAllMocks());
 
+describe("GET /api/v1/vaults?view=list", () => {
+  it("lists configured Meridian vaults without a session", async () => {
+    const body = {
+      vaults: [{ id: "meridian-usdc", asset: "USDC", contractId: "CVAULT" }],
+    };
+    vi.mocked(handleGetCoordinatorVaults).mockReturnValue({
+      status: 200,
+      body,
+    });
+
+    const res = await buildApp().inject({
+      method: "GET",
+      url: "/api/v1/vaults?view=list",
+    });
+
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toEqual(body);
+    expect(handleGetCoordinatorVaults).toHaveBeenCalledTimes(1);
+    expect(handleGetVaults).not.toHaveBeenCalled();
+  });
+});
+
 describe("GET /api/v1/vaults?view=state", () => {
+  it("forwards the vault query parameter to the handler", async () => {
+    const body = { adapterId: "CADAPTER", paused: false };
+    vi.mocked(handleGetPublicVaultState).mockResolvedValue({
+      status: 200,
+      body,
+    });
+
+    const res = await buildApp().inject({
+      method: "GET",
+      url: "/api/v1/vaults?view=state&vault=meridian-usdc",
+    });
+
+    expect(res.statusCode).toBe(200);
+    expect(handleGetPublicVaultState).toHaveBeenCalledWith("meridian-usdc");
+  });
+
   it("serves the coordinator vault state without a session", async () => {
     const body = { adapterId: "CADAPTER", paused: false };
     vi.mocked(handleGetPublicVaultState).mockResolvedValue({
@@ -66,15 +106,20 @@ describe("GET /api/v1/vaults?view=history", () => {
     expect(handleGetAdminHistory).toHaveBeenCalledWith("meridian-usdc", "abc");
   });
 
-  it("returns 400 without calling the handler when vaultId is missing", async () => {
+  it("forwards undefined when vault is omitted so the handler applies single-vault fallback or 400", async () => {
+    vi.mocked(handleGetAdminHistory).mockResolvedValue({
+      status: 400,
+      body: { error: "vault is required" },
+    });
+
     const res = await buildApp().inject({
       method: "GET",
       url: "/api/v1/vaults?view=history",
     });
 
     expect(res.statusCode).toBe(400);
-    expect(res.json()).toEqual({ error: "vaultId is required" });
-    expect(handleGetAdminHistory).not.toHaveBeenCalled();
+    expect(res.json()).toEqual({ error: "vault is required" });
+    expect(handleGetAdminHistory).toHaveBeenCalledWith(undefined, undefined);
   });
 
   it("rejects a repeated cursor without calling the handler", async () => {

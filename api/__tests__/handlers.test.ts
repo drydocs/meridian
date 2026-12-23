@@ -1104,14 +1104,44 @@ describe("GET /api/v1/vaults?view=state and ?view=history", () => {
     expect(verifyAdminMock).not.toHaveBeenCalled();
   });
 
-  it("requires a vaultId for the history view", async () => {
+  it("resolves to the sole configured vault when vault is omitted on the history view", async () => {
     const res = makeRes();
     await vaultsHandler(
       fakeReq({ method: "GET", query: { view: "history" } }),
       res
     );
-    expect(res.statusCode).toBe(400);
-    expectErrorResponse(res, "vaultId is required");
+    expect(res.statusCode).toBe(200);
+    expect(res.body).toMatchObject({ vaultId: "meridian-usdc" });
+  });
+
+  it("returns 404 for an unknown vault on the history view", async () => {
+    const res = makeRes();
+    await vaultsHandler(
+      fakeReq({
+        method: "GET",
+        query: { view: "history", vault: "unknown-vault" },
+      }),
+      res
+    );
+    expect(res.statusCode).toBe(404);
+  });
+
+  it("lists configured Meridian vaults for view=list", async () => {
+    const res = makeRes();
+    await vaultsHandler(
+      fakeReq({ method: "GET", query: { view: "list" } }),
+      res
+    );
+    expect(res.statusCode).toBe(200);
+    expect(res.body).toEqual({
+      vaults: expect.arrayContaining([
+        expect.objectContaining({
+          id: "meridian-usdc",
+          asset: expect.any(String),
+          contractId: expect.any(String),
+        }),
+      ]),
+    });
   });
 
   it("rejects a repeated cursor for the history view", async () => {

@@ -4,9 +4,12 @@ import {
   getAdminActionHistoryPage,
 } from "@meridian/stellar-sdk-helpers";
 import { APP_NETWORK } from "@meridian/shared";
-import { KNOWN_POOLS } from "@meridian/stellar-sdk-helpers";
 import { deadlineResult, withUpstreamDeadline } from "./deadline";
 import { verifyAdmin } from "./admin-auth";
+import {
+  selectCoordinatorVault,
+  type CoordinatorVault,
+} from "./coordinator-vault";
 
 // Horizon cannot filter invoke_host_function operations by contract, so every
 // page is network-wide (200 operations) and filtered only after download.
@@ -16,12 +19,28 @@ import { verifyAdmin } from "./admin-auth";
 const ADMIN_HISTORY_MAX_PAGES = 5;
 const ADMIN_HISTORY_TIMEOUT_MS = 8_000;
 
-function historyContractId(vaultId: string): string | undefined {
-  const pools =
-    APP_NETWORK.network === "testnet"
-      ? KNOWN_POOLS.testnet
-      : KNOWN_POOLS.mainnet;
-  return pools[vaultId]?.contractId;
+function resolveHistoryVault(
+  vaultId: string | undefined
+): { ok: true; vault: CoordinatorVault } | { ok: false; result: RouteResult } {
+  const selected = selectCoordinatorVault(vaultId);
+  if (selected.ok) return selected;
+  const trimmed = typeof vaultId === "string" ? vaultId.trim() : "";
+  if (selected.status === 404 && trimmed) {
+    return {
+      ok: false,
+      result: {
+        status: 404,
+        body: {
+          error: "vault not found or missing contractId",
+          vaultId: trimmed,
+        },
+      },
+    };
+  }
+  return {
+    ok: false,
+    result: { status: selected.status, body: { error: selected.error } },
+  };
 }
 
 /**
@@ -30,20 +49,15 @@ function historyContractId(vaultId: string): string | undefined {
  * route serves.
  */
 export async function handleGetProtectedAdminHistory(
-  vaultId: string,
+  vaultId: string | undefined,
   authorization: string | undefined,
   cursor?: string
 ): Promise<RouteResult> {
-  const contractId = historyContractId(vaultId);
-  if (!contractId) {
-    return {
-      status: 404,
-      body: { error: "vault not found or missing contractId", vaultId },
-    };
-  }
-  const authError = await verifyAdmin(contractId, authorization);
+  const resolved = resolveHistoryVault(vaultId);
+  if (!resolved.ok) return resolved.result;
+  const authError = await verifyAdmin(resolved.vault.contractId, authorization);
   if (authError) return authError;
-  return handleGetAdminHistory(vaultId, cursor);
+  return handleGetAdminHistory(resolved.vault.id, cursor);
 }
 
 /**
@@ -51,18 +65,14 @@ export async function handleGetProtectedAdminHistory(
  * public status page reads it through `GET /api/v1/vaults?view=history`.
  */
 export async function handleGetAdminHistory(
-  vaultId: string,
+  vaultId: string | undefined,
   cursor?: string
 ): Promise<RouteResult> {
-  try {
-    const contractId = historyContractId(vaultId);
-    if (!contractId) {
-      return {
-        status: 404,
-        body: { error: "vault not found or missing contractId", vaultId },
-      };
-    }
+  const resolved = resolveHistoryVault(vaultId);
+  if (!resolved.ok) return resolved.result;
+  const { id: resolvedVaultId, contractId } = resolved.vault;
 
+  try {
     const { actions, nextCursor } = await withUpstreamDeadline(
       () =>
         getAdminActionHistoryPage(APP_NETWORK, contractId, {
@@ -77,7 +87,7 @@ export async function handleGetAdminHistory(
     return {
       status: 200,
       body: {
-        vaultId,
+        vaultId: resolvedVaultId,
         contractId,
         actions,
         nextCursor,
@@ -86,7 +96,10 @@ export async function handleGetAdminHistory(
     };
   } catch (err) {
     if (err instanceof InvalidAdminHistoryCursorError) {
-      return { status: 400, body: { error: err.message, vaultId } };
+      return {
+        status: 400,
+        body: { error: err.message, vaultId: resolvedVaultId },
+      };
     }
     return {
       ...deadlineResult(err, "Failed to fetch admin history"),

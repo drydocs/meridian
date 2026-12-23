@@ -30,7 +30,7 @@ import {
   verifyAdmin,
   verifyAdminChallenge,
 } from "./admin-auth";
-import { fetchVaultAdmin } from "@meridian/stellar-sdk-helpers";
+import { fetchVaultAdmin, KNOWN_POOLS } from "@meridian/stellar-sdk-helpers";
 
 // ---------------------------------------------------------------------------
 // Test helpers
@@ -81,9 +81,9 @@ async function buildValidToken(
   return `Bearer ${token}`;
 }
 
-// A contractId placeholder. It is only a parameter; the on-chain read is
-// mocked out through fetchVaultAdmin above.
-const CONTRACT_ID = "CBRAD5MD7CCXNXRLRGTRKG4NNZKR3N643VUEBNJGWB2L6KLZDLFWMXHQ";
+// Use the configured testnet coordinator vault contractId so tokens issued
+// by buildValidToken() are bound to the same contractId checked by verifyAdmin.
+const CONTRACT_ID = KNOWN_POOLS.testnet["meridian-usdc"]!.contractId;
 
 // ---------------------------------------------------------------------------
 // Set up environment and reset state between tests
@@ -508,5 +508,58 @@ describe("verifyAdmin", () => {
     expect(result.status).toBe(503);
     expect(elapsed).toBeLessThan(1_000);
     expect(neverResolvingFetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("binds challenge and session to the requested vault when multiple vaults exist", async () => {
+    const SECOND_CONTRACT_ID =
+      "CBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB";
+    const original = KNOWN_POOLS.testnet["meridian-usdc"]!;
+    KNOWN_POOLS.testnet["meridian-eurc"] = {
+      ...original,
+      id: "meridian-eurc",
+      asset: "EURC",
+      contractId: SECOND_CONTRACT_ID,
+    };
+
+    try {
+      // Missing vault returns 400 when multiple Meridian vaults exist.
+      const missing = await createAdminChallenge(ADMIN_ADDRESS);
+      expect(missing.status).toBe(400);
+
+      // Unknown vault returns 404.
+      const unknown = await createAdminChallenge(ADMIN_ADDRESS, {
+        vaultId: "does-not-exist",
+      });
+      expect(unknown.status).toBe(404);
+
+      // Challenge for the second vault checks the second vault's get_admin().
+      const challengeRes = await createAdminChallenge(ADMIN_ADDRESS, {
+        vaultId: "meridian-eurc",
+      });
+      expect(challengeRes.status).toBe(200);
+      const { challenge } = challengeRes.body as { challenge: string };
+
+      const verifyRes = await verifyAdminChallenge({
+        address: ADMIN_ADDRESS,
+        challenge,
+        signature: signChallenge(challenge),
+        vaultId: "meridian-eurc",
+      });
+      expect(verifyRes.status).toBe(200);
+      expect(fetchVaultAdmin).toHaveBeenCalledWith(
+        expect.objectContaining({ contractId: SECOND_CONTRACT_ID })
+      );
+
+      const { token } = verifyRes.body as { token: string };
+      // Valid for the second vault...
+      expect(
+        await verifyAdmin(SECOND_CONTRACT_ID, `Bearer ${token}`)
+      ).toBeNull();
+      // ...and rejected with 403 when presented to the first vault.
+      const wrongVault = await verifyAdmin(CONTRACT_ID, `Bearer ${token}`);
+      expect(wrongVault?.status).toBe(403);
+    } finally {
+      delete KNOWN_POOLS.testnet["meridian-eurc"];
+    }
   });
 });

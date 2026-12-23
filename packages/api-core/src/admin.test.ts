@@ -44,11 +44,14 @@ vi.mock("./admin-auth", () => ({
 }));
 
 import {
+  handleGetCoordinatorVaults,
   handleGetGovernanceState,
   handleGetKeeperHealth,
   handleGetPublicVaultState,
   handleGetTreasurySummary,
   handleGetVaultState,
+  resolveCoordinatorVault,
+  resolveCoordinatorVaults,
 } from "./admin";
 import { APP_NETWORK } from "@meridian/shared";
 import {
@@ -463,5 +466,92 @@ describe("handleGetTreasurySummary", () => {
     vi.mocked(fetchTreasurySummary).mockRejectedValueOnce(new Error("rpc"));
     const result = await handleGetTreasurySummary("Bearer valid-token");
     expect(result.status).toBe(503);
+  });
+});
+
+describe("multi-vault coordinator selection", () => {
+  const SECOND_CONTRACT_ID =
+    "CEURCAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
+
+  function withSecondMainnetVault<T>(fn: () => Promise<T> | T): Promise<T> {
+    const base = KNOWN_POOLS.mainnet["meridian-usdc"]!;
+    KNOWN_POOLS.mainnet["meridian-eurc"] = {
+      ...base,
+      id: "meridian-eurc",
+      asset: "EURC",
+      contractId: SECOND_CONTRACT_ID,
+    };
+    return Promise.resolve()
+      .then(fn)
+      .finally(() => {
+        delete KNOWN_POOLS.mainnet["meridian-eurc"];
+      });
+  }
+
+  it("lists all configured Meridian vaults and resolves individual vaults by id", async () => {
+    await withSecondMainnetVault(() => {
+      const vaults = resolveCoordinatorVaults();
+      expect(vaults).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ id: "meridian-usdc", asset: "USDC" }),
+          {
+            id: "meridian-eurc",
+            asset: "EURC",
+            contractId: SECOND_CONTRACT_ID,
+          },
+        ])
+      );
+      expect(resolveCoordinatorVault("meridian-eurc")).toEqual({
+        id: "meridian-eurc",
+        asset: "EURC",
+        contractId: SECOND_CONTRACT_ID,
+      });
+      expect(resolveCoordinatorVault("unknown")).toBeNull();
+
+      const listRes = handleGetCoordinatorVaults();
+      expect(listRes.status).toBe(200);
+      expect(listRes.body).toEqual({
+        vaults: expect.arrayContaining([
+          expect.objectContaining({ id: "meridian-usdc", asset: "USDC" }),
+          {
+            id: "meridian-eurc",
+            asset: "EURC",
+            contractId: SECOND_CONTRACT_ID,
+          },
+        ]),
+      });
+    });
+  });
+
+  it("requires vault id when multiple vaults exist and rejects unknown ids with 404", async () => {
+    await withSecondMainnetVault(async () => {
+      expect((await handleGetVaultState("Bearer valid-token")).status).toBe(
+        400
+      );
+      expect(
+        (await handleGetVaultState("Bearer valid-token", "unknown")).status
+      ).toBe(404);
+      expect((await handleGetPublicVaultState()).status).toBe(400);
+      expect((await handleGetPublicVaultState("unknown")).status).toBe(404);
+      expect(
+        (await handleGetGovernanceState("Bearer valid-token")).status
+      ).toBe(400);
+      expect(
+        (await handleGetTreasurySummary("Bearer valid-token")).status
+      ).toBe(400);
+
+      const state = await handleGetVaultState(
+        "Bearer valid-token",
+        "meridian-eurc"
+      );
+      expect(state.status).toBe(200);
+      expect(verifyAdmin).toHaveBeenCalledWith(
+        SECOND_CONTRACT_ID,
+        "Bearer valid-token"
+      );
+      expect(fetchCoordinatorState).toHaveBeenCalledWith(
+        expect.objectContaining({ contractId: SECOND_CONTRACT_ID })
+      );
+    });
   });
 });

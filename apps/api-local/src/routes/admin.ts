@@ -11,10 +11,19 @@ import {
 export const adminRoute: FastifyPluginAsync = async (app) => {
   app.post("/challenge", async (req, reply) => {
     const body = req.body as Record<string, unknown> | null | undefined;
+    const query = req.query as Record<string, string | string[] | undefined>;
     const address =
       typeof body?.address === "string" ? body.address : undefined;
     if (!address) return reply.code(400).send({ error: "address is required" });
-    const result = await createAdminChallenge(address);
+    const rawVault = body?.vault ?? body?.vaultId ?? query?.vault;
+    if (Array.isArray(rawVault)) {
+      return reply.code(400).send({ error: "Invalid vault" });
+    }
+    const vaultId = typeof rawVault === "string" ? rawVault : undefined;
+    const result =
+      vaultId !== undefined
+        ? await createAdminChallenge(address, { vaultId })
+        : await createAdminChallenge(address);
     if (result.error)
       req.log.error(result.error, "[admin] challenge creation failed");
     return reply.code(result.status).send(result.body);
@@ -22,6 +31,7 @@ export const adminRoute: FastifyPluginAsync = async (app) => {
 
   app.post("/verify", async (req, reply) => {
     const body = req.body as Record<string, unknown> | null | undefined;
+    const query = req.query as Record<string, string | string[] | undefined>;
     const address =
       typeof body?.address === "string" ? body.address : undefined;
     const challenge =
@@ -33,17 +43,31 @@ export const adminRoute: FastifyPluginAsync = async (app) => {
         .code(400)
         .send({ error: "address, challenge and signature are required" });
     }
+    const rawVault = body?.vault ?? body?.vaultId ?? query?.vault;
+    if (Array.isArray(rawVault)) {
+      return reply.code(400).send({ error: "Invalid vault" });
+    }
+    const vaultId = typeof rawVault === "string" ? rawVault : undefined;
     const result = await verifyAdminChallenge({
       address,
       challenge,
       signature,
+      ...(vaultId !== undefined && { vaultId }),
     });
     if (result.error) req.log.error(result.error, "[admin] verify failed");
     return reply.code(result.status).send(result.body);
   });
 
   app.get("/vault-state", async (req, reply) => {
-    const result = await handleGetVaultState(req.headers.authorization);
+    const query = req.query as Record<string, string | string[] | undefined>;
+    const rawVault = query?.vault;
+    if (Array.isArray(rawVault)) {
+      return reply.code(400).send({ error: "Invalid vault" });
+    }
+    const result =
+      rawVault !== undefined
+        ? await handleGetVaultState(req.headers.authorization, rawVault)
+        : await handleGetVaultState(req.headers.authorization);
     if (result.error)
       req.log.error(result.error, "[admin] failed to read vault state");
     return reply
@@ -53,7 +77,15 @@ export const adminRoute: FastifyPluginAsync = async (app) => {
   });
 
   app.get("/governance", async (req, reply) => {
-    const result = await handleGetGovernanceState(req.headers.authorization);
+    const query = req.query as Record<string, string | string[] | undefined>;
+    const rawVault = query?.vault;
+    if (Array.isArray(rawVault)) {
+      return reply.code(400).send({ error: "Invalid vault" });
+    }
+    const result =
+      rawVault !== undefined
+        ? await handleGetGovernanceState(req.headers.authorization, rawVault)
+        : await handleGetGovernanceState(req.headers.authorization);
     if (result.error)
       req.log.error(result.error, "[admin] failed to read governance state");
     return reply
@@ -76,19 +108,26 @@ export const adminRoute: FastifyPluginAsync = async (app) => {
   });
 
   app.get("/history", async (req, reply) => {
-    const { vaultId, cursor } = req.query as {
-      vaultId?: string;
+    const query = req.query as {
+      vault?: string | string[];
+      vaultId?: string | string[];
       cursor?: string | string[];
     };
-    if (!vaultId) return reply.code(400).send({ error: "vaultId is required" });
-    if (Array.isArray(cursor)) {
-      return reply.code(400).send({ error: "Invalid cursor", vaultId });
+    const rawVault = query.vault ?? query.vaultId;
+    if (Array.isArray(rawVault)) {
+      return reply.code(400).send({ error: "Invalid vault" });
+    }
+    if (Array.isArray(query.cursor)) {
+      return reply.code(400).send({
+        error: "Invalid cursor",
+        ...(rawVault !== undefined && { vaultId: rawVault }),
+      });
     }
 
     const result = await handleGetProtectedAdminHistory(
-      vaultId,
+      rawVault,
       req.headers.authorization,
-      cursor
+      query.cursor
     );
     if (result.error)
       req.log.error(result.error, "[admin] failed to read admin history");

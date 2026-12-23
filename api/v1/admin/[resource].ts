@@ -25,7 +25,16 @@ async function handleAdmin(
       sendResponse(req, res, 400, { error: "address is required" });
       return;
     }
-    const result = await createAdminChallenge(address);
+    const rawVault = body?.vault ?? body?.vaultId ?? req.query?.vault;
+    if (Array.isArray(rawVault)) {
+      sendResponse(req, res, 400, { error: "Invalid vault" });
+      return;
+    }
+    const vaultId = typeof rawVault === "string" ? rawVault : undefined;
+    const result =
+      vaultId !== undefined
+        ? await createAdminChallenge(address, { vaultId })
+        : await createAdminChallenge(address);
     if (result.error) logError("admin.challenge_failed", req, result.error);
     sendResponse(req, res, result.status, result.body);
     return;
@@ -45,10 +54,17 @@ async function handleAdmin(
       });
       return;
     }
+    const rawVault = body?.vault ?? body?.vaultId ?? req.query?.vault;
+    if (Array.isArray(rawVault)) {
+      sendResponse(req, res, 400, { error: "Invalid vault" });
+      return;
+    }
+    const vaultId = typeof rawVault === "string" ? rawVault : undefined;
     const result = await verifyAdminChallenge({
       address,
       challenge,
       signature,
+      ...(vaultId !== undefined && { vaultId }),
     });
     if (result.error) logError("admin.verify_failed", req, result.error);
     sendResponse(req, res, result.status, result.body);
@@ -56,7 +72,15 @@ async function handleAdmin(
   }
 
   if (resource === "vault-state") {
-    const result = await handleGetVaultState(req.headers.authorization);
+    const rawVault = req.query?.["vault"];
+    if (Array.isArray(rawVault)) {
+      sendResponse(req, res, 400, { error: "Invalid vault" });
+      return;
+    }
+    const result =
+      rawVault !== undefined
+        ? await handleGetVaultState(req.headers.authorization, rawVault)
+        : await handleGetVaultState(req.headers.authorization);
     if (result.error) logError("admin.vault_state_failed", req, result.error);
     res.setHeader("Cache-Control", "no-store");
     sendResponse(req, res, result.status, result.body);
@@ -64,7 +88,15 @@ async function handleAdmin(
   }
 
   if (resource === "governance") {
-    const result = await handleGetGovernanceState(req.headers.authorization);
+    const rawVault = req.query?.["vault"];
+    if (Array.isArray(rawVault)) {
+      sendResponse(req, res, 400, { error: "Invalid vault" });
+      return;
+    }
+    const result =
+      rawVault !== undefined
+        ? await handleGetGovernanceState(req.headers.authorization, rawVault)
+        : await handleGetGovernanceState(req.headers.authorization);
     if (result.error) logError("admin.governance_failed", req, result.error);
     res.setHeader("Cache-Control", "no-store");
     sendResponse(req, res, result.status, result.body);
@@ -83,16 +115,19 @@ async function handleAdmin(
   }
 
   if (resource === "history") {
-    const raw = req.query["vaultId"];
-    const vaultId = typeof raw === "string" ? raw : undefined;
-    if (!vaultId) {
-      sendResponse(req, res, 400, { error: "vaultId is required" });
+    const rawVault = req.query?.["vault"] ?? req.query?.["vaultId"];
+    if (Array.isArray(rawVault)) {
+      sendResponse(req, res, 400, { error: "Invalid vault" });
       return;
     }
+    const vaultId = typeof rawVault === "string" ? rawVault : undefined;
 
-    const rawCursor = req.query["cursor"];
+    const rawCursor = req.query?.["cursor"];
     if (Array.isArray(rawCursor)) {
-      sendResponse(req, res, 400, { error: "Invalid cursor", vaultId });
+      sendResponse(req, res, 400, {
+        error: "Invalid cursor",
+        ...(vaultId !== undefined && { vaultId }),
+      });
       return;
     }
     const result = await handleGetProtectedAdminHistory(

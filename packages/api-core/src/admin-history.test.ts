@@ -228,4 +228,29 @@ describe("handleGetAdminHistory is public", () => {
     expect(result.status).toBe(200);
     expect(verifyAdmin).not.toHaveBeenCalled();
   });
+
+  it("resolves to the sole Meridian vault when vaultId is omitted, and returns 400 when multiple vaults exist", async () => {
+    const single = await handleGetAdminHistory(undefined);
+    expect(single.status).toBe(200);
+    expect((single.body as { vaultId: string }).vaultId).toBe("meridian-usdc");
+
+    const base = KNOWN_POOLS.mainnet["meridian-usdc"]!;
+    KNOWN_POOLS.mainnet["meridian-eurc"] = {
+      ...base,
+      id: "meridian-eurc",
+      asset: "EURC",
+      contractId: "CEURCAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+    };
+    try {
+      const multi = await handleGetAdminHistory(undefined);
+      expect(multi.status).toBe(400);
+      const protectedMulti = await handleGetProtectedAdminHistory(
+        undefined,
+        "Bearer token"
+      );
+      expect(protectedMulti.status).toBe(400);
+    } finally {
+      delete KNOWN_POOLS.mainnet["meridian-eurc"];
+    }
+  });
 });

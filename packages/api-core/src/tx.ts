@@ -42,6 +42,7 @@ import {
   UPSTREAM_TIMEOUT_MS,
   withUpstreamDeadline,
 } from "./deadline";
+import { selectCoordinatorVault } from "./coordinator-vault";
 
 /**
  * Vault ContractError discriminants that the caller can correct (slippage,
@@ -261,10 +262,17 @@ async function setPausedRequest(body: unknown): Promise<RouteResult> {
     return { status: 400, body: { error: formatZodError(parsed.error) } };
   }
 
+  const requestedVaultId = parsed.data.vault ?? parsed.data.vaultId;
+  const selected = selectCoordinatorVault(requestedVaultId);
+  if (!selected.ok) {
+    return { status: selected.status, body: { error: selected.error } };
+  }
+
   try {
-    const { walletAddress, vaultId, paused } = parsed.data;
+    const { walletAddress, paused } = parsed.data;
     const result = await withUpstreamDeadline(
-      () => buildSetPausedTx(vaultId, walletAddress, paused, APP_NETWORK),
+      () =>
+        buildSetPausedTx(selected.vault.id, walletAddress, paused, APP_NETWORK),
       "pause transaction"
     );
     return { status: 200, body: result };

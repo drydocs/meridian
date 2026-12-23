@@ -1,6 +1,7 @@
 import type { VercelRequest, VercelResponse } from "@vercel/node";
 import {
   handleGetAdminHistory,
+  handleGetCoordinatorVaults,
   handleGetPublicVaultState,
   handleGetVaultEvents,
   handleGetVaults,
@@ -20,19 +21,29 @@ async function handleVaults(
 ): Promise<void> {
   const view = typeof req.query?.view === "string" ? req.query.view : undefined;
 
+  if (view === "list") {
+    const list = handleGetCoordinatorVaults();
+    res.setHeader("Cache-Control", vaultReadCacheControl());
+    sendResponse(req, res, list.status, list.body);
+    return;
+  }
+
   // The admin action history is public on-chain data. This view serves it
   // without a session so the status page can show it; the same page behind
   // the admin session is GET /api/v1/admin/history.
   if (view === "history") {
-    const rawVaultId = req.query["vaultId"];
-    const vaultId = typeof rawVaultId === "string" ? rawVaultId : undefined;
-    if (!vaultId) {
-      sendResponse(req, res, 400, { error: "vaultId is required" });
+    const rawVault = req.query["vault"] ?? req.query["vaultId"];
+    if (Array.isArray(rawVault)) {
+      sendResponse(req, res, 400, { error: "Invalid vault" });
       return;
     }
+    const vaultId = typeof rawVault === "string" ? rawVault : undefined;
     const rawCursor = req.query["cursor"];
     if (Array.isArray(rawCursor)) {
-      sendResponse(req, res, 400, { error: "Invalid cursor", vaultId });
+      sendResponse(req, res, 400, {
+        error: "Invalid cursor",
+        ...(vaultId !== undefined && { vaultId }),
+      });
       return;
     }
     const history = await handleGetAdminHistory(vaultId, rawCursor);
@@ -54,22 +65,32 @@ async function handleVaults(
     return;
   }
 
-  const result =
-    view === "state"
-      ? await handleGetPublicVaultState()
-      : await handleGetVaults();
-  if (result.error) {
-    logError("vaults.failed", req, result.error);
-  }
-  if (result.status === 200) {
-    if (view === "state") {
+  if (view === "state") {
+    const rawVault = req.query["vault"];
+    if (Array.isArray(rawVault)) {
+      sendResponse(req, res, 400, { error: "Invalid vault" });
+      return;
+    }
+    const state =
+      rawVault !== undefined
+        ? await handleGetPublicVaultState(rawVault)
+        : await handleGetPublicVaultState();
+    if (state.error) logError("vaults.failed", req, state.error);
+    if (state.status === 200) {
       res.setHeader(
         "Cache-Control",
         "public, s-maxage=10, stale-while-revalidate=30"
       );
-      sendResponse(req, res, result.status, result.body);
-      return;
     }
+    sendResponse(req, res, state.status, state.body);
+    return;
+  }
+
+  const result = await handleGetVaults();
+  if (result.error) {
+    logError("vaults.failed", req, result.error);
+  }
+  if (result.status === 200) {
     const body = JSON.stringify(result.body);
     if (body === undefined) {
       throw new TypeError("Vault list response is not JSON serializable");
