@@ -393,7 +393,7 @@
       },
       "keeper": {
         "lastRun": "il y a {{duration}}",
-        "stale": "Accumulation en retard",
+        "stale": "En retard",
         "none": "Aucune donnée de keeper disponible."
       }
     }

@@ -393,7 +393,7 @@
       },
       "keeper": {
         "lastRun": "{{duration}} ago",
-        "stale": "Stale accrual",
+        "stale": "Stale",
         "none": "No keeper data available."
       }
     }
