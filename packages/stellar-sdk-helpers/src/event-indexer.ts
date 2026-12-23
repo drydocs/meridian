@@ -8,7 +8,8 @@
 import { rpc } from "@stellar/stellar-sdk";
 import { withRaceTimeout } from "@meridian/shared";
 import { errorMessage, type KeeperLogger } from "./keeper-retry";
-import { getRpcServer, toBigInt } from "./internal";
+import { toBigInt } from "./internal";
+import { createPooledRpcServer } from "./rpc-pool";
 import { simulateView } from "./tx";
 import type { StellarNetwork } from "./types";
 import {
@@ -587,7 +588,7 @@ export async function fetchVaultTotalAssets(
   network: StellarNetwork,
   vaultContractId: string
 ): Promise<bigint> {
-  const server = getRpcServer(network.rpcUrl, 12_000);
+  const server = createPooledRpcServer(network, 12_000);
   const raw = await simulateView(
     server,
     vaultContractId,
