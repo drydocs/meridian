@@ -354,6 +354,9 @@ export function ActivityPage() {
                     <option value="pending">
                       {t("activity.status.pending")}
                     </option>
+                    <option value="submitted">
+                      {t("activity.status.submitted")}
+                    </option>
                     <option value="confirmed">
                       {t("activity.status.confirmed")}
                     </option>

@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach } from "vitest";
 import {
   ACTIVITY_LIMIT,
+  STALE_PENDING_MS,
   migrateActivityStore,
   useActivityStore,
 } from "../../store/activity";
@@ -62,6 +63,83 @@ describe("useActivityStore", () => {
     expect(useActivityStore.getState().activities[0]).toMatchObject({
       status: "failed",
       error: "rejected",
+    });
+  });
+
+  it("marks an action submitted while preserving its transaction hash", () => {
+    const id = pending();
+    const hash = "a".repeat(64);
+    useActivityStore.getState().updateActivity(id, {
+      status: "submitted",
+      transactionHash: hash,
+      error: undefined,
+    });
+
+    expect(useActivityStore.getState().activities[0]).toMatchObject({
+      status: "submitted",
+      transactionHash: hash,
+    });
+  });
+
+  it("marks stale hash-less pending entries failed on reconciliation while keeping recent or hashed ones", () => {
+    const now = Date.parse("2026-12-16T12:00:00.000Z");
+    const staleTs = new Date(now - STALE_PENDING_MS - 1_000).toISOString();
+    const freshTs = new Date(now - 60_000).toISOString();
+
+    useActivityStore.setState({
+      activities: [
+        {
+          id: "stale-no-hash",
+          action: "deposit",
+          amount: "10",
+          asset: "USDC",
+          vaultId: "meridian-usdc",
+          publicKey: KEY,
+          timestamp: staleTs,
+          status: "pending",
+        },
+        {
+          id: "stale-with-hash",
+          action: "deposit",
+          amount: "20",
+          asset: "USDC",
+          vaultId: "meridian-usdc",
+          publicKey: KEY,
+          timestamp: staleTs,
+          status: "pending",
+          transactionHash: "b".repeat(64),
+        },
+        {
+          id: "fresh-no-hash",
+          action: "deposit",
+          amount: "30",
+          asset: "USDC",
+          vaultId: "meridian-usdc",
+          publicKey: KEY,
+          timestamp: freshTs,
+          status: "pending",
+        },
+      ],
+      latestReceipt: null,
+    });
+
+    useActivityStore
+      .getState()
+      .reconcileStalePending(now, "Transaction did not finish signing.");
+
+    const { activities } = useActivityStore.getState();
+    expect(activities[0]).toMatchObject({
+      id: "stale-no-hash",
+      status: "failed",
+      error: "Transaction did not finish signing.",
+    });
+    expect(activities[1]).toMatchObject({
+      id: "stale-with-hash",
+      status: "pending",
+    });
+    expect(activities[2]).toMatchObject({
+      id: "fresh-no-hash",
+      status: "pending",
     });
   });
 

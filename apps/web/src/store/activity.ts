@@ -1,8 +1,12 @@
 import { create } from "zustand";
 import { persist, createJSONStorage } from "zustand/middleware";
 
-export type ActivityStatus = "pending" | "confirmed" | "failed";
+export type ActivityStatus = "pending" | "submitted" | "confirmed" | "failed";
 export type ActivityAction = "deposit" | "withdraw";
+
+export const STALE_PENDING_MS = 10 * 60 * 1000;
+export const DEFAULT_STALE_PENDING_ERROR =
+  "Transaction did not finish signing.";
 
 export interface LocalActivity {
   id: string;
@@ -18,6 +22,30 @@ export interface LocalActivity {
   error?: string;
 }
 
+export function reconcileStalePendingList(
+  activities: LocalActivity[],
+  now = Date.now(),
+  errorMessage = DEFAULT_STALE_PENDING_ERROR
+): { activities: LocalActivity[]; changed: boolean } {
+  let changed = false;
+  const next = activities.map((item) => {
+    if (item.status !== "pending" || item.transactionHash) {
+      return item;
+    }
+    const createdAt = Date.parse(item.timestamp);
+    if (!Number.isFinite(createdAt) || now - createdAt <= STALE_PENDING_MS) {
+      return item;
+    }
+    changed = true;
+    return {
+      ...item,
+      status: "failed" as const,
+      error: item.error ?? errorMessage,
+    };
+  });
+  return { activities: changed ? next : activities, changed };
+}
+
 interface ActivityStore {
   activities: LocalActivity[];
   latestReceipt: LocalActivity | null;
@@ -25,6 +53,7 @@ interface ActivityStore {
     activity: Omit<LocalActivity, "id" | "timestamp" | "status">
   ) => string;
   updateActivity: (id: string, patch: Partial<LocalActivity>) => void;
+  reconcileStalePending: (now?: number, errorMessage?: string) => void;
   clearForAccount: (publicKey: string) => void;
   dismissReceipt: () => void;
 }
@@ -86,6 +115,26 @@ export const useActivityStore = create<ActivityStore>()(
                 : state.latestReceipt,
           };
         }),
+      reconcileStalePending: (
+        now = Date.now(),
+        errorMessage = DEFAULT_STALE_PENDING_ERROR
+      ) =>
+        set((state) => {
+          const { activities, changed } = reconcileStalePendingList(
+            state.activities,
+            now,
+            errorMessage
+          );
+          if (!changed) return state;
+          const updatedReceipt = state.latestReceipt
+            ? (activities.find((item) => item.id === state.latestReceipt?.id) ??
+              state.latestReceipt)
+            : null;
+          return {
+            activities,
+            latestReceipt: updatedReceipt,
+          };
+        }),
       clearForAccount: (publicKey) =>
         set((state) => ({
           activities: state.activities.filter(
@@ -107,6 +156,9 @@ export const useActivityStore = create<ActivityStore>()(
         activities: state.activities,
         latestReceipt: state.latestReceipt,
       }),
+      onRehydrateStorage: () => (state) => {
+        state?.reconcileStalePending();
+      },
     }
   )
 );
