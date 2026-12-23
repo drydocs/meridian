@@ -1,4 +1,4 @@
-import { withRaceTimeout } from "./utils";
+import { UpstreamDeadlineError, withRaceTimeout } from "./utils";
 
 export const DEFAULT_UPSTASH_TIMEOUT_MS = 5_000;
 
@@ -96,6 +96,8 @@ export async function upstashCommand<T = unknown>(
       "Upstash Redis"
     );
   } catch (err) {
+    // A deadline error carries only the label and budget, so the typed error is kept.
+    if (err instanceof UpstreamDeadlineError) throw err;
     const raw = err instanceof Error ? err.message : String(err);
     // eslint-disable-next-line preserve-caught-error -- omit raw cause so credentials cannot leak via err.cause
     throw new Error(redactSecrets(raw, normalized));

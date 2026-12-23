@@ -173,6 +173,16 @@ describe("upstashCommand", () => {
     ).rejects.toThrow(/timed out/i);
   });
 
+  it("keeps the typed deadline error when the request times out", async () => {
+    const fetchImpl = vi.fn(
+      () => new Promise<Response>(() => undefined)
+    ) as unknown as typeof fetch;
+
+    await expect(
+      upstashCommand(config, ["PING"], { timeoutMs: 25, fetchImpl })
+    ).rejects.toMatchObject({ code: "UPSTREAM_DEADLINE_EXCEEDED" });
+  });
+
   it("redacts URL and token if fetchImpl rejects with them in the error message", async () => {
     const fetchImpl = vi.fn(async () => {
       throw new Error(
