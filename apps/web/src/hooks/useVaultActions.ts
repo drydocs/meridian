@@ -16,7 +16,11 @@ import {
   fetchFreshVaultState,
 } from "./useVaultState";
 import { useActivityStore } from "../store/activity";
-import { isRebuildableError, mapError } from "../lib/errorMapper";
+import {
+  isRebuildableError,
+  mapError,
+  TransactionNotConfirmedError,
+} from "../lib/errorMapper";
 import { WalletCancelledError } from "../lib/wallet";
 import {
   useTransactionReviewStore,
@@ -59,7 +63,8 @@ const MAX_REBUILDS = 2;
 
 export function useVaultActions() {
   const { t, i18n } = useTranslation();
-  const { publicKey, network } = useWalletStore();
+  const { publicKey } = useWalletStore();
+  const network = APP_NETWORK.network;
   const queryClient = useQueryClient();
   const { push } = useToastStore();
   const [isDepositing, setIsDepositing] = useState(false);
@@ -286,6 +291,15 @@ export function useVaultActions() {
       return true;
     } catch (err) {
       const msg = mapError(err, t, "vaultActions.depositFailed").message;
+      if (err instanceof TransactionNotConfirmedError) {
+        updateActivity(activityId, {
+          status: "submitted",
+          transactionHash: err.hash,
+          error: undefined,
+        });
+        push("info", msg);
+        return false;
+      }
       if (err instanceof WalletCancelledError) {
         updateActivity(activityId, { status: "failed", error: msg });
         return false;
@@ -463,6 +477,15 @@ export function useVaultActions() {
       return true;
     } catch (err) {
       const msg = mapError(err, t, "vaultActions.withdrawalFailed").message;
+      if (err instanceof TransactionNotConfirmedError) {
+        updateActivity(activityId, {
+          status: "submitted",
+          transactionHash: err.hash,
+          error: undefined,
+        });
+        push("info", msg);
+        return false;
+      }
       if (err instanceof WalletCancelledError) {
         updateActivity(activityId, { status: "failed", error: msg });
         return false;
