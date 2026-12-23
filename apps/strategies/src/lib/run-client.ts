@@ -1,5 +1,9 @@
 import { deserializeRecord, toScenarioRun } from "./run-history";
 import type { RunRecord } from "./run-history";
+import {
+  buildValuationSnapshot,
+  writeValuationSnapshot,
+} from "./valuation-snapshots";
 import type {
   ScenarioRun,
   ScenarioRunError,
@@ -82,11 +86,34 @@ function decodeWorkerResponse(response: RunWorkerResponse): RunClientOutcome {
       },
     };
   }
+  const run = toScenarioRun(record);
+  persistSnapshot(record, run);
   return {
     ok: true,
-    run: toScenarioRun(record),
+    run,
     record,
   };
+}
+
+function persistSnapshot(record: RunRecord, run: ScenarioRun): void {
+  try {
+    const storage = getDefaultStorage();
+    if (storage === null) return;
+    const snapshot = buildValuationSnapshot(record, run);
+    writeValuationSnapshot(snapshot, storage);
+  } catch {
+    // Snapshot persistence must never fail a completed run.
+  }
+}
+
+function getDefaultStorage(): Storage | null {
+  try {
+    if (typeof globalThis === "undefined") return null;
+    const candidate = (globalThis as { localStorage?: Storage }).localStorage;
+    return candidate ?? null;
+  } catch {
+    return null;
+  }
 }
 
 /**

@@ -572,3 +572,213 @@ export function toScenarioRun(record: RunRecord): ScenarioRun {
     result: record.result,
   };
 }
+
+/** Storage key for valuation snapshots, alongside run history. */
+export const VALUATION_SNAPSHOT_STORAGE_KEY =
+  "meridian.strategies.valuation-snapshots.v1";
+/** Version of the stored snapshot envelope; each snapshot carries its own. */
+const VALUATION_SNAPSHOT_ENVELOPE_VERSION = 1;
+const VALUATION_SNAPSHOT_VERSION = 1;
+
+export interface ValuationSnapshot {
+  readonly version: typeof VALUATION_SNAPSHOT_VERSION;
+  readonly runId: string;
+  readonly timestamp: string;
+  /** Value of the run per unit (asset symbol or "cash") at snapshot time. */
+  readonly values: Readonly<Record<string, string>>;
+  /** Price table used to compute the values, keyed by asset symbol. */
+  readonly prices: Readonly<Record<string, string>>;
+}
+
+export interface SerializedValuationSnapshot {
+  readonly version: number;
+  readonly runId: string;
+  readonly timestamp: string;
+  readonly values: unknown;
+  readonly prices: unknown;
+}
+
+function isFixedPointTable(value: unknown): value is Record<string, string> {
+  if (!isObject(value)) return false;
+  return Object.values(value).every((entry) => isFixedPoint(entry));
+}
+
+export function parseValuationSnapshot(
+  value: unknown
+): ValuationSnapshot | null {
+  if (!isObject(value) || value.version !== VALUATION_SNAPSHOT_VERSION) {
+    return null;
+  }
+  if (
+    typeof value.runId !== "string" ||
+    value.runId.length === 0 ||
+    typeof value.timestamp !== "string" ||
+    !Number.isFinite(Date.parse(value.timestamp)) ||
+    !isFixedPointTable(value.values) ||
+    !isFixedPointTable(value.prices)
+  ) {
+    return null;
+  }
+  return {
+    version: VALUATION_SNAPSHOT_VERSION,
+    runId: value.runId,
+    timestamp: value.timestamp,
+    values: { ...value.values },
+    prices: { ...value.prices },
+  };
+}
+
+function serializeValuationSnapshot(
+  snapshot: ValuationSnapshot
+): SerializedValuationSnapshot {
+  return {
+    version: VALUATION_SNAPSHOT_VERSION,
+    runId: snapshot.runId,
+    timestamp: snapshot.timestamp,
+    values: snapshot.values,
+    prices: snapshot.prices,
+  };
+}
+
+function snapshotKey(runId: string, timestamp: string): string {
+  return `${runId}\u0000${timestamp}`;
+}
+
+/**
+ * Reads the stored snapshot envelope. Unreadable or unsupported entries are
+ * returned separately so they are carried through a save untouched and an
+ * older tab never deletes data written by a newer build.
+ */
+function readSnapshotEnvelope(storage: Storage): {
+  snapshots: ValuationSnapshot[];
+  preserved: unknown[];
+} {
+  const stored = storage.getItem(VALUATION_SNAPSHOT_STORAGE_KEY);
+  if (stored === null) return { snapshots: [], preserved: [] };
+  let envelope: unknown;
+  try {
+    envelope = JSON.parse(stored);
+  } catch (error) {
+    if (error instanceof SyntaxError) return { snapshots: [], preserved: [] };
+    throw error;
+  }
+  if (
+    !isObject(envelope) ||
+    envelope.version !== VALUATION_SNAPSHOT_ENVELOPE_VERSION ||
+    !Array.isArray(envelope.snapshots)
+  ) {
+    return { snapshots: [], preserved: [] };
+  }
+  const snapshots: ValuationSnapshot[] = [];
+  const preserved: unknown[] = [];
+  for (const candidate of envelope.snapshots) {
+    const parsed = parseValuationSnapshot(candidate);
+    if (parsed === null) {
+      preserved.push(candidate);
+    } else {
+      snapshots.push(parsed);
+    }
+  }
+  return { snapshots, preserved };
+}
+
+function oldestFirst(
+  snapshots: readonly ValuationSnapshot[]
+): ValuationSnapshot[] {
+  return snapshots
+    .map((snapshot, index) => ({ snapshot, index }))
+    .sort(
+      (left, right) =>
+        Date.parse(left.snapshot.timestamp) -
+          Date.parse(right.snapshot.timestamp) || left.index - right.index
+    )
+    .map(({ snapshot }) => snapshot);
+}
+
+function persistSnapshots(
+  snapshots: readonly ValuationSnapshot[],
+  preserved: readonly unknown[],
+  storage: Storage
+): void {
+  let kept = oldestFirst(snapshots);
+  for (;;) {
+    try {
+      storage.setItem(
+        VALUATION_SNAPSHOT_STORAGE_KEY,
+        JSON.stringify({
+          version: VALUATION_SNAPSHOT_ENVELOPE_VERSION,
+          snapshots: [
+            ...kept.map(serializeValuationSnapshot),
+            ...preserved,
+          ],
+        })
+      );
+      return;
+    } catch (error) {
+      if (!isQuotaError(error)) throw error;
+      if (kept.length === 0) return;
+      kept = kept.slice(1);
+    }
+  }
+}
+
+/**
+ * Writes a valuation snapshot. Snapshots are write-once: if a snapshot already
+ * exists for the same run and timestamp, the stored value is left untouched
+ * and the existing snapshot is returned.
+ */
+export function writeValuationSnapshot(
+  snapshot: ValuationSnapshot,
+  storage: Storage = window.localStorage
+): ValuationSnapshot {
+  const { snapshots, preserved } = readSnapshotEnvelope(storage);
+  const key = snapshotKey(snapshot.runId, snapshot.timestamp);
+  const existing = snapshots.find(
+    (candidate) => snapshotKey(candidate.runId, candidate.timestamp) === key
+  );
+  if (existing !== undefined) return existing;
+
+  persistSnapshots([...snapshots, snapshot], preserved, storage);
+  return snapshot;
+}
+
+/** Returns the snapshots for a run, ordered by timestamp ascending. */
+export function loadValuationSnapshots(
+  runId: string,
+  storage: Storage = window.localStorage
+): readonly ValuationSnapshot[] {
+  const { snapshots } = readSnapshotEnvelope(storage);
+  return oldestFirst(snapshots.filter((snapshot) => snapshot.runId === runId));
+}
+
+/**
+ * Builds a valuation snapshot from a completed run. Per-unit values are
+ * derived from the run result and the price table is the market's start price
+ * for each asset.
+ */
+export function buildValuationSnapshot(
+  run: ScenarioRun,
+  record: Pick<RunRecord, "id" | "createdAt">
+): ValuationSnapshot {
+  const values: Record<string, string> = {
+    cash: run.result.initialCash.toString(),
+  };
+  const prices: Record<string, string> = {};
+  for (const asset of KNOWN_ASSET_SYMBOLS) {
+    prices[asset] = run.market.startPrice;
+  }
+  const lastSnapshot = run.result.snapshots.at(-1);
+  if (lastSnapshot !== undefined) {
+    values.cash = lastSnapshot.cash.toString();
+    for (const position of lastSnapshot.positions) {
+      values[position.asset] = position.size.toString();
+    }
+  }
+  return {
+    version: VALUATION_SNAPSHOT_VERSION,
+    runId: record.id,
+    timestamp: record.createdAt,
+    values,
+    prices,
+  };
+}
