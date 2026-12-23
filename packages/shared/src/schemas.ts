@@ -81,7 +81,8 @@ export const TrustlineRequestSchema = z.object({
 
 export const SetPausedRequestSchema = z.object({
   walletAddress: stellarAddress,
-  vaultId: z.string().min(1),
+  vaultId: z.string().min(1).optional(),
+  vault: z.string().min(1).optional(),
   paused: z.boolean(),
 });
 

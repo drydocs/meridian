@@ -159,9 +159,9 @@ describe("docs/openapi.yaml", () => {
       expect(() =>
         assertDocumentedResponse(spec, request, {
           status: 200,
-          body: { vaults: [] },
+          body: {},
         })
-      ).toThrow(/required keys: recommendedVaultId, updatedAt, cached/);
+      ).toThrow(/required keys: vaults/);
     });
 
     it("rejects an undocumented route", () => {

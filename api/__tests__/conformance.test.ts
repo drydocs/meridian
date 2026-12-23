@@ -785,13 +785,13 @@ describe("Cross-Implementation API Conformance Suite (#1298)", () => {
         expect(vercel.headers["cache-control"]).toBe("no-store");
       });
 
-      it("error: returns 400 when vaultId query parameter is omitted", async () => {
+      it("error: returns 404 when an unknown vault is requested", async () => {
         const { vercel, fastify } = await assertConformance({
           method: "GET",
-          url: "/api/v1/admin/history",
+          url: "/api/v1/admin/history?vault=unknown-vault",
         });
-        expect(vercel.status).toBe(400);
-        expect(fastify.status).toBe(400);
+        expect(vercel.status).toBe(404);
+        expect(fastify.status).toBe(404);
       });
 
       it("error: returns 400 when the cursor parameter is repeated", async () => {
@@ -806,6 +806,24 @@ describe("Cross-Implementation API Conformance Suite (#1298)", () => {
   });
 
   describe("Public admin views on /api/v1/vaults", () => {
+    it("view=list: returns configured Meridian coordinator vaults without a session", async () => {
+      const { vercel, fastify } = await assertConformance(
+        { method: "GET", url: "/api/v1/vaults?view=list" },
+        { checkCacheControl: true }
+      );
+      expect(vercel.status).toBe(200);
+      expect(fastify.status).toBe(200);
+      expect(vercel.body).toEqual({
+        vaults: expect.arrayContaining([
+          expect.objectContaining({
+            id: "meridian-usdc",
+            asset: "USDC",
+            contractId: expect.any(String),
+          }),
+        ]),
+      });
+    });
+
     it("view=state: serves the coordinator vault state with the edge cache header", async () => {
       const { vercel, fastify } = await assertConformance(
         { method: "GET", url: "/api/v1/vaults?view=state" },
@@ -834,13 +852,23 @@ describe("Cross-Implementation API Conformance Suite (#1298)", () => {
       );
     });
 
-    it("view=history: returns 400 when vaultId is omitted", async () => {
+    it("view=history: resolves to the sole configured vault when vault is omitted", async () => {
       const { vercel, fastify } = await assertConformance({
         method: "GET",
         url: "/api/v1/vaults?view=history",
       });
-      expect(vercel.status).toBe(400);
-      expect(fastify.status).toBe(400);
+      expect(vercel.status).toBe(200);
+      expect(fastify.status).toBe(200);
+      expect(vercel.body).toMatchObject({ vaultId: "meridian-usdc" });
+    });
+
+    it("view=history: returns 404 for an unknown vault", async () => {
+      const { vercel, fastify } = await assertConformance({
+        method: "GET",
+        url: "/api/v1/vaults?view=history&vault=unknown-vault",
+      });
+      expect(vercel.status).toBe(404);
+      expect(fastify.status).toBe(404);
     });
 
     it("view=history: returns 400 when the cursor parameter is repeated", async () => {

@@ -3,6 +3,7 @@ import { KNOWN_POOLS } from "@meridian/stellar-sdk-helpers";
 import {
   HISTORY_CACHE_CONTROL,
   handleGetAdminHistory,
+  handleGetCoordinatorVaults,
   handleGetPublicVaultState,
   handleGetVaults,
   handleGetVaultById,
@@ -20,19 +21,27 @@ export const vaultsRoute: FastifyPluginAsync = async (app) => {
   app.get("/", async (req, reply) => {
     const query = req.query as {
       view?: string;
-      vaultId?: string;
+      vault?: string | string[];
+      vaultId?: string | string[];
       cursor?: string | string[];
     };
+    if (query.view === "list") {
+      const list = handleGetCoordinatorVaults();
+      reply.header("Cache-Control", vaultReadCacheControl());
+      return reply.code(list.status).send(list.body);
+    }
     if (query.view === "history") {
-      if (!query.vaultId) {
-        return reply.code(400).send({ error: "vaultId is required" });
+      const rawVault = query.vault ?? query.vaultId;
+      if (Array.isArray(rawVault)) {
+        return reply.code(400).send({ error: "Invalid vault" });
       }
       if (Array.isArray(query.cursor)) {
-        return reply
-          .code(400)
-          .send({ error: "Invalid cursor", vaultId: query.vaultId });
+        return reply.code(400).send({
+          error: "Invalid cursor",
+          ...(rawVault !== undefined && { vaultId: rawVault }),
+        });
       }
-      const history = await handleGetAdminHistory(query.vaultId, query.cursor);
+      const history = await handleGetAdminHistory(rawVault, query.cursor);
       if (history.error) {
         req.log.error(history.error, "[vaults] failed to read admin history");
       }
@@ -41,20 +50,31 @@ export const vaultsRoute: FastifyPluginAsync = async (app) => {
       }
       return reply.code(history.status).send(history.body);
     }
-    const result =
-      query.view === "state"
-        ? await handleGetPublicVaultState()
-        : await handleGetVaults();
+    if (query.view === "state") {
+      if (Array.isArray(query.vault)) {
+        return reply.code(400).send({ error: "Invalid vault" });
+      }
+      const state =
+        query.vault !== undefined
+          ? await handleGetPublicVaultState(query.vault)
+          : await handleGetPublicVaultState();
+      if (state.error) {
+        req.log.error(state.error, "[vaults] failed to fetch vaults");
+      }
+      if (state.status === 200) {
+        reply.header(
+          "Cache-Control",
+          "public, s-maxage=10, stale-while-revalidate=30"
+        );
+      }
+      return reply.code(state.status).send(state.body);
+    }
+    const result = await handleGetVaults();
     if (result.error) {
       req.log.error(result.error, "[vaults] failed to fetch vaults");
     }
     if (result.status === 200) {
-      reply.header(
-        "Cache-Control",
-        query.view === "state"
-          ? "public, s-maxage=10, stale-while-revalidate=30"
-          : vaultReadCacheControl()
-      );
+      reply.header("Cache-Control", vaultReadCacheControl());
     }
     return reply.code(result.status).send(result.body);
   });

@@ -370,15 +370,23 @@ describe("GET /api/v1/admin/history", () => {
     expect(handleGetProtectedAdminHistory).not.toHaveBeenCalled();
   });
 
-  it("returns 400 without calling the handler when vaultId is missing", async () => {
+  it("forwards undefined when vault is omitted so the handler applies single-vault fallback or 400", async () => {
     const app = buildApp();
+    vi.mocked(handleGetProtectedAdminHistory).mockResolvedValue({
+      status: 400,
+      body: { error: "vault is required" },
+    });
     const res = await app.inject({
       method: "GET",
       url: "/api/v1/admin/history",
     });
     expect(res.statusCode).toBe(400);
-    expect(res.json()).toEqual({ error: "vaultId is required" });
-    expect(handleGetProtectedAdminHistory).not.toHaveBeenCalled();
+    expect(res.json()).toEqual({ error: "vault is required" });
+    expect(handleGetProtectedAdminHistory).toHaveBeenCalledWith(
+      undefined,
+      undefined,
+      undefined
+    );
   });
 
   it("returns the handler status and logs an error", async () => {

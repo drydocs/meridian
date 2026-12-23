@@ -69,6 +69,8 @@ vi.mock("@meridian/stellar-sdk-helpers", async (importOriginal) => {
           name: "Meridian",
           protocol: "meridian",
           label: "USDC Vault",
+          contractId:
+            "CBRAD5MD7CCXNXRLRGTRKG4NNZKR3N643VUEBNJGWB2L6KLZDLFWMXHQ",
           asset: "USDC",
         },
       },
@@ -78,6 +80,8 @@ vi.mock("@meridian/stellar-sdk-helpers", async (importOriginal) => {
           name: "Meridian",
           protocol: "meridian",
           label: "USDC Vault",
+          contractId:
+            "CAIQBVLBIUWQGE6DQUHDMZ2QWI7QP6KTCN7GP2BIZ6JZC4ES47JO4SSM",
           asset: "USDC",
         },
       },

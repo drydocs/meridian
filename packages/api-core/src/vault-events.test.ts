@@ -6,7 +6,7 @@ import {
 } from "@meridian/stellar-sdk-helpers";
 import { handleGetVaultEvents } from "./vault-events";
 import { handleGetKeeperHealth } from "./admin";
-import { resolveCoordinatorVault } from "./coordinator-vault";
+import { resolveCoordinatorVaults } from "./coordinator-vault";
 
 const VAULT = "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABSC4";
 const ALICE = "GAAZI4TCR3TY5OJHCTJC2A4QSY6CJWJH5IAJTGKIN2ER7LBNVKOCCWN7";
@@ -265,7 +265,7 @@ describe("handleGetVaultEvents", () => {
 
 describe("handleGetKeeperHealth eventIndex", () => {
   it("reports cursor ledger and lag, and marks index unhealthy when lag exceeds 720 ledgers", async () => {
-    const vault = resolveCoordinatorVault();
+    const vault = resolveCoordinatorVaults()[0];
     if (!vault) return;
 
     const store = createInMemoryEventIndexStore();
@@ -306,7 +306,7 @@ describe("handleGetKeeperHealth eventIndex", () => {
   });
 
   it("reports the index as unhealthy with no lag when no cursor has been stored", async () => {
-    const vault = resolveCoordinatorVault();
+    const vault = resolveCoordinatorVaults()[0];
     if (!vault) return;
 
     const store = createInMemoryEventIndexStore();
@@ -330,7 +330,7 @@ describe("handleGetKeeperHealth eventIndex", () => {
   });
 
   it("reports the index as unhealthy when the cursor read fails", async () => {
-    const vault = resolveCoordinatorVault();
+    const vault = resolveCoordinatorVaults()[0];
     if (!vault) return;
 
     const store = createInMemoryEventIndexStore();
@@ -361,7 +361,7 @@ describe("handleGetKeeperHealth eventIndex", () => {
   });
 
   it("reports the index as unhealthy when the ledger window read fails", async () => {
-    const vault = resolveCoordinatorVault();
+    const vault = resolveCoordinatorVaults()[0];
     if (!vault) return;
 
     const store = createInMemoryEventIndexStore();

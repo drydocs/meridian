@@ -6,6 +6,7 @@ export * from "./position-history";
 export * from "./vaults";
 export * from "./vault-events";
 export * from "./admin";
+export * from "./coordinator-vault";
 export * from "./admin-auth";
 export * from "./admin-history";
 export * from "./config";

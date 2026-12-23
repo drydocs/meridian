@@ -16,7 +16,7 @@ import {
   upstashCommand,
 } from "@meridian/shared";
 import type { RouteResult } from "./types";
-import { resolveCoordinatorVault } from "./coordinator-vault";
+import { selectCoordinatorVault } from "./coordinator-vault";
 
 // Challenges expire in 5 minutes; sessions in 15 minutes. Both are
 // deliberately short: challenges exist only so the wallet can sign them
@@ -37,6 +37,8 @@ interface ChallengeRecord {
   address: string;
   challenge: string;
   expiresAt: number;
+  vaultId?: string;
+  contractId?: string;
 }
 
 // In-process store used when Redis is absent (local dev without VERCEL_ENV).
@@ -190,17 +192,31 @@ async function fetchVaultAdminWithTimeout(contractId: string): Promise<string> {
  */
 export async function createAdminChallenge(
   address: string,
-  options?: { timeoutMs?: number; fetchImpl?: typeof fetch }
+  options?: { vaultId?: string; timeoutMs?: number; fetchImpl?: typeof fetch }
 ): Promise<RouteResult> {
   if (!validAddress(address)) {
     return { status: 400, body: { error: "Invalid wallet address" } };
   }
+  const selected = selectCoordinatorVault(options?.vaultId);
+  if (!selected.ok) {
+    return { status: selected.status, body: { error: selected.error } };
+  }
   const now = Math.floor(Date.now() / 1000);
   const expiresAt = now + CHALLENGE_TTL_SECONDS;
   const nonce = randomBytes(32).toString("hex");
-  const challenge = `meridian-admin-v1:${address}:${nonce}:${expiresAt}`;
+  const challenge = `meridian-admin-v1:${address}:${nonce}:${expiresAt}:${selected.vault.id}`;
   try {
-    await putChallenge(nonce, { address, challenge, expiresAt }, options);
+    await putChallenge(
+      nonce,
+      {
+        address,
+        challenge,
+        expiresAt,
+        vaultId: selected.vault.id,
+        contractId: selected.vault.contractId,
+      },
+      options
+    );
     return { status: 200, body: { challenge, expiresAt } };
   } catch (err) {
     return {
@@ -224,6 +240,7 @@ export async function verifyAdminChallenge(input: {
   address: string;
   challenge: string;
   signature: string;
+  vaultId?: string;
 }): Promise<RouteResult> {
   if (!validAddress(input.address) || !input.challenge || !input.signature) {
     return { status: 401, body: { error: "Invalid admin proof" } };
@@ -250,6 +267,18 @@ export async function verifyAdminChallenge(input: {
       };
     }
 
+    const trimmedInputVault = input.vaultId?.trim();
+    if (
+      trimmedInputVault &&
+      record.vaultId &&
+      record.vaultId !== trimmedInputVault
+    ) {
+      return {
+        status: 401,
+        body: { error: "Invalid or expired admin proof" },
+      };
+    }
+
     const signature = Buffer.from(input.signature, "base64");
     // Ed25519 signatures are always 64 bytes.
     if (signature.length !== 64) {
@@ -268,13 +297,18 @@ export async function verifyAdminChallenge(input: {
     // Re-check live admin at verify time as well, so a rotation that happens
     // between challenge and verify is caught here rather than only on the
     // first protected request.
-    const vault = resolveCoordinatorVault();
-    if (!vault) {
-      return {
-        status: 503,
-        body: { error: "Admin authentication unavailable" },
-      };
+    const requestedVaultId = record.vaultId ?? trimmedInputVault;
+    const selected = selectCoordinatorVault(requestedVaultId);
+    if (!selected.ok) {
+      if (selected.status === 404 && !requestedVaultId) {
+        return {
+          status: 503,
+          body: { error: "Admin authentication unavailable" },
+        };
+      }
+      return { status: selected.status, body: { error: selected.error } };
     }
+    const vault = selected.vault;
     let admin: string;
     try {
       admin = await fetchVaultAdminWithTimeout(vault.contractId);
@@ -291,7 +325,12 @@ export async function verifyAdminChallenge(input: {
 
     const expiresAt = now + SESSION_TTL_SECONDS;
     const payload = encode(
-      JSON.stringify({ sub: input.address, exp: expiresAt })
+      JSON.stringify({
+        sub: input.address,
+        vault: vault.id,
+        contractId: vault.contractId,
+        exp: expiresAt,
+      })
     );
     return {
       status: 200,
@@ -306,13 +345,20 @@ export async function verifyAdminChallenge(input: {
   }
 }
 
+interface VerifiedSession {
+  address: string;
+  contractId?: string;
+}
+
 /**
  * Decodes and verifies the HMAC-signed session token from an `Authorization:
- * Bearer <token>` header. Returns the embedded address on success, or null
- * if the token is absent, malformed, expired, or the signature does not
- * match.
+ * Bearer <token>` header. Returns the embedded address and bound vault
+ * contractId on success, or null if the token is absent, malformed, expired,
+ * or the signature does not match.
  */
-function verifiedAddress(authorization: string | undefined): string | null {
+function verifiedSession(
+  authorization: string | undefined
+): VerifiedSession | null {
   const secret = sessionSecret();
   if (!secret || !authorization) return null;
 
@@ -329,7 +375,11 @@ function verifiedAddress(authorization: string | undefined): string | null {
   if (!decoded) return null;
 
   try {
-    const parsed = JSON.parse(decoded) as { sub?: string; exp?: number };
+    const parsed = JSON.parse(decoded) as {
+      sub?: string;
+      exp?: number;
+      contractId?: string;
+    };
     if (
       !parsed.sub ||
       !parsed.exp ||
@@ -337,7 +387,13 @@ function verifiedAddress(authorization: string | undefined): string | null {
     ) {
       return null;
     }
-    return validAddress(parsed.sub) ? parsed.sub : null;
+    if (!validAddress(parsed.sub)) return null;
+    return {
+      address: parsed.sub,
+      ...(typeof parsed.contractId === "string" && parsed.contractId
+        ? { contractId: parsed.contractId }
+        : {}),
+    };
   } catch {
     return null;
   }
@@ -345,9 +401,9 @@ function verifiedAddress(authorization: string | undefined): string | null {
 
 /**
  * Gate for every protected admin endpoint. Decodes and verifies the session
- * token, then re-reads `get_admin()` on every call so an admin rotation
- * immediately invalidates the old admin's access, even before the session
- * would naturally expire.
+ * token, confirms the session is bound to `contractId`, and re-reads
+ * `get_admin()` on every call so an admin rotation immediately invalidates
+ * the old admin's access, even before the session would naturally expire.
  *
  * Returns null when the caller is authorized (proceed with the handler),
  * or a RouteResult with the appropriate error status to return immediately.
@@ -356,13 +412,16 @@ export async function verifyAdmin(
   contractId: string,
   authorization: string | undefined
 ): Promise<RouteResult | null> {
-  const address = verifiedAddress(authorization);
-  if (!address) {
+  const session = verifiedSession(authorization);
+  if (!session) {
     return { status: 401, body: { error: "Admin authentication required" } };
+  }
+  if (session.contractId && session.contractId !== contractId) {
+    return { status: 403, body: { error: "Admin access required" } };
   }
   try {
     const admin = await fetchVaultAdminWithTimeout(contractId);
-    if (address !== admin) {
+    if (session.address !== admin) {
       return { status: 403, body: { error: "Admin access required" } };
     }
     return null;

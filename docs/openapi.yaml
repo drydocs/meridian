@@ -51,12 +51,13 @@ paths:
         - Vaults
       responses:
         "200":
-          description: The vault list, or the state or history view
+          description: The vault list, coordinator vault list, state, or history view
           content:
             application/json:
               schema:
                 oneOf:
                   - $ref: "#/components/schemas/VaultListResponse"
+                  - $ref: "#/components/schemas/CoordinatorVaultListResponse"
                   - $ref: "#/components/schemas/VaultStateResponse"
                   - $ref: "#/components/schemas/AdminHistoryResponse"
         "304":
@@ -74,22 +75,34 @@ paths:
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
       description: >-
-        Returns the vault list. `view=state` returns the coordinator vault's operational state and
-        `view=history` returns its admin action history; both are public on-chain data.
+        Returns the vault list. `view=list` returns configured Meridian coordinator vaults
+        (`{ vaults: [{ id, asset, contractId }] }`), `view=state` returns a coordinator vault's
+        operational state, and `view=history` returns its admin action history; all are public
+        on-chain data.
       parameters:
         - name: view
           in: query
           required: false
-          description: Omit for the vault list.
+          description: Omit for the full vault list.
           schema:
             type: string
             enum:
+              - list
               - state
               - history
+        - name: vault
+          in: query
+          required: false
+          description: >-
+            Meridian vault id (from GET /api/v1/vaults?view=list) for view=state or view=history.
+            Required when multiple Meridian vaults are configured; defaults to the sole vault when
+            exactly one is configured.
+          schema:
+            type: string
         - name: vaultId
           in: query
           required: false
-          description: Required when view is history.
+          description: Backwards-compatible alias for vault when view is history.
           schema:
             type: string
         - name: cursor
@@ -220,6 +233,8 @@ paths:
                 $ref: "#/components/schemas/SimulatedTransactionResponse"
         "400":
           $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
         "405":
           $ref: "#/components/responses/MethodNotAllowed"
         "409":
@@ -253,6 +268,8 @@ paths:
                 $ref: "#/components/schemas/SimulatedTransactionResponse"
         "400":
           $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
         "405":
           $ref: "#/components/responses/MethodNotAllowed"
         "409":
@@ -286,6 +303,8 @@ paths:
                 $ref: "#/components/schemas/SimulatedTransactionResponse"
         "400":
           $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
         "405":
           $ref: "#/components/responses/MethodNotAllowed"
         "409":
@@ -319,6 +338,8 @@ paths:
                 $ref: "#/components/schemas/TrustlineTransactionResponse"
         "400":
           $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
         "405":
           $ref: "#/components/responses/MethodNotAllowed"
         "409":
@@ -352,6 +373,8 @@ paths:
                 $ref: "#/components/schemas/UnsignedTransactionResponse"
         "400":
           $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
         "405":
           $ref: "#/components/responses/MethodNotAllowed"
         "409":
@@ -385,6 +408,8 @@ paths:
                 $ref: "#/components/schemas/UnsignedTransactionResponse"
         "400":
           $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
         "405":
           $ref: "#/components/responses/MethodNotAllowed"
         "409":
@@ -419,6 +444,8 @@ paths:
                 $ref: "#/components/schemas/QuoteResponse"
         "400":
           $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
         "405":
           $ref: "#/components/responses/MethodNotAllowed"
         "429":
@@ -461,6 +488,8 @@ paths:
                 $ref: "#/components/schemas/SubmitResponse"
         "400":
           $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
         "405":
           $ref: "#/components/responses/MethodNotAllowed"
         "409":
@@ -510,6 +539,8 @@ paths:
                 $ref: "#/components/schemas/TxStatusResponse"
         "400":
           $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
         "405":
           $ref: "#/components/responses/MethodNotAllowed"
         "429":
@@ -1023,6 +1054,8 @@ paths:
                 $ref: "#/components/schemas/AdminChallengeResponse"
         "400":
           $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
         "405":
           $ref: "#/components/responses/MethodNotAllowedPost"
         "429":
@@ -1034,8 +1067,8 @@ paths:
       operationId: verifyAdminChallenge
       summary: Finish an admin sign-in
       description: >-
-        Checks the signature, consumes the challenge, confirms the address is the current vault
-        admin and returns a short-lived session token.
+        Checks the signature, consumes the challenge, confirms the address is the current admin of
+        the requested vault and returns a short-lived session token bound to that vault.
       tags:
         - Admin
       requestBody:
@@ -1061,6 +1094,8 @@ paths:
                 $ref: "#/components/schemas/ErrorResponse"
         "403":
           $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
         "405":
           $ref: "#/components/responses/MethodNotAllowedPost"
         "429":
@@ -1073,6 +1108,15 @@ paths:
       summary: Get coordinator vault operational state (admin session)
       tags:
         - Admin
+      parameters:
+        - name: vault
+          in: query
+          required: false
+          description: >-
+            Meridian vault id. Required when multiple Meridian vaults are configured; defaults to
+            the sole vault when exactly one is configured.
+          schema:
+            type: string
       responses:
         "200":
           description: Coordinator vault state
@@ -1080,6 +1124,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/VaultStateResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/AdminUnauthorized"
         "403":
@@ -1103,6 +1149,15 @@ paths:
       summary: Get the vault's pending migration, pending admin and deposit caps (admin session)
       tags:
         - Admin
+      parameters:
+        - name: vault
+          in: query
+          required: false
+          description: >-
+            Meridian vault id. Required when multiple Meridian vaults are configured; defaults to
+            the sole vault when exactly one is configured.
+          schema:
+            type: string
       responses:
         "200":
           description: Governance state
@@ -1110,6 +1165,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/GovernanceStateResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/AdminUnauthorized"
         "403":
@@ -1134,6 +1191,14 @@ paths:
       tags:
         - Admin
       parameters:
+        - name: vault
+          in: query
+          required: false
+          description: >-
+            Meridian vault id. Required when multiple Meridian vaults are configured; defaults to
+            the sole vault when exactly one is configured.
+          schema:
+            type: string
         - name: startLedger
           in: query
           required: false
@@ -1180,9 +1245,18 @@ paths:
       tags:
         - Admin
       parameters:
+        - name: vault
+          in: query
+          required: false
+          description: >-
+            Meridian vault id. Required when multiple Meridian vaults are configured; defaults to
+            the sole vault when exactly one is configured.
+          schema:
+            type: string
         - name: vaultId
           in: query
-          required: true
+          required: false
+          description: Backwards-compatible alias for vault.
           schema:
             type: string
         - name: cursor
@@ -1464,6 +1538,30 @@ components:
           type: boolean
         cacheAgeSeconds:
           type: number
+    CoordinatorVaultSummary:
+      type: object
+      required:
+        - id
+        - asset
+        - contractId
+      properties:
+        id:
+          type: string
+          example: meridian-usdc
+        asset:
+          type: string
+          example: USDC
+        contractId:
+          type: string
+    CoordinatorVaultListResponse:
+      type: object
+      required:
+        - vaults
+      properties:
+        vaults:
+          type: array
+          items:
+            $ref: "#/components/schemas/CoordinatorVaultSummary"
     PositionsResponse:
       type: object
       required:
@@ -1623,14 +1721,20 @@ components:
       type: object
       required:
         - walletAddress
-        - vaultId
         - paused
       properties:
         walletAddress:
           type: string
+        vault:
+          type: string
+          minLength: 1
+          description: >-
+            Meridian vault id. Required when multiple Meridian vaults are configured; defaults to
+            the sole vault when exactly one is configured.
         vaultId:
           type: string
           minLength: 1
+          description: Alias for vault.
         paused:
           type: boolean
     CancelMigrationRequest:
@@ -2004,6 +2108,11 @@ components:
         address:
           type: string
           description: Stellar public key (G...).
+        vault:
+          type: string
+          description: >-
+            Meridian vault id to bind the challenge to. Required when multiple Meridian vaults are
+            configured; defaults to the sole vault when exactly one is configured.
     AdminChallengeResponse:
       type: object
       required:
@@ -2030,6 +2139,9 @@ components:
         signature:
           type: string
           description: Base64 Ed25519 signature of the SEP-53 digest of the challenge.
+        vault:
+          type: string
+          description: Optional Meridian vault id; must match the vault bound to the challenge.
     AdminVerifyResponse:
       type: object
       required:

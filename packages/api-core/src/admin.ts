@@ -11,7 +11,6 @@ import {
   isAlertKeeperConfigured,
   isKeeperHealthy,
   KEEPER_SCHEDULE_MS,
-  KNOWN_POOLS,
   listConfiguredAdapterIds,
   loadEventIndexStore,
   loadKeeperHeartbeatStore,
@@ -22,8 +21,14 @@ import {
   type RpcLedgerWindow,
 } from "@meridian/stellar-sdk-helpers";
 import { verifyAdmin } from "./admin-auth";
-import { resolveCoordinatorVault } from "./coordinator-vault";
-export { resolveCoordinatorVault } from "./coordinator-vault";
+import {
+  resolveCoordinatorVaults,
+  selectCoordinatorVault,
+} from "./coordinator-vault";
+export {
+  resolveCoordinatorVault,
+  resolveCoordinatorVaults,
+} from "./coordinator-vault";
 import type { RouteResult } from "./types";
 import { deadlineResult, withUpstreamDeadline } from "./deadline";
 
@@ -84,7 +89,7 @@ export async function handleGetKeeperHealth(
       })
     );
 
-    const vault = resolveCoordinatorVault();
+    const vault = resolveCoordinatorVaults()[0] ?? null;
     let eventIndex: (EventIndexHealthEntry & { maxLagLedgers: number }) | null =
       null;
     if (vault) {
@@ -140,16 +145,25 @@ export async function handleGetKeeperHealth(
   }
 }
 
-export async function handleGetPublicVaultState(): Promise<RouteResult> {
-  const vault = resolveCoordinatorVault();
-  if (!vault) {
-    return {
-      status: 404,
-      body: {
-        error: "No Meridian coordinator vault configured for this network",
-      },
-    };
+/**
+ * Lists every configured Meridian coordinator vault on the active network so
+ * clients can discover vault ids without an admin session.
+ */
+export function handleGetCoordinatorVaults(): RouteResult {
+  const vaults = resolveCoordinatorVaults().map(
+    ({ id, asset, contractId }) => ({ id, asset, contractId })
+  );
+  return { status: 200, body: { vaults } };
+}
+
+export async function handleGetPublicVaultState(
+  vaultId?: string
+): Promise<RouteResult> {
+  const selected = selectCoordinatorVault(vaultId);
+  if (!selected.ok) {
+    return { status: selected.status, body: { error: selected.error } };
   }
+  const { vault } = selected;
   try {
     const state = await withUpstreamDeadline(
       () =>
@@ -166,11 +180,10 @@ export async function handleGetPublicVaultState(): Promise<RouteResult> {
 }
 
 /**
- * Reads the Meridian coordinator vault's current operational state for the
- * admin dashboard's Vault State card. There is exactly one coordinator vault
- * per network in KNOWN_POOLS today (see known-pools.ts); if that ever
- * changes, this picks the first one rather than guessing which is "the"
- * vault the dashboard should show.
+ * Reads a Meridian coordinator vault's current operational state for the admin
+ * dashboard's Vault State card. `vaultId` identifies the vault in KNOWN_POOLS;
+ * when omitted and exactly one Meridian vault is configured, it resolves to
+ * that vault.
  *
  * `authorization` must be a valid `Authorization: Bearer <token>` value from
  * a completed challenge/verify flow. verifyAdmin re-reads `get_admin()` on
@@ -178,33 +191,23 @@ export async function handleGetPublicVaultState(): Promise<RouteResult> {
  * waiting for the session to expire.
  */
 export async function handleGetVaultState(
-  authorization: string | undefined
+  authorization: string | undefined,
+  vaultId?: string
 ): Promise<RouteResult> {
-  const pools =
-    APP_NETWORK.network === "testnet"
-      ? KNOWN_POOLS.testnet
-      : KNOWN_POOLS.mainnet;
-  const entry = Object.values(pools).find(
-    (p): p is typeof p & { contractId: string } =>
-      p.protocol === "meridian" && Boolean(p.contractId)
-  );
-  if (!entry) {
-    return {
-      status: 404,
-      body: {
-        error: "No Meridian coordinator vault configured for this network",
-      },
-    };
+  const selected = selectCoordinatorVault(vaultId);
+  if (!selected.ok) {
+    return { status: selected.status, body: { error: selected.error } };
   }
+  const { vault } = selected;
 
-  const authError = await verifyAdmin(entry.contractId, authorization);
+  const authError = await verifyAdmin(vault.contractId, authorization);
   if (authError) return authError;
 
   try {
     const state = await withUpstreamDeadline(
       () =>
         fetchCoordinatorState({
-          contractId: entry.contractId,
+          contractId: vault.contractId,
           network: APP_NETWORK,
         }),
       "vault state"
@@ -235,17 +238,14 @@ function configuredAdapterIds(): string[] {
  * not one of the configured MERIDIAN_ADAPTER_* adapters.
  */
 export async function handleGetGovernanceState(
-  authorization: string | undefined
+  authorization: string | undefined,
+  vaultId?: string
 ): Promise<RouteResult> {
-  const vault = resolveCoordinatorVault();
-  if (!vault) {
-    return {
-      status: 404,
-      body: {
-        error: "No Meridian coordinator vault configured for this network",
-      },
-    };
+  const selected = selectCoordinatorVault(vaultId);
+  if (!selected.ok) {
+    return { status: selected.status, body: { error: selected.error } };
   }
+  const { vault } = selected;
 
   const authError = await verifyAdmin(vault.contractId, authorization);
   if (authError) return authError;
@@ -286,15 +286,15 @@ export async function handleGetTreasurySummary(
   authorization: string | undefined,
   query: TreasuryQuery = {}
 ): Promise<RouteResult> {
-  const vault = resolveCoordinatorVault();
-  if (!vault) {
-    return {
-      status: 404,
-      body: {
-        error: "No Meridian coordinator vault configured for this network",
-      },
-    };
+  const rawVault = query["vault"];
+  if (Array.isArray(rawVault)) {
+    return { status: 400, body: { error: "Invalid query" } };
   }
+  const selected = selectCoordinatorVault(rawVault);
+  if (!selected.ok) {
+    return { status: selected.status, body: { error: selected.error } };
+  }
+  const { vault } = selected;
 
   const authError = await verifyAdmin(vault.contractId, authorization);
   if (authError) return authError;
