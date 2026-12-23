@@ -25,10 +25,33 @@ interface ActivityStore {
     activity: Omit<LocalActivity, "id" | "timestamp" | "status">
   ) => string;
   updateActivity: (id: string, patch: Partial<LocalActivity>) => void;
+  clearForAccount: (publicKey: string) => void;
   dismissReceipt: () => void;
 }
 
-export const ACTIVITY_LIMIT = 20;
+export const ACTIVITY_LIMIT = 500;
+export const ACTIVITY_STORE_VERSION = 2;
+
+export function migrateActivityStore(persistedState: unknown): {
+  activities: LocalActivity[];
+  latestReceipt: LocalActivity | null;
+} {
+  if (!persistedState || typeof persistedState !== "object") {
+    return { activities: [], latestReceipt: null };
+  }
+  const state = persistedState as {
+    activities?: unknown;
+    latestReceipt?: unknown;
+  };
+  const activities = Array.isArray(state.activities)
+    ? (state.activities as LocalActivity[]).slice(0, ACTIVITY_LIMIT)
+    : [];
+  const latestReceipt =
+    state.latestReceipt && typeof state.latestReceipt === "object"
+      ? (state.latestReceipt as LocalActivity)
+      : null;
+  return { activities, latestReceipt };
+}
 
 export const useActivityStore = create<ActivityStore>()(
   persist(
@@ -63,11 +86,23 @@ export const useActivityStore = create<ActivityStore>()(
                 : state.latestReceipt,
           };
         }),
+      clearForAccount: (publicKey) =>
+        set((state) => ({
+          activities: state.activities.filter(
+            (item) => item.publicKey !== publicKey
+          ),
+          latestReceipt:
+            state.latestReceipt?.publicKey === publicKey
+              ? null
+              : state.latestReceipt,
+        })),
       dismissReceipt: () => set({ latestReceipt: null }),
     }),
     {
       name: "meridian-local-activity",
+      version: ACTIVITY_STORE_VERSION,
       storage: createJSONStorage(() => localStorage),
+      migrate: migrateActivityStore,
       partialize: (state) => ({
         activities: state.activities,
         latestReceipt: state.latestReceipt,

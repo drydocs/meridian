@@ -122,4 +122,17 @@ describe("ActivityHistory", () => {
     expect(screen.queryByTestId("local-activity-item")).toBeNull();
     expect(screen.queryByTestId("action-receipt")).toBeNull();
   });
+
+  it("shows only the latest 5 entries and a View all activity link when more exist", () => {
+    useActivityStore.setState({
+      activities: Array.from({ length: 7 }, (_, idx) =>
+        activity({ id: `item-${idx}`, amount: String(idx + 1) })
+      ),
+    });
+    renderHistory();
+
+    expect(screen.getAllByTestId("local-activity-item")).toHaveLength(5);
+    const link = screen.getByRole("link", { name: "View all activity" });
+    expect(link.getAttribute("href")).toBe("/app/activity");
+  });
 });

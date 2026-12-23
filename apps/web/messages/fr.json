@@ -1,6 +1,7 @@
 {
   "header": {
-    "title": "Meridian"
+    "title": "Meridian",
+    "activity": "Activité"
   },
 
   "toasts": {
@@ -384,6 +385,7 @@
     "receipt": "Reçu de transaction",
     "dismiss": "Fermer le reçu",
     "viewTx": "Voir tx",
+    "viewAll": "Voir toute l'activité",
     "actions": {
       "deposit": "Déposé",
       "withdraw": "Retiré"
@@ -392,6 +394,31 @@
       "pending": "En attente",
       "confirmed": "Confirmé",
       "failed": "Échec"
+    },
+    "page": {
+      "title": "Activité",
+      "subtitle": "Historique complet des transactions locales et exports CSV des rendements.",
+      "backToDashboard": "Tableau de bord",
+      "connectPrompt": "Connectez votre portefeuille pour consulter et exporter votre activité.",
+      "filtersLabel": "Filtrer l'activité",
+      "actionLabel": "Action",
+      "allActions": "Toutes les actions",
+      "statusLabel": "Statut",
+      "allStatuses": "Tous les statuts",
+      "vaultLabel": "Coffre",
+      "allVaults": "Tous les coffres",
+      "fromDateLabel": "Date de début",
+      "toDateLabel": "Date de fin",
+      "showingCount": "Affichage de {{shown}} sur {{total}} transactions",
+      "clearHistory": "Effacer l'historique",
+      "clearHistoryPrompt": "Supprimer tout l'historique d'activité de ce compte ?",
+      "clearHistoryConfirm": "Oui, supprimer",
+      "clearHistoryCancel": "Conserver l'historique",
+      "empty": "Aucune activité correspondante.",
+      "loadMore": "Charger plus",
+      "unknownDate": "Date inconnue",
+      "downloadTransactionsCsv": "Télécharger le CSV des transactions",
+      "downloadEarningsCsv": "Télécharger le CSV des rendements"
     }
   },
 
@@ -460,6 +487,7 @@
     "titles": {
       "dashboard": "Tableau de bord — Meridian",
       "status": "Statut du protocole — Meridian",
+      "activity": "Activité — Meridian",
       "admin": "Tableau de bord admin — Meridian",
       "notFound": "Page introuvable — Meridian"
     }
