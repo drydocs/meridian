@@ -87,6 +87,8 @@ export type AssetSymbol = KnownAssetSymbol;
 export type SimulationTimestamp = number;
 
 export interface PriceFeed {
+  /** Number of successful lookups that used a carried-forward observation. */
+  readonly carriedForwardLookups?: number;
   getSpotPrice(
     asset: AssetSymbol,
     timestamp: SimulationTimestamp
@@ -173,6 +175,32 @@ export class PriceGapError extends Error {
 
 export function isPriceGapError(error: unknown): error is PriceGapError {
   return error instanceof PriceGapError;
+}
+
+export class StaleCarryForwardError extends Error {
+  readonly timestamp: SimulationTimestamp;
+  readonly maxCarryForwardMs: number;
+  readonly observationAgeMs: number;
+
+  constructor(
+    timestamp: SimulationTimestamp,
+    maxCarryForwardMs: number,
+    observationAgeMs: number
+  ) {
+    super(
+      `Price observation at ${new Date(timestamp - observationAgeMs).toISOString()} is ${observationAgeMs} ms old at ${new Date(timestamp).toISOString()}, exceeding maxCarryForwardMs (${maxCarryForwardMs} ms)`
+    );
+    this.name = "StaleCarryForwardError";
+    this.timestamp = timestamp;
+    this.maxCarryForwardMs = maxCarryForwardMs;
+    this.observationAgeMs = observationAgeMs;
+  }
+}
+
+export function isStaleCarryForwardError(
+  error: unknown
+): error is StaleCarryForwardError {
+  return error instanceof StaleCarryForwardError;
 }
 
 /**

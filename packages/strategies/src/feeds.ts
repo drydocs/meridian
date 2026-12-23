@@ -3,6 +3,7 @@ import {
   UnknownAssetError,
   TimestampOutOfRangeError,
   PriceGapError,
+  StaleCarryForwardError,
 } from "./types";
 import type {
   AssetSymbol,
@@ -15,6 +16,7 @@ export type { BacktestPricePoint };
 
 export interface BacktestPriceFeedOptions {
   strict?: boolean;
+  maxCarryForwardMs?: number;
 }
 
 export class StaticPriceFeed implements PriceFeed {
@@ -54,6 +56,8 @@ export class StaticPriceFeed implements PriceFeed {
 export class BacktestPriceFeed implements PriceFeed {
   readonly #data: Map<AssetSymbol, BacktestPricePoint[]>;
   readonly #strict: boolean;
+  readonly #maxCarryForwardMs: number | undefined;
+  #carriedForwardLookups = 0;
 
   constructor(
     data: Map<AssetSymbol, BacktestPricePoint[]>,
@@ -61,6 +65,16 @@ export class BacktestPriceFeed implements PriceFeed {
   ) {
     this.#data = new Map();
     this.#strict = Boolean(options?.strict);
+    this.#maxCarryForwardMs = options?.maxCarryForwardMs;
+    if (
+      this.#maxCarryForwardMs !== undefined &&
+      (!Number.isSafeInteger(this.#maxCarryForwardMs) ||
+        this.#maxCarryForwardMs < 0)
+    ) {
+      throw new RangeError(
+        "maxCarryForwardMs must be a non-negative safe integer"
+      );
+    }
     for (const [asset, points] of data.entries()) {
       const sorted = [...points].sort((a, b) => a.timestamp - b.timestamp);
       this.#data.set(asset, sorted);
@@ -115,7 +129,24 @@ export class BacktestPriceFeed implements PriceFeed {
       throw new PriceGapError(timestamp, points[right]!, points[left]!);
     }
 
+    const observationAgeMs = timestamp - points[right]!.timestamp;
+    if (
+      this.#maxCarryForwardMs !== undefined &&
+      observationAgeMs > this.#maxCarryForwardMs
+    ) {
+      throw new StaleCarryForwardError(
+        timestamp,
+        this.#maxCarryForwardMs,
+        observationAgeMs
+      );
+    }
+
+    this.#carriedForwardLookups += 1;
     return points[right]!.price;
+  }
+
+  get carriedForwardLookups(): number {
+    return this.#carriedForwardLookups;
   }
 
   static create(

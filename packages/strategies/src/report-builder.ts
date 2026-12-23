@@ -79,9 +79,12 @@ export interface BuildRunReportInput {
    * Discrete event counts observed during the run. The backtest result does
    * not record deposits, withdrawals or price feed misses, so the caller must
    * supply them. `rebalances` is derived from snapshot position changes when
-   * omitted.
+   * omitted; carried-forward price lookups are taken from the backtest result.
    */
-  readonly eventCounts: Omit<EventCounts, "rebalances"> &
+  readonly eventCounts: Omit<
+    EventCounts,
+    "rebalances" | "carriedForwardPriceLookups"
+  > &
     Partial<Pick<EventCounts, "rebalances">>;
   /**
    * Engine version string for provenance. Defaults to
@@ -366,6 +369,8 @@ export function buildRunReport(input: BuildRunReportInput): RunReport {
     deposits: input.eventCounts.deposits,
     withdrawals: input.eventCounts.withdrawals,
     priceFeedMisses: input.eventCounts.priceFeedMisses,
+    carriedForwardPriceLookups:
+      input.result.carriedForwardPriceLookups ?? 0,
   };
 
   const finalState = buildFinalState(scenario, input.result, quoteAsset);

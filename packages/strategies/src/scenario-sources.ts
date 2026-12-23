@@ -150,7 +150,15 @@ export async function resolveScenarioSources(
   // 2. Resolve the spot and (optional) hedge price feeds. Both come from
   // recorded series supplied in `historicalData`, so they share one builder.
   const feedOptions: BacktestPriceFeedOptions | undefined =
-    options.strict !== undefined ? { strict: options.strict } : undefined;
+    options.strict !== undefined ||
+    scenario.source.maxCarryForwardMs !== undefined
+      ? {
+          ...(options.strict === undefined ? {} : { strict: options.strict }),
+          ...(scenario.source.maxCarryForwardMs === undefined
+            ? {}
+            : { maxCarryForwardMs: scenario.source.maxCarryForwardMs }),
+        }
+      : undefined;
 
   /**
    * Builds a feed from the loaded series, one per scenario asset. A series
