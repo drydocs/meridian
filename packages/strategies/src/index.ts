@@ -22,6 +22,7 @@ export * from "./gbm";
 export * from "./sizing";
 export * from "./backtest";
 export * from "./portfolio";
+export * from "./portfolio-aggregation";
 export * from "./venue";
 export * from "./strategy";
 export * from "./composition";
