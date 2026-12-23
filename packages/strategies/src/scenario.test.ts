@@ -79,6 +79,18 @@ describe("ScenarioSchema", () => {
     expect(scenario.strategy.params).toEqual({});
   });
 
+  it("accepts a per-scenario maximum price carry-forward age", () => {
+    const scenario = parseScenario({
+      ...VALID_INPUT,
+      source: {
+        ...VALID_INPUT.source,
+        maxCarryForwardMs: 3_600_000,
+      },
+    });
+
+    expect(scenario.source.maxCarryForwardMs).toBe(3_600_000);
+  });
+
   it("defaults missing costs to zero and accepts version 1 scenarios", () => {
     // VALID_INPUT declares explicit zero costs, so drop the field to prove the
     // default applies to a scenario that omits it.

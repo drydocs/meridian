@@ -148,6 +148,8 @@ export interface BacktestResult {
   readonly totalInterest: FixedPointDecimal;
   readonly totalFunding: FixedPointDecimal;
   readonly totalFees: FixedPointDecimal;
+  /** Successful price lookups that used an earlier observation. */
+  readonly carriedForwardPriceLookups: number;
 }
 
 /**
@@ -177,6 +179,7 @@ export function runBacktest<
   TOrder extends EngineOrder = EngineOrder,
 >(config: BacktestConfig<TConfig, TOrder>): BacktestResult {
   const { clock, prices: priceFeed } = config;
+  const carriedForwardLookupsAtStart = priceFeed.carriedForwardLookups ?? 0;
   const lifecycle = new StrategyLifecycle(config.strategy);
   lifecycle.init({
     startingCapital: config.initialCash,
@@ -349,6 +352,8 @@ export function runBacktest<
     totalInterest,
     totalFunding,
     totalFees: portfolio.fees,
+    carriedForwardPriceLookups:
+      (priceFeed.carriedForwardLookups ?? 0) - carriedForwardLookupsAtStart,
   };
 }
 

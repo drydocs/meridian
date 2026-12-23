@@ -252,6 +252,11 @@ export function deserializeRecord(value: unknown): RunRecord | null {
     totalInterest: FixedPointDecimal.fromString(result.totalInterest),
     totalFunding: FixedPointDecimal.fromString(result.totalFunding),
     totalFees: FixedPointDecimal.fromString(result.totalFees),
+    carriedForwardPriceLookups:
+      typeof result.carriedForwardPriceLookups === "number" &&
+      Number.isFinite(result.carriedForwardPriceLookups)
+        ? result.carriedForwardPriceLookups
+        : 0,
   };
   const riskMetrics =
     value.version === LEGACY_RECORD_VERSION
@@ -288,6 +293,7 @@ export function serializeRecord(record: RunRecord): SerializedRunRecord {
       totalInterest: record.result.totalInterest.toString(),
       totalFunding: record.result.totalFunding.toString(),
       totalFees: record.result.totalFees.toString(),
+      carriedForwardPriceLookups: record.result.carriedForwardPriceLookups,
     },
     riskMetrics: serializeRunRiskMetrics(record.riskMetrics),
   };

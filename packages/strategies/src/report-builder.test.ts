@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import { runBacktest } from "./backtest/runner";
 import type { BacktestResult, BacktestSnapshot } from "./backtest/runner";
 import { SimulationClock } from "./clock";
+import { BacktestPriceFeed } from "./feeds";
 import {
   REPORT_FORMAT_VERSION,
   buildWarmStartContext,
@@ -178,6 +179,7 @@ describe("buildRunReport", () => {
     expect(report.eventCounts.deposits).toBe(1);
     expect(report.eventCounts.withdrawals).toBe(0);
     expect(report.eventCounts.priceFeedMisses).toBe(0);
+    expect(report.eventCounts.carriedForwardPriceLookups).toBe(0);
 
     // Generator states captured and advanced
     expect(report.generators.start["price:XLM"]).toBe(42n);
@@ -222,6 +224,34 @@ describe("buildRunReport", () => {
     expect(fromJson.riskMetrics.maxDrawdown.toStroops()).toBe(
       report.riskMetrics.maxDrawdown.toStroops()
     );
+  });
+
+  it("reports the count of carried-forward price lookups", () => {
+    const scenario = makeScenario(T0, T1, "1000");
+    const priceFeed = BacktestPriceFeed.create({
+      XLM: [
+        { timestamp: T0, price: "1" },
+        { timestamp: T0 + 2 * DAY_MS, price: "1" },
+        { timestamp: T1, price: "1" },
+      ],
+    });
+    const result = runBacktest({
+      clock: new SimulationClock({ start: T0, end: T1, stepMs: DAY_MS }),
+      assets: [XLM],
+      prices: priceFeed,
+      strategy: makeHoldStrategy(FixedPointDecimal.fromString("100")),
+      strategyConfig: {},
+      initialCash: FixedPointDecimal.fromString("1000"),
+    });
+
+    const report = buildRunReport({
+      scenario,
+      result,
+      generators: { start: {}, end: {} },
+      eventCounts: NO_EVENTS,
+    });
+
+    expect(report.eventCounts.carriedForwardPriceLookups).toBe(1);
   });
 
   it("reproduces an uninterrupted run via warm-started continuation", () => {

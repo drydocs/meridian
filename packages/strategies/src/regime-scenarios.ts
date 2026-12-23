@@ -248,7 +248,12 @@ export function scenarioPriceFeed(scenario: Scenario): BacktestPriceFeed {
     price,
   }));
 
-  return BacktestPriceFeed.create(series);
+  return BacktestPriceFeed.create(
+    series,
+    scenario.source.maxCarryForwardMs === undefined
+      ? undefined
+      : { maxCarryForwardMs: scenario.source.maxCarryForwardMs }
+  );
 }
 
 /** The per-second funding rate the scenario's strategy params declare. */

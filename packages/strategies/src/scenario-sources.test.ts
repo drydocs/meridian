@@ -518,6 +518,31 @@ describe("scenario-sources resolver (#1025)", () => {
     expect(resolved.prices).toBeDefined();
   });
 
+  it("passes a scenario carry-forward bound to BacktestPriceFeed", async () => {
+    const scenario = parseScenario({
+      ...BASE_SCENARIO_INPUT,
+      assets: ["USDC"],
+      source: {
+        price: "horizon",
+        rate: "blend",
+        maxCarryForwardMs: 30 * 60_000,
+      },
+    });
+    const rows = makeHistoricalRows().filter(
+      (row) =>
+        row.kind !== "price" ||
+        row.asset !== "USDC" ||
+        row.timestamp !== Date.parse("2024-01-01T01:00:00Z")
+    );
+    const resolved = await resolveScenarioSources(scenario, {
+      historicalData: rows,
+    });
+
+    expect(() =>
+      resolved.prices.getSpotPrice("USDC", Date.parse("2024-01-01T01:30:00Z"))
+    ).toThrow("maxCarryForwardMs");
+  });
+
   it("throws on unsupported price source", async () => {
     const scenario = parseScenario({
       ...BASE_SCENARIO_INPUT,

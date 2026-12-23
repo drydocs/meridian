@@ -8,7 +8,8 @@
   "assets": ["USDC"],
   "source": {
     "price": "horizon",
-    "rate": "blend"
+    "rate": "blend",
+    "maxCarryForwardMs": 3600000
   },
   "startingCapital": "10000",
   "strategy": {
