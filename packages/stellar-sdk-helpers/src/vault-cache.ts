@@ -20,6 +20,10 @@
  * expired on the Redis side, using a separate long-lived shadow key so
  * callers can serve a marked-stale response during an upstream outage.
  *
+ * Entry validation: both keys carry `VAULT_CACHE_SCHEMA_VERSION`, and both
+ * reads check every element against the `ApiVault` fields, so an entry written
+ * by another deploy or corrupted in the store is a miss, never a response.
+ *
  * Circuit breaker: `incrementBreakerFailures` / `clearBreakerFailures`
  * maintain a short-lived INCR counter per network. `getBreakerFailures`
  * reads the current failure count. The caller in `vaults.ts` trips the
@@ -32,7 +36,15 @@ import {
   resolveUpstashConfig,
   upstashCommand as sharedUpstashCommand,
 } from "@meridian/shared";
+import { z } from "zod";
 import type { ApiVault } from "./vaults";
+
+/**
+ * Part of the primary and shadow keys. Bump it whenever the shape or meaning
+ * of `ApiVault` changes, so entries written by the previous deploy are ignored
+ * and rebuilt instead of being served as current.
+ */
+export const VAULT_CACHE_SCHEMA_VERSION = 1;
 
 /** Aligns with CDN `s-maxage=60` on `/api/v1/vaults`. */
 export const VAULT_CACHE_TTL_SECONDS = 60;
@@ -59,12 +71,12 @@ export const BREAKER_MEMORY_SECONDS = 600;
 const DEFAULT_STORE_TIMEOUT_MS = DEFAULT_UPSTASH_TIMEOUT_MS;
 
 export function vaultCacheKey(network: string): string {
-  return `vault-cache:${network}`;
+  return `vault-cache:v${VAULT_CACHE_SCHEMA_VERSION}:${network}`;
 }
 
 /** Key for the long-lived shadow entry used for stale serving. */
 export function vaultShadowKey(network: string): string {
-  return `vault-cache-shadow:${network}`;
+  return `vault-cache-shadow:v${VAULT_CACHE_SCHEMA_VERSION}:${network}`;
 }
 
 /** Key for the circuit breaker failure counter. */
@@ -96,6 +108,40 @@ function logCacheFailure(op: "read" | "write", error: unknown): void {
   console.error(`[vault-cache] ${op} failed: ${detail}`);
 }
 
+// The mapped type makes a field added to ApiVault a compile error here, which
+// is the prompt to extend the check and bump VAULT_CACHE_SCHEMA_VERSION.
+const cachedVaultFields = {
+  id: z.string(),
+  protocol: z.enum(["blend", "defindex", "meridian"]),
+  asset: z.string(),
+  name: z.string(),
+  label: z.string(),
+  apy: z.number(),
+  tvl: z.number(),
+  userBalance: z.number(),
+  riskLevel: z.enum(["safe", "caution", "risky"]),
+} satisfies { [K in keyof Required<ApiVault>]: z.ZodType<ApiVault[K]> };
+
+// Loose, because entries also carry pool metadata (contractId, assetId) that
+// a cache hit must return just like a live read does.
+const cachedVaultListSchema = z.array(z.looseObject(cachedVaultFields));
+
+/**
+ * Parses a stored vault list. Returns null, logging once, when any element
+ * does not match `ApiVault`: a partial list would silently hide a vault, so
+ * one bad element invalidates the whole entry.
+ */
+function parseCachedVaults(key: string, value: string): ApiVault[] | null {
+  const result = cachedVaultListSchema.safeParse(JSON.parse(value));
+  if (result.success) return result.data;
+  const issue = result.error.issues[0];
+  const path = issue?.path.join(".") || "(root)";
+  console.error(
+    `[vault-cache] ignoring malformed entry ${key}: ${path}: ${issue?.message}`
+  );
+  return null;
+}
+
 async function upstashCommand(
   args: (string | number)[],
   options: VaultCacheOptions = {}
@@ -111,22 +157,19 @@ async function upstashCommand(
 }
 
 /**
- * Reads the shared vault list for `network`. Returns null on miss, missing
- * credentials, or any store error (callers fall through to DeFiLlama).
+ * Reads the shared vault list for `network`. Returns null on miss, a malformed
+ * entry, missing credentials, or any store error (callers fall through to
+ * DeFiLlama).
  */
 export async function getCachedVaults(
   network: "mainnet" | "testnet",
   options: VaultCacheOptions = {}
 ): Promise<ApiVault[] | null> {
   try {
-    const value = await upstashCommand(
-      ["GET", vaultCacheKey(network)],
-      options
-    );
+    const key = vaultCacheKey(network);
+    const value = await upstashCommand(["GET", key], options);
     if (typeof value !== "string" || !value) return null;
-    const parsed = JSON.parse(value) as unknown;
-    if (!Array.isArray(parsed)) return null;
-    return parsed as ApiVault[];
+    return parseCachedVaults(key, value);
   } catch (error) {
     logCacheFailure("read", error);
     return null;
@@ -181,7 +224,8 @@ export interface StaleCacheResult {
  * regardless of whether the primary TTL has expired. Used during upstream
  * outages to serve a stale but non-empty payload.
  *
- * Returns null on miss, missing credentials, or any store error.
+ * Returns null on miss, a malformed entry, missing credentials, or any store
+ * error.
  */
 export async function getCachedVaultsStale(
   network: "mainnet" | "testnet",
@@ -198,8 +242,8 @@ export async function getCachedVaultsStale(
     ]);
 
     if (typeof value !== "string" || !value) return null;
-    const parsed = JSON.parse(value) as unknown;
-    if (!Array.isArray(parsed)) return null;
+    const vaults = parseCachedVaults(key, value);
+    if (!vaults) return null;
 
     // TTL command returns remaining seconds, or -1 (no expiry), -2 (missing).
     const remainingTtl =
@@ -207,7 +251,7 @@ export async function getCachedVaultsStale(
     const cacheAgeSeconds =
       remainingTtl !== null ? shadowTtl - remainingTtl : null;
 
-    return { vaults: parsed as ApiVault[], cacheAgeSeconds };
+    return { vaults, cacheAgeSeconds };
   } catch (error) {
     logCacheFailure("read", error);
     return null;
