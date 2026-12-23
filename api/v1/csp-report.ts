@@ -1,5 +1,6 @@
 import type { VercelRequest, VercelResponse } from "@vercel/node";
-import { applyCors, checkRateLimit, sendResponse } from "../_lib/middleware.js";
+import { defineHandler } from "../_lib/handler.js";
+import { checkRateLimit, applyCors, sendResponse } from "../_lib/middleware.js";
 
 const MAX_BODY_BYTES = 8 * 1024;
 const MAX_REPORTS_PER_REQUEST = 5;
@@ -101,22 +102,32 @@ function headerValue(value: string | string[] | undefined): string | undefined {
   return Array.isArray(value) ? value[0] : value;
 }
 
-export default async function handler(req: VercelRequest, res: VercelResponse) {
+async function handleCspReport(
+  req: VercelRequest,
+  res: VercelResponse
+): Promise<void> {
   res.setHeader("Cache-Control", "no-store");
+
+  // Apply security headers (like applyCors does)
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader("X-Frame-Options", "DENY");
+  res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
+  res.setHeader(
+    "Strict-Transport-Security",
+    "max-age=63072000; includeSubDomains; preload"
+  );
+  res.setHeader("Content-Security-Policy", "default-src 'none'");
+
+  // CORS for every method; preflight is answered here.
   if (applyCors(req, res)) return;
 
-  if (req.method !== "POST") {
-    res.setHeader("Allow", "POST");
-    return sendResponse(req, res, 405, { error: "Method not allowed" });
-  }
-
+  // Rate limiting - reports are not fund-moving, so this route is not strict,
+  // and it gets its own bucket so violation reports never spend the budget of /tx/* routes.
   try {
-    // Reports are not fund-moving, so this route is not strict, and it gets its
-    // own bucket so violation reports never spend the budget of /tx/* routes.
     if (!(await checkRateLimit(req, res, { bucket: "csp-report" }))) return;
   } catch {
-    console.error("[csp-report] rate limit check failed");
-    return sendResponse(req, res, 503, { error: "Report service unavailable" });
+    sendResponse(req, res, 503, { error: "Report service unavailable" });
+    return;
   }
 
   const [mediaType] =
@@ -127,15 +138,17 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     contentType !== "application/reports+json" &&
     contentType !== "application/json"
   ) {
-    return sendResponse(req, res, 415, { error: "Unsupported media type" });
+    sendResponse(req, res, 415, { error: "Unsupported media type" });
+    return;
   }
 
   const contentLength = Number(headerValue(req.headers["content-length"]));
   if (Number.isFinite(contentLength) && contentLength > MAX_BODY_BYTES) {
-    return sendResponse(req, res, 413, {
+    sendResponse(req, res, 413, {
       error: "Report payload too large",
       code: "PAYLOAD_TOO_LARGE",
     });
+    return;
   }
 
   let body: string;
@@ -143,29 +156,45 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     body = await readRequestBody(req);
   } catch (error) {
     if (error instanceof PayloadTooLargeError) {
-      return sendResponse(req, res, 413, {
+      sendResponse(req, res, 413, {
         error: "Report payload too large",
         code: "PAYLOAD_TOO_LARGE",
       });
+      return;
     }
-    console.error("[csp-report] request body read failed");
-    return sendResponse(req, res, 400, { error: "Invalid report payload" });
+    sendResponse(req, res, 400, { error: "Invalid report payload" });
+    return;
   }
 
   let parsed: unknown;
   try {
     parsed = JSON.parse(body);
   } catch {
-    return sendResponse(req, res, 400, { error: "Invalid report payload" });
+    sendResponse(req, res, 400, { error: "Invalid report payload" });
+    return;
   }
 
   const reports = normalizeReports(parsed);
   if (!reports) {
-    return sendResponse(req, res, 400, { error: "Invalid CSP report" });
+    sendResponse(req, res, 400, { error: "Invalid CSP report" });
+    return;
   }
 
   for (const report of reports) {
     console.info("[csp-report]", report);
   }
-  return res.status(204).end();
+  res.status(204).end();
 }
+
+export default defineHandler({
+  route: "/api/v1/csp-report",
+  cors: false, // CORS and preflight are applied inside the handler
+  checkMethod: (req, res) => {
+    if (req.method === "POST" || req.method === "OPTIONS") return false;
+    res.setHeader("Allow", "POST");
+    sendResponse(req, res, 405, { error: "Method not allowed" });
+    return true;
+  },
+  rateLimit: false, // Handled manually inside handler for custom bucket
+  handler: handleCspReport,
+});

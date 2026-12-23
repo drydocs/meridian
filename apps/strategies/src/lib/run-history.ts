@@ -201,7 +201,7 @@ function isReadableVersion(version: unknown): boolean {
   return version === RUN_RECORD_VERSION || version === LEGACY_RECORD_VERSION;
 }
 
-function deserializeRecord(value: unknown): RunRecord | null {
+export function deserializeRecord(value: unknown): RunRecord | null {
   if (!isObject(value) || !isReadableVersion(value.version)) return null;
   if (
     typeof value.id !== "string" ||
@@ -272,7 +272,7 @@ function deserializeRecord(value: unknown): RunRecord | null {
   };
 }
 
-function serializeRecord(record: RunRecord): SerializedRunRecord {
+export function serializeRecord(record: RunRecord): SerializedRunRecord {
   return {
     version: RUN_RECORD_VERSION,
     id: record.id,

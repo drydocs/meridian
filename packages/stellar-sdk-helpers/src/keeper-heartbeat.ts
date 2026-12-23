@@ -15,7 +15,11 @@
 // Reuses the same UPSTASH_REDIS_REST_URL/TOKEN pair as keeper-state.ts and
 // api/_lib/middleware.ts rather than adding a new store dependency.
 
-import { withRaceTimeout } from "@meridian/shared";
+import {
+  isDeployedEnvironment,
+  resolveUpstashConfig,
+  upstashCommand,
+} from "@meridian/shared";
 import { errorMessage, type KeeperLogger } from "./keeper-retry";
 
 export type KeeperId = "accrual" | "migration" | "alert" | "snapshot" | "ttl";
@@ -140,36 +144,14 @@ export function createUpstashKeeperHeartbeatStore(options: {
   fetchImpl?: typeof fetch;
   timeoutMs?: number;
 }): KeeperHeartbeatStore {
-  const url = options.url.replace(/\/+$/, "");
-  const fetchImpl = options.fetchImpl ?? fetch;
-  const timeoutMs = options.timeoutMs ?? DEFAULT_STORE_TIMEOUT_MS;
+  const config = { url: options.url, token: options.token };
+  const commandOptions = {
+    timeoutMs: options.timeoutMs ?? DEFAULT_STORE_TIMEOUT_MS,
+    ...(options.fetchImpl && { fetchImpl: options.fetchImpl }),
+  };
 
   async function command(args: (string | number)[]): Promise<unknown> {
-    const response = await withRaceTimeout(
-      () =>
-        fetchImpl(url, {
-          method: "POST",
-          headers: {
-            Authorization: `Bearer ${options.token}`,
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify(args),
-          signal: AbortSignal.timeout(timeoutMs),
-        }),
-      timeoutMs,
-      "Upstash Redis"
-    );
-    if (!response.ok) {
-      throw new Error(
-        `Upstash Redis request failed with HTTP ${response.status}`
-      );
-    }
-    const body = (await response.json()) as {
-      result?: unknown;
-      error?: string;
-    };
-    if (body.error) throw new Error(`Upstash Redis error: ${body.error}`);
-    return body.result ?? null;
+    return (await upstashCommand(config, args, commandOptions)) ?? null;
   }
 
   return {
@@ -199,22 +181,16 @@ export function loadKeeperHeartbeatStore(
     timeoutMs?: number;
   }
 ): KeeperHeartbeatStore {
-  // Match keeper-state's support for Vercel's store-prefixed Upstash names.
-  const url = (
-    env.UPSTASH_REDIS_REST_URL ?? env.UPSTASH_REDIS_REST_KV_REST_API_URL
-  )?.trim();
-  const token = (
-    env.UPSTASH_REDIS_REST_TOKEN ?? env.UPSTASH_REDIS_REST_KV_REST_API_TOKEN
-  )?.trim();
-  if (url && token) {
+  const creds = resolveUpstashConfig(env);
+  if (creds) {
     return createUpstashKeeperHeartbeatStore({
-      url,
-      token,
+      url: creds.url,
+      token: creds.token,
       ...(options.fetchImpl && { fetchImpl: options.fetchImpl }),
       ...(options.timeoutMs !== undefined && { timeoutMs: options.timeoutMs }),
     });
   }
-  const deployed = Boolean(env.VERCEL_ENV);
+  const deployed = isDeployedEnvironment(env);
   const message =
     "[keeper-heartbeat] no shared heartbeat store configured; the admin dashboard's Keeper Health card will not see this run's success across invocations";
   if (deployed) {

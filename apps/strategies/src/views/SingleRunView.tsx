@@ -1,9 +1,11 @@
-import { useId, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { ChangeEvent, FormEvent, ReactNode } from "react";
 import {
   MARKET_REGIMES,
   PRICE_SOURCES,
   RATE_SOURCES,
+  parseScenario,
+  scenarioClock,
 } from "@meridian/strategies";
 import type { MarketRegime } from "@meridian/strategies";
 import {
@@ -20,8 +22,9 @@ import {
 } from "../lib/scenario-form";
 import type { ScenarioFormValues } from "../lib/scenario-form";
 import { formatDecimal } from "../lib/format";
+import { startScenarioRun } from "../lib/run-client";
+import type { StartedScenarioRun } from "../lib/run-client";
 import { runRiskMetrics } from "../lib/risk-series";
-import { runScenario } from "../lib/scenario-run";
 import { RiskMetricsPanel } from "../components/RiskMetricsPanel";
 import { RunChartsPanel } from "../components/RunCharts";
 import type { ScenarioRun, ScenarioRunError } from "../lib/scenario-run";
@@ -147,6 +150,15 @@ function Metric({
   );
 }
 
+function estimateStepCount(input: unknown): number | null {
+  try {
+    const scenario = parseScenario(input);
+    return scenarioClock(scenario).stepCount;
+  } catch {
+    return null;
+  }
+}
+
 export function SingleRunView({
   latestRun,
   onRunComplete,
@@ -154,12 +166,21 @@ export function SingleRunView({
 }: SingleRunViewProps = {}) {
   const [values, setValues] = useState<ScenarioFormValues>(defaultFormValues);
   const [running, setRunning] = useState(false);
+  const [statusMessage, setStatusMessage] = useState("");
   const [error, setError] = useState<ScenarioRunError | null>(null);
   const [ownRun, setOwnRun] = useState<ScenarioRun | null>(null);
+  const activeRunRef = useRef<StartedScenarioRun | null>(null);
   const run = latestRun !== undefined ? latestRun : ownRun;
   const riskMetrics = useMemo(() => run && runRiskMetrics(run), [run]);
   const strategyIds = registeredStrategyIds();
   const errors = fieldErrors(error);
+
+  useEffect(() => {
+    return () => {
+      activeRunRef.current?.cancel();
+      activeRunRef.current = null;
+    };
+  }, []);
 
   const setField =
     (field: TextField) =>
@@ -208,22 +229,44 @@ export function SingleRunView({
     onRunCleared?.();
   };
 
+  const handleCancel = () => {
+    activeRunRef.current?.cancel();
+  };
+
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    const input = toScenarioInput(values);
+    const market = toSyntheticMarket(values);
+    const stepCount = estimateStepCount(input);
+
     setRunning(true);
     setError(null);
+    setStatusMessage(
+      stepCount !== null ? `Running ${stepCount} steps` : "Running scenario"
+    );
+
+    const started = startScenarioRun(input, market);
+    activeRunRef.current = started;
     try {
-      const outcome = await runScenario(
-        toScenarioInput(values),
-        toSyntheticMarket(values)
-      );
+      const outcome = await started.promise;
+      if (activeRunRef.current === started) {
+        activeRunRef.current = null;
+      }
       if (outcome.ok) {
         setOwnRun(outcome.run);
         onRunComplete?.(outcome.run);
+        setStatusMessage("Run finished");
+      } else if (outcome.cancelled) {
+        setStatusMessage("Run cancelled");
       } else {
+        setStatusMessage("");
         fail(outcome.error);
       }
     } catch (caught) {
+      if (activeRunRef.current === started) {
+        activeRunRef.current = null;
+      }
+      setStatusMessage("");
       fail({
         kind: "execution",
         message: caught instanceof Error ? caught.message : String(caught),
@@ -462,6 +505,24 @@ export function SingleRunView({
           >
             {running ? "Running…" : "Run simulation"}
           </button>
+          {running && (
+            <button
+              type="button"
+              className="button button--secondary"
+              onClick={handleCancel}
+              data-testid="cancel-scenario"
+            >
+              Cancel
+            </button>
+          )}
+          <span
+            className="scenario-form__status"
+            role="status"
+            aria-live="polite"
+            data-testid="run-status"
+          >
+            {statusMessage}
+          </span>
         </div>
 
         {error && (

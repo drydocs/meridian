@@ -62,9 +62,11 @@ webhook required):
 
 ## Using `set_paused` to halt deposits
 
+Both the vault `ADMIN` and the designated `OPERATOR` (when configured via `set_operator`) can pause deposits (`--paused true`); only the `ADMIN` can unpause (`--paused false`) or revoke a compromised operator immediately via `clear_operator` / `set_operator`.
+
 ```sh
 stellar contract invoke --id CBRAD5MD7CCXNXRLRGTRKG4NNZKR3N643VUEBNJGWB2L6KLZDLFWMXHQ \
-  --source-account "$ADMIN_KEY" --network mainnet -- set_paused --paused true
+  --source-account "$ADMIN_KEY" --network mainnet -- set_paused --caller "$ADMIN_ADDRESS" --paused true
 ```
 
 **What this does and does not do**, per
