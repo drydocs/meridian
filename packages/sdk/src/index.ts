@@ -80,3 +80,15 @@ export * as vaultBindings from "./generated/vault.js";
 export * as musdcBindings from "./generated/musdc.js";
 export * as blendAdapterBindings from "./generated/blend-adapter.js";
 export * as defindexAdapterBindings from "./generated/defindex-adapter.js";
+export {
+  calculateEffectiveReturn,
+  buildMarketComparison,
+  BPS_DENOMINATOR,
+  DAYS_PER_YEAR,
+} from "./effective-return.js";
+export type {
+  EffectiveReturnInput,
+  EffectiveReturn,
+  MarketComparisonInput,
+  MarketComparisonRow,
+} from "./effective-return.js";
