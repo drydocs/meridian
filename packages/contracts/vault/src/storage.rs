@@ -90,6 +90,15 @@ pub struct MigrationSnapshot {
     pub ledger_seq: u32,
 }
 
+/// A pending migration and when `migrate_adapter` can execute it.
+#[contracttype]
+#[derive(Clone, Debug, PartialEq)]
+pub struct MigrationStatus {
+    pub snapshot: MigrationSnapshot,
+    pub executable_ledger: u32,
+    pub remaining_ledgers: u32,
+}
+
 /// An aggregate view of a user's position in the vault at a single ledger snapshot.
 #[contracttype]
 #[derive(Clone, Debug, PartialEq)]
