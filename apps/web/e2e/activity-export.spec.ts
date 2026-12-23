@@ -8,6 +8,10 @@ test.describe("activity page CSV export", () => {
     await mockWallet();
     await page.addInitScript((address: string) => {
       localStorage.setItem(
+        "meridian-wallet",
+        JSON.stringify({ state: { publicKey: address }, version: 2 })
+      );
+      localStorage.setItem(
         "meridian-local-activity",
         JSON.stringify({
           state: {
