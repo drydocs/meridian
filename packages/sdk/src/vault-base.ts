@@ -542,7 +542,9 @@ export abstract class VaultBase {
    */
   async setPaused(paused: boolean): Promise<Transaction> {
     return this.run("setPaused", { paused }, "build", () =>
-      this.prepare(this.callVault("set_paused", { paused }))
+      this.prepare(
+        this.callVault("set_paused", { caller: this.caller, paused })
+      )
     );
   }
 
@@ -573,7 +575,10 @@ export abstract class VaultBase {
   async beginMigration(newAdapter: string): Promise<Transaction> {
     return this.run("beginMigration", { newAdapter }, "build", () =>
       this.prepare(
-        this.callVault("begin_migration", { new_adapter: newAdapter })
+        this.callVault("begin_migration", {
+          caller: this.caller,
+          new_adapter: newAdapter,
+        })
       )
     );
   }
@@ -605,6 +610,7 @@ export abstract class VaultBase {
       () =>
         this.prepare(
           this.callVault("migrate_adapter", {
+            caller: this.caller,
             new_adapter: newAdapter,
             max_slippage_bps: maxSlippageBps,
           })

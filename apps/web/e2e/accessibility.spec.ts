@@ -78,6 +78,101 @@ test.describe("Automated Accessibility Gate (#1305)", () => {
       await checkA11y(page, "Dashboard (risk disclosure modal open)");
     });
 
+    test("Dashboard — mobile wallet pairing dialog has zero critical or serious violations", async ({
+      page,
+      mockWalletConnect,
+    }) => {
+      await mockWalletConnect();
+      await page.goto("./");
+
+      await page.getByTestId("wallet-picker-toggle").click();
+      await page.getByTestId("wallet-picker-option-walletconnect").click();
+      await acknowledgeRiskDisclosure(page);
+
+      await expect(page.getByTestId("pairing-dialog")).toBeVisible();
+      await checkA11y(page, "Dashboard (mobile wallet pairing dialog open)");
+    });
+
+    test("Dashboard — notification popover has zero critical or serious violations and is not clipped by the header pill", async ({
+      page,
+      mockWallet,
+    }) => {
+      await mockWallet();
+      await page.addInitScript(() => {
+        const seeded = {
+          state: {
+            accounts: {
+              anonymous: {
+                items: [
+                  {
+                    id: "evt-e2e-1",
+                    kind: "vault_paused",
+                    severity: "critical",
+                    audience: "all",
+                    vaultId: "meridian-usdc",
+                    ledger: 500001,
+                    timestamp: new Date().toISOString(),
+                    txHash: "a".repeat(64),
+                    data: { paused: true },
+                  },
+                  {
+                    id: "evt-e2e-2",
+                    kind: "deposit_confirmed",
+                    severity: "info",
+                    audience: "account",
+                    vaultId: "meridian-usdc",
+                    ledger: 500000,
+                    timestamp: new Date(Date.now() - 300_000).toISOString(),
+                    txHash: "b".repeat(64),
+                    data: { amount: "2500000000" },
+                  },
+                ],
+                readIds: [],
+                cursor: 500001,
+              },
+            },
+          },
+          version: 1,
+        };
+        localStorage.setItem("meridian-notifications", JSON.stringify(seeded));
+      });
+
+      await page.goto("./");
+
+      const bell = page.getByTestId("notification-bell");
+      await expect(bell).toBeVisible();
+      await bell.click();
+
+      const popover = page.getByTestId("notification-popover");
+      await expect(popover).toBeVisible();
+
+      // Verify the popover is portalled directly to document.body and extends
+      // below the floating pill header without being clipped by it.
+      const isPortalledToBody = await popover.evaluate(
+        (el) => el.parentElement === document.body
+      );
+      expect(isPortalledToBody).toBe(true);
+
+      const headerBox = await page.locator("header").boundingBox();
+      const popoverBox = await popover.boundingBox();
+      const viewport = page.viewportSize();
+      expect(headerBox).not.toBeNull();
+      expect(popoverBox).not.toBeNull();
+      expect(viewport).not.toBeNull();
+      if (headerBox && popoverBox && viewport) {
+        expect(popoverBox.height).toBeGreaterThan(100);
+        expect(popoverBox.y + popoverBox.height).toBeGreaterThan(
+          headerBox.y + headerBox.height
+        );
+        expect(popoverBox.x).toBeGreaterThanOrEqual(0);
+        expect(popoverBox.x + popoverBox.width).toBeLessThanOrEqual(
+          viewport.width
+        );
+      }
+
+      await checkA11y(page, "Dashboard (notification popover open)");
+    });
+
     test("Status page has zero critical or serious violations", async ({
       page,
     }) => {
@@ -85,6 +180,17 @@ test.describe("Automated Accessibility Gate (#1305)", () => {
       await expect(page.locator("h1")).toBeVisible();
 
       await checkA11y(page, "Status Page");
+    });
+
+    test("Activity page has zero critical or serious violations", async ({
+      page,
+      mockWallet,
+    }) => {
+      await mockWallet();
+      await page.goto("./activity");
+      await expect(page.locator("h1")).toBeVisible();
+
+      await checkA11y(page, "Activity Page");
     });
 
     test("Admin login page has zero critical or serious violations", async ({
