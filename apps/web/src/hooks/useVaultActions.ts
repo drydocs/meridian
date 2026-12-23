@@ -59,7 +59,8 @@ const MAX_REBUILDS = 2;
 
 export function useVaultActions() {
   const { t, i18n } = useTranslation();
-  const { publicKey, network } = useWalletStore();
+  const { publicKey } = useWalletStore();
+  const network = APP_NETWORK.network;
   const queryClient = useQueryClient();
   const { push } = useToastStore();
   const [isDepositing, setIsDepositing] = useState(false);
