@@ -46,7 +46,7 @@
     "@types/node": "^26.6.12",
     "@types/pngjs": "^6.0.5",
     "@types/qrcode": "^1.5.5",
-    "@types/react": "^19.3.3",
+    "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
     "@typescript-eslint/eslint-plugin": "^8.74.0",
     "@typescript-eslint/parser": "^8.74.0",
