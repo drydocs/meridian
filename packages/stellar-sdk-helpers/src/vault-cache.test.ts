@@ -8,6 +8,8 @@ import {
   clearBreakerFailures,
   VAULT_SHADOW_TTL_SECONDS,
   BREAKER_WINDOW_SECONDS,
+  VAULT_CACHE_SCHEMA_VERSION,
+  vaultCacheKey,
   vaultShadowKey,
   vaultBreakerKey,
 } from "./vault-cache";
@@ -41,10 +43,10 @@ function clearCredentials(): void {
 }
 
 /** The exact command bodies the cache is expected to put on the wire. */
-const GET_MAINNET = JSON.stringify(["GET", "vault-cache:mainnet"]);
+const GET_MAINNET = JSON.stringify(["GET", "vault-cache:v1:mainnet"]);
 const SET_MAINNET = JSON.stringify([
   "SETEX",
-  "vault-cache:mainnet",
+  "vault-cache:v1:mainnet",
   60,
   JSON.stringify(VAULTS),
 ]);
@@ -56,6 +58,60 @@ function stubReply(result: unknown) {
   vi.stubGlobal("fetch", mock);
   return mock;
 }
+
+describe("vault cache keys", () => {
+  it("carries the schema version in the primary and shadow keys", () => {
+    const v = VAULT_CACHE_SCHEMA_VERSION;
+    expect(vaultCacheKey("mainnet")).toBe(`vault-cache:v${v}:mainnet`);
+    expect(vaultShadowKey("mainnet")).toBe(`vault-cache-shadow:v${v}:mainnet`);
+  });
+});
+
+describe("entry validation", () => {
+  beforeEach(() => {
+    vi.restoreAllMocks();
+    useCredentials();
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    clearCredentials();
+  });
+
+  const { apy: _apy, ...withoutApy } = VAULTS[0]!;
+  const malformed: [string, unknown][] = [
+    ["a missing field", withoutApy],
+    ["a wrongly typed field", { ...VAULTS[0], tvl: "5000000" }],
+    ["an unknown risk level", { ...VAULTS[0], riskLevel: "unknown" }],
+    ["a null element", null],
+  ];
+  const readers = [
+    ["getCachedVaults", getCachedVaults],
+    ["getCachedVaultsStale", getCachedVaultsStale],
+  ] as const;
+
+  for (const [readerName, read] of readers) {
+    it.each(malformed)(
+      `${readerName} treats a list with %s as a miss and logs once`,
+      async (_label, bad) => {
+        const errorSpy = vi
+          .spyOn(console, "error")
+          .mockImplementation(() => {});
+        stubReply(JSON.stringify([VAULTS[0], bad, bad]));
+
+        expect(await read("mainnet")).toBeNull();
+        expect(errorSpy).toHaveBeenCalledOnce();
+      }
+    );
+  }
+
+  it("keeps pool metadata that is not part of ApiVault", async () => {
+    const stored = [{ ...VAULTS[0], contractId: "CPOOL", assetId: "CASSET" }];
+    stubReply(JSON.stringify(stored));
+
+    expect(await getCachedVaults("mainnet")).toEqual(stored);
+  });
+});
 
 describe("vault-cache", () => {
   beforeEach(() => {
@@ -170,7 +226,7 @@ describe("vault-cache", () => {
     expect(init.body).toBe(SET_MAINNET);
     expect(JSON.parse(init.body as string)).toEqual([
       "SETEX",
-      "vault-cache:mainnet",
+      "vault-cache:v1:mainnet",
       60,
       JSON.stringify(VAULTS),
     ]);
@@ -186,7 +242,7 @@ describe("vault-cache", () => {
       unknown,
       { body: string },
     ];
-    expect(JSON.parse(call[1].body)).toEqual(["GET", "vault-cache:testnet"]);
+    expect(JSON.parse(call[1].body)).toEqual(["GET", "vault-cache:v1:testnet"]);
   });
 
   it("returns null when the key is absent", async () => {
@@ -279,7 +335,7 @@ describe("vault-cache", () => {
     expect(calls).toHaveLength(2);
     // First call: primary key with 60s TTL.
     expect(JSON.parse(calls[0]!)[0]).toBe("SETEX");
-    expect(JSON.parse(calls[0]!)[1]).toBe("vault-cache:mainnet");
+    expect(JSON.parse(calls[0]!)[1]).toBe("vault-cache:v1:mainnet");
     expect(JSON.parse(calls[0]!)[2]).toBe(60);
     // Second call: shadow key with 1h TTL.
     expect(JSON.parse(calls[1]!)[0]).toBe("SETEX");
