@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-set -euo pipefail
 # shellcheck disable=SC2034,SC2153,SC1091
+set -euo pipefail
 
 DEPLOYMENT_NETWORK="mainnet"
 
