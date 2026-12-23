@@ -50,6 +50,7 @@ function makeRecord(finalValue: string, createdAt: string): RunRecord {
       totalInterest: FixedPointDecimal.fromString("0"),
       totalFunding: FixedPointDecimal.fromString("0"),
       totalFees: FixedPointDecimal.fromString("0"),
+      carriedForwardPriceLookups: 0,
     },
   };
   return createRunRecord(run, new Date(createdAt));
