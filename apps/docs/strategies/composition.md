@@ -307,3 +307,34 @@ The composed backtest separates positions cleanly under `usdc-reserve` and
 the largest-remainder allocator guarantees zero cash dust during capital allocation,
 while snapshot tracking attributes asset equity and return trajectories to each
 member independently.
+
+## 6. Dependency failure cascade
+
+`simulateDependencyCascade` shows what a composition loses when one member
+fails and takes the members that depend on it down too. It is a pure function
+and does not affect allocation or rebalancing.
+
+The failed fraction passes unchanged to every direct and indirect dependent,
+and each one loses that fraction of its own allocation. A member reached by
+several paths is counted once and reports the shortest path.
+
+```typescript
+import {
+  FixedPointDecimal,
+  simulateDependencyCascade,
+} from "@meridian/strategies";
+
+// "xlm-growth" relies on "usdc-reserve", which loses half its capital.
+const cascade = simulateDependencyCascade(
+  composed,
+  new Map([["xlm-growth", ["usdc-reserve"]]]),
+  "usdc-reserve",
+  { kind: "fraction", fraction: FixedPointDecimal.fromString("0.5") }
+);
+// cascade.affected[0] -> usdc-reserve, loss 0.35, path ["usdc-reserve"]
+// cascade.affected[1] -> xlm-growth, loss 0.15, path ["usdc-reserve", "xlm-growth"]
+// cascade.totalLoss   -> 0.5 of the composition's capital
+```
+
+Pass `{ kind: "full" }` for a total loss. A loss fraction outside $(0, 1]$ or an
+id that is not in the composition throws `DependencyCascadeError`.
