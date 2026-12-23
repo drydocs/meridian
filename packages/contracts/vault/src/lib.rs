@@ -9,10 +9,10 @@ pub mod storage;
 
 pub use errors::ContractError;
 pub use storage::{
-    clear_position_records, DataKey, MigrationSnapshot, PositionSummary, ADAPTER, ADMIN, ADPT_SH,
-    APPROVED_ADPT, DEPOSIT_VALUE_TOLERANCE_BPS, DEPOSIT_VALUE_TOLERANCE_STROOPS, DEP_CAP, LOCKED,
-    MAX_ADMIN_SLIPPAGE_BPS, MIG_ACTIVE, MIG_SNAP, MIN_LEDGER_GAP, MUSDC, OFFSET, OPERATOR, PAUSED,
-    PEND_ADM, TOTAL_SH, TREASURY, USDC,
+    clear_position_records, DataKey, MigrationSnapshot, MigrationStatus, PositionSummary, ADAPTER,
+    ADMIN, ADPT_SH, APPROVED_ADPT, DEPOSIT_VALUE_TOLERANCE_BPS, DEPOSIT_VALUE_TOLERANCE_STROOPS,
+    DEP_CAP, LOCKED, MAX_ADMIN_SLIPPAGE_BPS, MIG_ACTIVE, MIG_SNAP, MIN_LEDGER_GAP, MUSDC, OFFSET,
+    OPERATOR, PAUSED, PEND_ADM, TOTAL_SH, TREASURY, USDC,
 };
 
 use soroban_sdk::{
@@ -1250,7 +1250,7 @@ impl MeridianVault {
         let migration_earliest_ledger = if migration_active {
             let snapshot: Option<MigrationSnapshot> = env.storage().instance().get(&MIG_SNAP);
             snapshot
-                .map(|snapshot| snapshot.ledger_seq.saturating_add(MIN_LEDGER_GAP))
+                .map(|snapshot| Self::migration_executable_ledger(&snapshot))
                 .unwrap_or(0)
         } else {
             0
@@ -1914,6 +1914,19 @@ impl MeridianVault {
         Self::require_migration_snapshot(&env)
     }
 
+    /// The pending migration, its earliest executable ledger and the ledgers
+    /// remaining (0 = ready). `None` when nothing is pending.
+    pub fn get_migration_status(env: Env) -> Option<MigrationStatus> {
+        let snapshot = Self::require_migration_snapshot(&env).ok()?;
+        let executable_ledger = Self::migration_executable_ledger(&snapshot);
+        let remaining_ledgers = executable_ledger.saturating_sub(env.ledger().sequence());
+        Some(MigrationStatus {
+            snapshot,
+            executable_ledger,
+            remaining_ledgers,
+        })
+    }
+
     /// Phase 2 of a two-phase migration. Must be preceded by
     /// `begin_migration(new_adapter)` and at least `MIN_LEDGER_GAP`
     /// ledgers must have elapsed. Moves the vault's entire position from
@@ -2023,7 +2036,7 @@ impl MeridianVault {
             return Err(ContractError::MigrationNotInitialized);
         }
         let current_ledger = env.ledger().sequence();
-        if current_ledger < snapshot.ledger_seq + MIN_LEDGER_GAP {
+        if current_ledger < Self::migration_executable_ledger(&snapshot) {
             return Err(ContractError::MigrationCooldownNotMet);
         }
 
@@ -2275,6 +2288,13 @@ impl MeridianVault {
             .instance()
             .get(&MIG_SNAP)
             .ok_or(ContractError::MigrationNotInitialized)
+    }
+
+    /// The earliest ledger at which `migrate_adapter` accepts `snapshot`. The
+    /// one place the cooldown is applied, so `migrate_adapter`,
+    /// `get_migration_status` and `get_health` can't disagree.
+    fn migration_executable_ledger(snapshot: &MigrationSnapshot) -> u32 {
+        snapshot.ledger_seq.saturating_add(MIN_LEDGER_GAP)
     }
 
     fn usdc(env: &Env) -> Result<Address, ContractError> {
@@ -4913,6 +4933,138 @@ mod tests {
         let (_env, _admin, _user, _usdc, _musdc, _adapter, vault) = setup();
         let result = vault.try_get_migration_snapshot();
         assert_eq!(result, Err(Ok(ContractError::MigrationNotInitialized)));
+    }
+
+    // -----------------------------------------------------------------------
+    // get_migration_status: the snapshot plus when it can execute
+    // -----------------------------------------------------------------------
+
+    #[test]
+    fn get_migration_status_is_none_when_nothing_is_pending() {
+        let (_env, _admin, _user, _usdc, _musdc, _adapter, vault) = setup();
+        assert_eq!(vault.get_migration_status(), None);
+        // The existing getter keeps its error for the same state.
+        assert_eq!(
+            vault.try_get_migration_snapshot(),
+            Err(Ok(ContractError::MigrationNotInitialized))
+        );
+    }
+
+    #[test]
+    fn get_migration_status_reports_a_pending_migration() {
+        let (env, _admin, user, usdc, _musdc, _adapter, vault) = setup();
+        vault.deposit(&user, &100_0000000_i128, &0);
+        let new_adapter_id = env.register(MockAdapter, ());
+        MockAdapterClient::new(&env, &new_adapter_id).initialize(&usdc);
+
+        vault.begin_migration(&vault.get_admin(), &new_adapter_id);
+        let snapshot = vault.get_migration_snapshot();
+
+        // Right after begin_migration the whole cooldown is still ahead.
+        let status = vault
+            .get_migration_status()
+            .expect("a migration is pending");
+        assert_eq!(status.snapshot, snapshot);
+        assert_eq!(
+            status.executable_ledger,
+            snapshot.ledger_seq + MIN_LEDGER_GAP
+        );
+        assert_eq!(status.remaining_ledgers, MIN_LEDGER_GAP);
+
+        // Part-way through, the remaining count falls and the target does not move.
+        env.ledger()
+            .with_mut(|li| li.sequence_number += MIN_LEDGER_GAP / 2);
+        let halfway = vault
+            .get_migration_status()
+            .expect("a migration is pending");
+        assert_eq!(halfway.snapshot, snapshot);
+        assert_eq!(halfway.executable_ledger, status.executable_ledger);
+        assert_eq!(
+            halfway.remaining_ledgers,
+            MIN_LEDGER_GAP - MIN_LEDGER_GAP / 2
+        );
+        assert_eq!(
+            vault.try_migrate_adapter(&vault.get_admin(), &new_adapter_id, &0),
+            Err(Ok(ContractError::MigrationCooldownNotMet))
+        );
+    }
+
+    #[test]
+    fn get_migration_status_is_ready_exactly_when_migrate_adapter_accepts_it() {
+        let (env, _admin, user, usdc, _musdc, _adapter, vault) = setup();
+        vault.deposit(&user, &100_0000000_i128, &0);
+        let new_adapter_id = env.register(MockAdapter, ());
+        MockAdapterClient::new(&env, &new_adapter_id).initialize(&usdc);
+        vault.begin_migration(&vault.get_admin(), &new_adapter_id);
+        let executable = vault
+            .get_migration_status()
+            .expect("a migration is pending")
+            .executable_ledger;
+
+        // One ledger early: one ledger left, and migrate_adapter refuses.
+        env.ledger()
+            .with_mut(|li| li.sequence_number = executable - 1);
+        let early = vault
+            .get_migration_status()
+            .expect("a migration is pending");
+        assert_eq!(early.remaining_ledgers, 1);
+        assert_eq!(
+            vault.try_migrate_adapter(&vault.get_admin(), &new_adapter_id, &0),
+            Err(Ok(ContractError::MigrationCooldownNotMet))
+        );
+
+        // At the executable ledger: nothing left, and migrate_adapter accepts.
+        env.ledger().with_mut(|li| li.sequence_number = executable);
+        let ready = vault
+            .get_migration_status()
+            .expect("a migration is pending");
+        assert_eq!(ready.remaining_ledgers, 0);
+        assert_eq!(ready.executable_ledger, executable);
+
+        // Waiting longer does not change the threshold, and the count stays at 0.
+        env.ledger().with_mut(|li| li.sequence_number += 1_000);
+        let late = vault
+            .get_migration_status()
+            .expect("a migration is pending");
+        assert_eq!(late.remaining_ledgers, 0);
+        assert_eq!(late.executable_ledger, executable);
+
+        assert_eq!(
+            vault.try_migrate_adapter(&vault.get_admin(), &new_adapter_id, &0),
+            Ok(Ok(()))
+        );
+        // Completing the migration clears it.
+        assert_eq!(vault.get_migration_status(), None);
+    }
+
+    #[test]
+    fn get_migration_status_is_none_after_cancel_migration() {
+        let (env, _admin, user, usdc, _musdc, _adapter, vault) = setup();
+        vault.deposit(&user, &100_0000000_i128, &0);
+        let new_adapter_id = env.register(MockAdapter, ());
+        MockAdapterClient::new(&env, &new_adapter_id).initialize(&usdc);
+
+        vault.begin_migration(&vault.get_admin(), &new_adapter_id);
+        assert!(vault.get_migration_status().is_some());
+        vault.cancel_migration(&vault.get_admin());
+        assert_eq!(vault.get_migration_status(), None);
+    }
+
+    #[test]
+    fn get_migration_status_agrees_with_get_health() {
+        let (env, _admin, user, usdc, _musdc, _adapter, vault) = setup();
+        vault.deposit(&user, &100_0000000_i128, &0);
+        let new_adapter_id = env.register(MockAdapter, ());
+        MockAdapterClient::new(&env, &new_adapter_id).initialize(&usdc);
+        vault.begin_migration(&vault.get_admin(), &new_adapter_id);
+
+        let status = vault
+            .get_migration_status()
+            .expect("a migration is pending");
+        assert_eq!(
+            status.executable_ledger,
+            vault.get_health().migration_earliest_ledger
+        );
     }
 
     #[test]
