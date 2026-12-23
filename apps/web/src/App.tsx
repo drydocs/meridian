@@ -162,13 +162,13 @@ function Dashboard({ online }: { online: boolean }) {
       <header className="sticky top-0 z-50 pt-safe">
         <div className="max-w-xl mx-auto px-safe sm:px-6 pt-2 sm:pt-4">
           <div className="flex items-center justify-between gap-2 rounded-full border border-gray-700/80 bg-deep/95 py-2 pl-5 pr-2 backdrop-blur-sm">
-            <div className="flex items-center gap-4">
+            <div className="flex items-center gap-1 sm:gap-4">
               <span className="font-extrabold text-base sm:text-lg tracking-tight text-paper">
                 {t("header.title")}
               </span>
               <a
                 href="/app/activity"
-                className="inline-flex min-h-11 items-center text-xs font-medium text-gray-300 hover:text-paper focus-visible:ring-2 focus-visible:ring-settled focus-visible:outline-none rounded"
+                className="inline-flex min-h-11 min-w-11 items-center justify-center px-1 text-xs font-medium text-gray-300 hover:text-paper focus-visible:ring-2 focus-visible:ring-settled focus-visible:outline-none rounded"
               >
                 {t("header.activity")}
               </a>
