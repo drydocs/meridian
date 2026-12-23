@@ -20,6 +20,22 @@ const ACTION_BADGE: Record<string, { labelKey: string; className: string }> = {
     labelKey: "adminHistory.actions.migrate",
     className: "bg-purple-500/15 text-purple-400 border-purple-500/30",
   },
+  begin_migration: {
+    labelKey: "adminHistory.actions.beginMigration",
+    className: "bg-amber-500/15 text-amber-400 border-amber-500/30",
+  },
+  cancel_migration: {
+    labelKey: "adminHistory.actions.cancelMigration",
+    className: "bg-amber-500/15 text-amber-400 border-amber-500/30",
+  },
+  rescue_token: {
+    labelKey: "adminHistory.actions.rescueToken",
+    className: "bg-red-500/15 text-red-400 border-red-500/30",
+  },
+  set_total_deposit_cap: {
+    labelKey: "adminHistory.actions.setDepositCap",
+    className: "bg-amber-500/15 text-amber-400 border-amber-500/30",
+  },
   transfer_admin: {
     labelKey: "adminHistory.actions.transferAdmin",
     className: "bg-entry/15 text-blue-400 border-entry/30",

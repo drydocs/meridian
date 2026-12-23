@@ -3,9 +3,8 @@ import { useToastStore } from "../../store/toast";
 import { shortenAddress } from "@meridian/shared";
 import { useWalletConnect } from "../../hooks/useWalletConnect";
 import { WALLETS, type WalletId } from "../../lib/wallet";
-import { getPairingUri, subscribePairingUri } from "../../lib/walletConnect";
 import { RiskDisclosureModal } from "./RiskDisclosureModal";
-import { WalletConnectPairingDialog } from "./WalletConnectPairingDialog";
+import { PairingDialog } from "./PairingDialog";
 import { Copy, Check, ChevronDown } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -19,6 +18,7 @@ export function WalletConnect() {
     cancelConnect,
     retryConnect,
     status,
+    pairingUri,
     showRiskDisclosure,
     acceptRiskDisclosure,
     cancelRiskDisclosure,
@@ -26,7 +26,6 @@ export function WalletConnect() {
   const [copied, setCopied] = useState(false);
   const copiedTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [pickerOpen, setPickerOpen] = useState(false);
-  const [pairingUri, setPairingUri] = useState<string | null>(getPairingUri);
   const [installedById, setInstalledById] = useState<
     Partial<Record<WalletId, boolean>>
   >({});
@@ -43,8 +42,6 @@ export function WalletConnect() {
     },
     []
   );
-
-  useEffect(() => subscribePairingUri(setPairingUri), []);
 
   // Refreshed on every open rather than once on mount: extension install
   // state can change between opens without a page reload.
@@ -225,14 +222,8 @@ export function WalletConnect() {
         />
       )}
 
-      {pairingUri && (
-        <WalletConnectPairingDialog
-          uri={pairingUri}
-          onCancel={() => {
-            cancelConnect();
-            setPickerOpen(true);
-          }}
-        />
+      {status === "pairing" && pairingUri && (
+        <PairingDialog uri={pairingUri} onCancel={cancelConnect} />
       )}
 
       <button

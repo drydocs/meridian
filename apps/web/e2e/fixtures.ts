@@ -212,6 +212,7 @@ export const test = base.extend<Fixtures>({
                 });
               return { uri: init.uri, approval };
             },
+            ping: async () => undefined,
             request: async (params: {
               topic: string;
               chainId: string;
@@ -235,9 +236,6 @@ export const test = base.extend<Fixtures>({
               state.sessions = state.sessions.filter(
                 (s) => s.topic !== params.topic
               );
-            },
-            session: {
-              getAll: () => state.sessions,
             },
           };
         },

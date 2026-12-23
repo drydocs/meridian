@@ -15,19 +15,17 @@ async function openMobileWalletPairing(page: import("@playwright/test").Page) {
 }
 
 test.describe("mobile wallet (WalletConnect v2)", () => {
-  test("shows the pairing dialog with the URI after choosing Mobile wallet", async ({
+  test("shows the pairing dialog after choosing Mobile wallet", async ({
     page,
     mockWalletConnect,
   }) => {
-    const wc = await mockWalletConnect();
+    await mockWalletConnect();
     await page.goto("./");
 
     await openMobileWalletPairing(page);
 
-    await expect(page.getByTestId("walletconnect-pairing-dialog")).toBeVisible();
-    await expect(page.getByTestId("walletconnect-pairing-uri")).toHaveText(
-      wc.uri
-    );
+    await expect(page.getByTestId("pairing-dialog")).toBeVisible();
+    await expect(page.getByTestId("pairing-copy-link")).toBeVisible();
   });
 
   test("approving the session connects and shows the address", async ({
@@ -38,13 +36,11 @@ test.describe("mobile wallet (WalletConnect v2)", () => {
     await page.goto("./");
 
     await openMobileWalletPairing(page);
-    await expect(page.getByTestId("walletconnect-pairing-dialog")).toBeVisible();
+    await expect(page.getByTestId("pairing-dialog")).toBeVisible();
 
     await wc.approveSession();
 
-    await expect(page.getByTestId("walletconnect-pairing-dialog")).toHaveCount(
-      0
-    );
+    await expect(page.getByTestId("pairing-dialog")).toHaveCount(0);
     await expect(page.getByText("GBBD...FLA5")).toBeVisible();
     await expect(page.getByTestId("vault-tab-deposit")).toBeVisible();
   });
@@ -86,7 +82,7 @@ test.describe("mobile wallet (WalletConnect v2)", () => {
     await page.goto("./");
 
     await openMobileWalletPairing(page);
-    await expect(page.getByTestId("walletconnect-pairing-dialog")).toBeVisible();
+    await expect(page.getByTestId("pairing-dialog")).toBeVisible();
     await wc.approveSession();
     await expect(page.getByTestId("vault-tab-deposit")).toBeVisible();
 
@@ -108,7 +104,7 @@ test.describe("mobile wallet (WalletConnect v2)", () => {
     await page.goto("./");
 
     await openMobileWalletPairing(page);
-    await expect(page.getByTestId("walletconnect-pairing-dialog")).toBeVisible();
+    await expect(page.getByTestId("pairing-dialog")).toBeVisible();
     await wc.approveSession();
     await expect(page.getByText("GBBD...FLA5")).toBeVisible();
 
@@ -122,7 +118,7 @@ test.describe("mobile wallet (WalletConnect v2)", () => {
     expect(disconnects[0]?.topic).toBe("e2e-wc-topic");
   });
 
-  test("cancelling the dialog returns to the picker", async ({
+  test("cancelling the dialog abandons the pairing", async ({
     page,
     mockWalletConnect,
   }) => {
@@ -130,13 +126,11 @@ test.describe("mobile wallet (WalletConnect v2)", () => {
     await page.goto("./");
 
     await openMobileWalletPairing(page);
-    await expect(page.getByTestId("walletconnect-pairing-dialog")).toBeVisible();
+    await expect(page.getByTestId("pairing-dialog")).toBeVisible();
 
-    await page.getByTestId("walletconnect-pairing-cancel").click();
+    await page.getByTestId("pairing-cancel").click();
 
-    await expect(page.getByTestId("walletconnect-pairing-dialog")).toHaveCount(
-      0
-    );
-    await expect(page.getByTestId("wallet-picker-menu")).toBeVisible();
+    await expect(page.getByTestId("pairing-dialog")).toHaveCount(0);
+    await expect(page.getByTestId("wallet-picker-toggle")).toBeVisible();
   });
 });
