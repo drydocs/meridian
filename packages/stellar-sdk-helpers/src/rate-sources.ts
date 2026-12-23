@@ -11,7 +11,11 @@
 // transient failures. Swallowing them here would silently bypass that.
 
 import { PoolV2, type Pool } from "@blend-capital/blend-sdk";
-import { CONTRACT_ADDRESSES, withRaceTimeout } from "@meridian/shared";
+import {
+  CONTRACT_ADDRESSES,
+  resolveUpstashConfig,
+  upstashRestRequest,
+} from "@meridian/shared";
 import { getRpcServer } from "./internal";
 import { withBlendTimeout } from "./blend";
 import { getDefindexAssetAmountPerShares } from "./defindex";
@@ -158,24 +162,18 @@ export function createUpstashRateSnapshotStore(
   options: UpstashRateSnapshotStoreOptions
 ): RateSnapshotStore {
   const ttlSeconds = options.ttlSeconds ?? DEFAULT_SNAPSHOT_TTL_SECONDS;
-  const fetchFn = options.fetchFn ?? fetch;
-  const restUrl = options.restUrl.replace(/\/+$/, "");
-  const headers = { Authorization: `Bearer ${options.restToken}` };
-  const timeoutMs = options.timeoutMs ?? DEFAULT_UPSTASH_TIMEOUT_MS;
+  const config = { url: options.restUrl, token: options.restToken };
+  const baseOpts = {
+    timeoutMs: options.timeoutMs ?? DEFAULT_UPSTASH_TIMEOUT_MS,
+    ...(options.fetchFn ? { fetchImpl: options.fetchFn } : {}),
+  };
 
   return {
     async get(key) {
-      const res = await withRaceTimeout(
-        () =>
-          fetchFn(`${restUrl}/get/${encodeURIComponent(key)}`, {
-            headers,
-            // Belt and braces with the race below: this also frees the
-            // socket rather than leaving a hung request running past the
-            // run, matching keeper-state.ts's command().
-            signal: AbortSignal.timeout(timeoutMs),
-          }),
-        timeoutMs,
-        "Upstash Redis"
+      const res = await upstashRestRequest(
+        config,
+        `/get/${encodeURIComponent(key)}`,
+        baseOpts
       );
       if (!res.ok) {
         throw new Error(`Upstash GET failed: HTTP ${res.status}`);
@@ -191,23 +189,10 @@ export function createUpstashRateSnapshotStore(
     },
     async set(key, snapshot) {
       const value = `${snapshot.timestampMs}:${snapshot.priceStroops}`;
-      // All-path-segments form, per Upstash's documented REST API
-      // (`REST_URL/set/foo/bar/EX/100`). The POST-with-body form
-      // (`POST /set/foo?EX=100`, value in the request body) is the other
-      // documented shape; a POST with the value already in the path AND EX
-      // as a query string, which is what this used to send, is neither.
-      const res = await withRaceTimeout(
-        () =>
-          fetchFn(
-            `${restUrl}/set/${encodeURIComponent(key)}/${encodeURIComponent(value)}/EX/${ttlSeconds}`,
-            {
-              method: "POST",
-              headers,
-              signal: AbortSignal.timeout(timeoutMs),
-            }
-          ),
-        timeoutMs,
-        "Upstash Redis"
+      const res = await upstashRestRequest(
+        config,
+        `/set/${encodeURIComponent(key)}/${encodeURIComponent(value)}/EX/${ttlSeconds}`,
+        { ...baseOpts, method: "POST" }
       );
       if (!res.ok) {
         throw new Error(`Upstash SET failed: HTTP ${res.status}`);
@@ -383,17 +368,12 @@ export interface DefaultRateSourceOptions {
 function upstashSnapshotStoreFromEnv(
   env: Record<string, string | undefined>
 ): RateSnapshotStore | null {
-  // Vercel's own Upstash Marketplace integration provisions credentials
-  // under a store-prefixed name, not the plain UPSTASH_REDIS_REST_URL/_TOKEN
-  // a manually-configured Upstash instance uses. Accept either.
-  const restUrl = (
-    env.UPSTASH_REDIS_REST_URL ?? env.UPSTASH_REDIS_REST_KV_REST_API_URL
-  )?.trim();
-  const restToken = (
-    env.UPSTASH_REDIS_REST_TOKEN ?? env.UPSTASH_REDIS_REST_KV_REST_API_TOKEN
-  )?.trim();
-  if (!restUrl || !restToken) return null;
-  return createUpstashRateSnapshotStore({ restUrl, restToken });
+  const creds = resolveUpstashConfig(env);
+  if (!creds) return null;
+  return createUpstashRateSnapshotStore({
+    restUrl: creds.url,
+    restToken: creds.token,
+  });
 }
 
 /**
