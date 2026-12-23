@@ -54,3 +54,4 @@ export * from "./composition/constraint-engine";
 
 export * from "./scenario-sources";
 export * from "./execute-scenario";
+export * from "./capacity";
