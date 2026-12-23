@@ -91,6 +91,9 @@ function ApiReadinessRow({ readiness }: { readiness: ApiReadiness }) {
 const KEEPER_LABEL_KEY: Record<KeeperHealthEntry["id"], string> = {
   accrual: "admin.keeperHealth.accrual",
   migration: "admin.keeperHealth.migration",
+  alert: "admin.keeperHealth.alert",
+  snapshot: "admin.keeperHealth.snapshot",
+  ttl: "admin.keeperHealth.ttl",
 };
 
 function KeeperRow({
