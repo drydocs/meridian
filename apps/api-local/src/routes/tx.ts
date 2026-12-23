@@ -6,6 +6,7 @@ import {
   handleAddTrustlineRequest,
   handleSubmitRequest,
   handleSetPausedRequest,
+  handleCancelMigrationRequest,
   handleQuoteRequest,
   handleTxStatusRequest,
 } from "@meridian/api-core";
@@ -73,6 +74,20 @@ export const txRoute: FastifyPluginAsync = async (app) => {
     reply.code(result.status).send(result.body);
   });
 
+  app.post("/cancel-migration", async (req, reply) => {
+    const result = await handleCancelMigrationRequest(
+      req.body,
+      idempotencyOptions(req)
+    );
+    if (result.error) {
+      req.log.error(
+        { err: result.error },
+        "[tx/cancel-migration] build failed"
+      );
+    }
+    reply.code(result.status).send(result.body);
+  });
+
   app.post("/submit", async (req, reply) => {
     const result = await handleSubmitRequest(req.body, idempotencyOptions(req));
     if (result.error) {
@@ -102,6 +117,7 @@ export const txRoute: FastifyPluginAsync = async (app) => {
     "/withdraw-assets",
     "/add-trustline",
     "/set-paused",
+    "/cancel-migration",
     "/submit",
     "/quote",
   ]) {

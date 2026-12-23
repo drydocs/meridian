@@ -91,11 +91,7 @@ test.describe("submitted transaction reconciliation", () => {
     await page.getByPlaceholder("0.00").fill("10");
     await page.getByTestId("vault-deposit-submit").click();
 
-    // Confirm the transaction review dialog if present
-    const confirmBtn = page.getByRole("button", { name: /Confirm|Sign/i });
-    if (await confirmBtn.isVisible({ timeout: 5_000 }).catch(() => false)) {
-      await confirmBtn.click();
-    }
+    await page.getByTestId("simulation-confirm").click();
 
     const activityItem = page.getByTestId("local-activity-item").first();
     await expect(activityItem).toBeVisible({ timeout: 10_000 });

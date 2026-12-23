@@ -65,6 +65,9 @@ export const ALERTABLE_ACTIONS: ReadonlySet<RpcAdminActionType> = new Set([
   "adapter",
   "migrate",
   "mig_begin",
+  "mig_canc",
+  "rescue",
+  "cap",
 ]);
 
 export interface AlertKeeperConfig {
@@ -375,6 +378,38 @@ export function formatAlertMessage(
         earliestLedger: number;
       };
       return `[meridian] ${vaultId}: migration cooldown started for ${shortAddr(newAdapter)} at ${at} (earliest completion ledger ${earliestLedger})`;
+    }
+    case "op_set": {
+      const { operator } = action.payload as { operator: string | null };
+      return operator
+        ? `[meridian] ${vaultId}: operator set to ${shortAddr(operator)} at ${at}`
+        : `[meridian] ${vaultId}: operator cleared at ${at}`;
+    }
+    case "adpt_appr": {
+      const { adapter } = action.payload as { adapter: string };
+      return `[meridian] ${vaultId}: adapter ${shortAddr(adapter)} approved for operator migrations at ${at}`;
+    }
+    case "adpt_rev": {
+      const { adapter } = action.payload as { adapter: string };
+      return `[meridian] ${vaultId}: adapter ${shortAddr(adapter)} revoked from operator migrations at ${at}`;
+    }
+    case "mig_canc": {
+      const { cancelledAdapter } = action.payload as {
+        cancelledAdapter: string;
+      };
+      return `[meridian] ${vaultId}: migration to ${shortAddr(cancelledAdapter)} cancelled at ${at}`;
+    }
+    case "rescue": {
+      const { token, to, amount } = action.payload as {
+        token: string;
+        to: string;
+        amount: string;
+      };
+      return `[meridian] ${vaultId}: tokens rescued: ${amount} of ${shortAddr(token)} sent to ${shortAddr(to)} at ${at}`;
+    }
+    case "cap": {
+      const { cap } = action.payload as { cap: string };
+      return `[meridian] ${vaultId}: total deposit cap set to ${cap} at ${at}`;
     }
   }
 }
