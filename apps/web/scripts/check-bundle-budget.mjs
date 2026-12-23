@@ -1,4 +1,4 @@
-import { readFileSync, statSync, existsSync } from "fs";
+import { readFileSync, statSync, existsSync, readdirSync } from "fs";
 import { resolve, dirname } from "path";
 import { fileURLToPath } from "url";
 
@@ -140,6 +140,42 @@ export function evaluateBundleBudget(report, initialJsBytes) {
 }
 
 /**
+ * Verifies that the E2E WalletConnect hook is completely stripped from the
+ * production bundle in `dist`.
+ */
+export function assertNoE2EWalletConnectInDist(
+  webRoot = resolve(__dirname, "..")
+) {
+  const distDir = resolve(webRoot, "dist");
+  if (!existsSync(distDir)) {
+    throw new Error(`dist directory not found at: ${distDir}`);
+  }
+
+  const stack = [distDir];
+  const matches = [];
+  while (stack.length > 0) {
+    const dir = stack.pop();
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const fullPath = resolve(dir, entry.name);
+      if (entry.isDirectory()) {
+        stack.push(fullPath);
+      } else if (entry.isFile()) {
+        const content = readFileSync(fullPath, "utf-8");
+        if (content.includes("__E2E_WALLETCONNECT__")) {
+          matches.push(fullPath);
+        }
+      }
+    }
+  }
+
+  if (matches.length > 0) {
+    throw new Error(
+      `Production bundle contains forbidden __E2E_WALLETCONNECT__ reference in: ${matches.join(", ")}`
+    );
+  }
+}
+
+/**
  * Runs the bundle budget check against dist and bundle-report.json.
  */
 export function runBundleCheck({
@@ -178,6 +214,8 @@ export function runBundleCheck({
     console.error(`\n❌ BUDGET GATE FAILED: ${evaluation.error}\n`);
     return evaluation;
   }
+
+  assertNoE2EWalletConnectInDist(webRoot);
 
   console.log("\n✅ Bundle budget check PASSED within limits.\n");
   return evaluation;

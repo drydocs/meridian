@@ -163,6 +163,16 @@ Cancels a pending migration during its cooldown. It clears the snapshot recorded
 
 Returns the snapshot recorded by `begin_migration` (`{ adapter, total_assets, ledger_seq }`), or fails with `MigrationNotInitialized` if none is active. Off-chain callers (the migration keeper) use this to tell whether a cooldown is already in progress for a given candidate before deciding whether to call `begin_migration` or `migrate_adapter`.
 
+### `get_migration_status() -> Option<MigrationStatus>`
+
+Read-only. Answers "can this migration execute yet?" in one call, without recomputing the cooldown from `MIN_LEDGER_GAP` off chain. Returns `None` when no migration is pending (the same state in which `get_migration_snapshot` fails with `MigrationNotInitialized`, so there is no error to catch). Otherwise returns `{ snapshot, executable_ledger, remaining_ledgers }`:
+
+- `snapshot` is exactly what `get_migration_snapshot` returns (`{ adapter, total_assets, ledger_seq }`).
+- `executable_ledger` is `snapshot.ledger_seq + MIN_LEDGER_GAP`, the earliest ledger at which `migrate_adapter` accepts the migration. It is computed by the same helper `migrate_adapter` and `get_health` (`migration_earliest_ledger`) use, so the three cannot disagree.
+- `remaining_ledgers` is `executable_ledger` minus the current ledger, and `0` once it has been reached. `remaining_ledgers == 0` means the cooldown has elapsed. The migration can still fail its other checks (slippage, stability), which this view does not evaluate.
+
+`get_migration_snapshot` is unchanged. Unlike `get_health`, this view makes no adapter calls, so it cannot fail or go stale because of an adapter.
+
 ### `migrate_adapter(new_adapter, max_slippage_bps) -> Result<(), ContractError>` (admin only)
 
 Phase 2. Must be preceded by `begin_migration(new_adapter)`, with `MIN_LEDGER_GAP` ledgers elapsed since. Moves the vault's entire position from the current adapter to `new_adapter` in one atomic transaction, without requiring depositors to withdraw first. Unlike `set_adapter`, this is safe to call with shares outstanding, it's the supported way to migrate a live vault (e.g. Blend to a higher-yielding DeFindex vault, or replacing a compromised adapter).
