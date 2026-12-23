@@ -89,12 +89,109 @@ export interface MockWalletConnectController {
   getDisconnects: () => Promise<RecordedWalletConnectDisconnect[]>;
 }
 
+export type ExposedWalletAdapterId = "freighter" | "lobstr" | "xbull";
+
+export interface RecordedSignedXdr {
+  walletId: ExposedWalletAdapterId;
+  xdr: string;
+}
+
 type Fixtures = {
   mockWallet: (opts?: MockWalletOptions) => Promise<void>;
+  mockFreighter: (opts?: MockWalletOptions) => Promise<void>;
+  mockLobstr: (opts?: MockWalletOptions) => Promise<void>;
+  mockXBull: (opts?: MockWalletOptions) => Promise<void>;
   mockWalletConnect: (
     opts?: MockWalletConnectOptions
   ) => Promise<MockWalletConnectController>;
 };
+
+async function installAdapterMock(
+  page: Page,
+  walletId: ExposedWalletAdapterId,
+  opts: MockWalletOptions = {}
+): Promise<void> {
+  const installed = opts.installed ?? true;
+  const authorized = opts.authorized ?? true;
+  const address = opts.address ?? TEST_ADDRESS;
+  const signBehavior = opts.signBehavior ?? "decline";
+  const network =
+    opts.network === undefined ? DEFAULT_E2E_NETWORK : opts.network;
+
+  await page.addInitScript(
+    (init: {
+      walletId: ExposedWalletAdapterId;
+      installed: boolean;
+      authorized: boolean;
+      address: string;
+      signBehavior: "approve" | "decline";
+      network: string | null;
+    }) => {
+      type MockEntry = {
+        installed: boolean;
+        authorized: boolean;
+        address: string;
+        network?: string;
+        sign: (xdr: string) => Promise<string>;
+      };
+      const w = window as unknown as {
+        __E2E_MOCK_WALLETS__?: Partial<
+          Record<ExposedWalletAdapterId, MockEntry>
+        >;
+        __E2E_SIGNED_XDRS__?: string[];
+        __E2E_ADAPTER_SIGNS__?: Array<{
+          walletId: ExposedWalletAdapterId;
+          xdr: string;
+        }>;
+      };
+      if (!w.__E2E_SIGNED_XDRS__) w.__E2E_SIGNED_XDRS__ = [];
+      if (!w.__E2E_ADAPTER_SIGNS__) w.__E2E_ADAPTER_SIGNS__ = [];
+      if (!w.__E2E_MOCK_WALLETS__) w.__E2E_MOCK_WALLETS__ = {};
+
+      const unavailable: MockEntry = {
+        installed: false,
+        authorized: false,
+        address: "",
+        sign: async () => {
+          throw new Error("Wallet not installed");
+        },
+      };
+
+      const adapterIds: ExposedWalletAdapterId[] = [
+        "freighter",
+        "lobstr",
+        "xbull",
+      ];
+      for (const id of adapterIds) {
+        if (!w.__E2E_MOCK_WALLETS__[id]) {
+          w.__E2E_MOCK_WALLETS__[id] = unavailable;
+        }
+      }
+
+      const entry: MockEntry = {
+        installed: init.installed,
+        authorized: init.authorized,
+        address: init.address,
+        sign: async (xdr: string) => {
+          w.__E2E_SIGNED_XDRS__!.push(xdr);
+          w.__E2E_ADAPTER_SIGNS__!.push({ walletId: init.walletId, xdr });
+          if (init.signBehavior === "decline") {
+            throw new Error("User declined access");
+          }
+          return `MOCK_${init.walletId.toUpperCase()}_SIGNED:${xdr}`;
+        },
+      };
+
+      // Only Freighter exposes a passive network query; LOBSTR and xBull do not.
+      if (init.walletId === "freighter") {
+        entry.network = init.network ?? undefined;
+      }
+
+      w.__E2E_MOCK_WALLETS__[init.walletId] = entry;
+    },
+    { walletId, installed, authorized, address, signBehavior, network }
+  );
+}
 
 export const test = base.extend<Fixtures>({
   mockWallet: async ({ page }, use) => {
@@ -136,6 +233,15 @@ export const test = base.extend<Fixtures>({
         { installed, authorized, address, signBehavior, network }
       );
     });
+  },
+  mockFreighter: async ({ page }, use) => {
+    await use((opts = {}) => installAdapterMock(page, "freighter", opts));
+  },
+  mockLobstr: async ({ page }, use) => {
+    await use((opts = {}) => installAdapterMock(page, "lobstr", opts));
+  },
+  mockXBull: async ({ page }, use) => {
+    await use((opts = {}) => installAdapterMock(page, "xbull", opts));
   },
   mockWalletConnect: async ({ page }, use) => {
     await use(async (opts = {}) => {
@@ -321,5 +427,16 @@ export async function getSignedXdrs(page: Page): Promise<string[]> {
     () =>
       (window as unknown as { __E2E_SIGNED_XDRS__?: string[] })
         .__E2E_SIGNED_XDRS__ ?? []
+  );
+}
+
+/** Reads the wallet-adapter-attributed signing calls, in call order. */
+export async function getAdapterSigns(
+  page: Page
+): Promise<RecordedSignedXdr[]> {
+  return page.evaluate(
+    () =>
+      (window as unknown as { __E2E_ADAPTER_SIGNS__?: RecordedSignedXdr[] })
+        .__E2E_ADAPTER_SIGNS__ ?? []
   );
 }

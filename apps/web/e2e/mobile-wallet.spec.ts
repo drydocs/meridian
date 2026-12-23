@@ -9,8 +9,21 @@ import {
 } from "./fixtures";
 
 async function openMobileWalletPairing(page: import("@playwright/test").Page) {
-  await page.getByTestId("wallet-picker-toggle").click();
-  await page.getByTestId("wallet-picker-option-walletconnect").click();
+  const pickerToggle = page.getByTestId("wallet-picker-toggle");
+  if (await pickerToggle.isVisible()) {
+    await pickerToggle.click();
+    await page.getByTestId("wallet-picker-option-walletconnect").click();
+  } else {
+    // On mobile viewports (<640px) the header wallet picker is hidden and the
+    // inline Connect Wallet button connects through the persisted selection.
+    await page.evaluate(() => {
+      window.localStorage.setItem("meridian-selected-wallet", "walletconnect");
+    });
+    await page
+      .locator("main")
+      .getByRole("button", { name: "Connect Wallet" })
+      .click();
+  }
   await acknowledgeRiskDisclosure(page);
 }
 
@@ -135,6 +148,8 @@ test.describe("mobile wallet (WalletConnect v2)", () => {
     await page.getByTestId("pairing-cancel").click();
 
     await expect(page.getByTestId("pairing-dialog")).toHaveCount(0);
-    await expect(page.getByTestId("wallet-picker-toggle")).toBeVisible();
+    await expect(
+      page.locator("main").getByRole("button", { name: "Connect Wallet" })
+    ).toBeVisible();
   });
 });

@@ -27,6 +27,7 @@ jobs:
     outputs:
       test: ${{ steps.filter.outputs.test }}
       e2e: ${{ steps.filter.outputs.e2e }}
+      e2e_cross_browser: ${{ steps.filter.outputs.e2e_cross_browser }}
       contracts: ${{ steps.filter.outputs.contracts }}
       strategies: ${{ steps.filter.outputs.strategies }}
       docs: ${{ steps.filter.outputs.docs }}
@@ -68,6 +69,10 @@ jobs:
               - "packages/shared/**"
               - "packages/stellar-sdk-helpers/**"
               - "packages/api-core/**"
+              - "!**/*.md"
+            e2e_cross_browser:
+              - "apps/web/**"
+              - "packages/**"
               - "!**/*.md"
             docs:
               - "**/*.md"
@@ -299,7 +304,38 @@ jobs:
       # dependency graph so this doesn't also try to build contracts/docs.
       - run: pnpm exec turbo run build --filter=@meridian/api-local...
       - run: pnpm --filter @meridian/web exec playwright install --with-deps chromium
+      - run: pnpm --filter @meridian/web test:e2e -- --project=chromium
+
+  e2e-cross-browser:
+    permissions:
+      contents: read
+    name: E2E Cross-Browser
+    needs: changes
+    if: github.event_name == 'pull_request' && needs.changes.outputs.e2e_cross_browser == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      STELLAR_NETWORK: testnet
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec turbo run build --filter=@meridian/api-local...
+      - run: pnpm --filter @meridian/web exec playwright install --with-deps chromium webkit
       - run: pnpm --filter @meridian/web test:e2e
+      - name: Upload Playwright test results on failure
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-cross-browser-results
+          path: apps/web/test-results
+          if-no-files-found: ignore
 
   dependency-audit:
     name: Dependency Audit & License Check
