@@ -700,7 +700,7 @@ function parseScValIntegerString(val: xdr.ScVal): string | null {
 
 /** RPC event ids end in `-<index>`, the event's position within its transaction. */
 function parseEventIndex(id: string | undefined): number | undefined {
-  const match = /-(d+)$/.exec(id ?? "");
+  const match = /-(\d+)$/.exec(id ?? "");
   return match ? Number(match[1]) : undefined;
 }
 
