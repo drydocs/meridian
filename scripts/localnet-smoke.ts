@@ -13,6 +13,7 @@
  *   MANIFEST_OUT       Path to the localnet deployment JSON.
  *   RPC_URL            Soroban RPC URL for the local network.
  *   NETWORK_PASS       Network passphrase.
+ *   ADMIN_KEY          Secret key of the vault admin, used to sign.
  *   TARGET_ADAPTER_ID  A second, validly wired adapter deployed as the
  *                      migration target for the cooldown assertion.
  */
@@ -107,7 +108,12 @@ console.log("");
 // On-chain reads through the Stellar CLI
 // ---------------------------------------------------------------------------
 
-const INVOKE_SOURCE = deployment.expectedState.admin;
+// The CLI signs with this secret, so it must be the admin signing key, not
+// the public address recorded in the manifest.
+const INVOKE_SOURCE = process.env.ADMIN_KEY ?? "";
+if (!INVOKE_SOURCE) {
+  fail("ADMIN_KEY (the admin secret) is required to sign invocations");
+}
 
 /**
  * Invokes a contract function read-only. Returns the CLI's combined output
@@ -138,6 +144,35 @@ function invokeRead(
     .trim()
     .replace(/^"+|"+$/g, "")
     .trim();
+}
+
+/**
+ * Submits a state-changing contract call as a signed transaction. `--send yes`
+ * forces submission instead of a simulation only. Throws on failure.
+ */
+function invokeWrite(
+  contractId: string,
+  fn: string,
+  args: string[] = []
+): string {
+  return execFileSync(
+    "stellar",
+    [
+      "contract",
+      "invoke",
+      ...NETWORK_FLAGS,
+      "--source",
+      INVOKE_SOURCE,
+      "--send",
+      "yes",
+      "--id",
+      contractId,
+      "--",
+      fn,
+      ...args,
+    ],
+    { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }
+  ).trim();
 }
 
 /**
@@ -263,12 +298,14 @@ console.log(
 
 // begin_migration against the distinct, validly wired target must be accepted,
 // and migrate_adapter must then fail while the cooldown ledger gap is running.
-const beginOutput = invokeRead(deployment.vault.address, "begin_migration", [
-  "--new_adapter",
-  TARGET_ADAPTER_ID,
-]);
-if (/error/i.test(beginOutput)) {
-  fail(`begin_migration failed:\n${beginOutput}`);
+try {
+  invokeWrite(deployment.vault.address, "begin_migration", [
+    "--new_adapter",
+    TARGET_ADAPTER_ID,
+  ]);
+} catch (err) {
+  const e = err as { stderr?: string; message?: string };
+  fail(`begin_migration failed:\n${e.stderr ?? e.message ?? String(err)}`);
 }
 console.log("✓ begin_migration accepted the target adapter");
 

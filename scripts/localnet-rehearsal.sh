@@ -56,14 +56,23 @@ new_keypair() {
   '
 }
 
+# Friendbot comes up after the RPC reports healthy, so funding retries with
+# a growing delay until it answers.
 fund() {
   local address="$1"
-  local response
-  if ! response=$(curl -sf "${FRIENDBOT_URL}?addr=${address}"); then
-    echo "ERROR: friendbot refused to fund ${address}." >&2
-    printf '%s\n' "$response" >&2 || true
-    exit 1
-  fi
+  local attempt delay=2
+  for attempt in $(seq 1 10); do
+    if curl -sf "${FRIENDBOT_URL}?addr=${address}" >/dev/null; then
+      return 0
+    fi
+    echo "Friendbot not ready (attempt ${attempt}/10), retrying in ${delay}s..." >&2
+    sleep "$delay"
+    if [ "$delay" -lt 15 ]; then
+      delay=$((delay * 2))
+    fi
+  done
+  echo "ERROR: friendbot did not fund ${address}." >&2
+  exit 1
 }
 
 # Captures a stellar CLI invocation's combined output in $LAST_INVOKE_OUTPUT

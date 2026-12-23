@@ -111,7 +111,7 @@ jobs:
             if [ "$EXIT_CODE" -eq 0 ]; then
               echo "✅ Rehearsal passed."
             else
-              echo "❌ Rehearsal failed — see output below."
+              echo "❌ Rehearsal failed, see output below."
             fi
             echo ""
             echo '```'
@@ -127,4 +127,4 @@ jobs:
             echo "The rehearsal must write to MANIFEST_OUT only." >&2
             exit 1
           fi
-          echo "deployed-contracts.json is unchanged — OK"
+          echo "deployed-contracts.json is unchanged, OK"
