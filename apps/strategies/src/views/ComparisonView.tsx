@@ -1,5 +1,70 @@
 import { formatDecimal } from "../lib/format";
+import {
+  formatConfidence,
+  formatRiskPercent,
+  formatRiskRatio,
+} from "../lib/risk-format";
+import type { MetricResult, RunRiskMetrics } from "../lib/risk-series";
 import type { RunRecord } from "../lib/run-history";
+
+interface RiskRowProps {
+  readonly id: string;
+  readonly label: string;
+  readonly result: MetricResult;
+  readonly format: typeof formatRiskPercent;
+}
+
+function RiskRow({ id, label, result, format }: RiskRowProps) {
+  return (
+    <div>
+      <dt>{label}</dt>
+      <dd data-testid={`comparison-${id}`}>
+        {result.status === "ok" ? format(result.value) : "Not enough data"}
+      </dd>
+    </div>
+  );
+}
+
+function RiskRows({ riskMetrics }: { readonly riskMetrics: RunRiskMetrics }) {
+  const { summary } = riskMetrics;
+  if (summary.kind === "invalid") {
+    return (
+      <div>
+        <dt>Risk metrics</dt>
+        <dd data-testid="comparison-risk-invalid">Not available</dd>
+      </div>
+    );
+  }
+  return (
+    <>
+      <RiskRow
+        id="max-drawdown"
+        label="Max drawdown"
+        result={summary.maxDrawdown}
+        format={formatRiskPercent}
+      />
+      <RiskRow
+        id="sharpe"
+        label="Sharpe ratio (annualized)"
+        result={summary.annualizedSharpe}
+        format={formatRiskRatio}
+      />
+      <RiskRow
+        id="var"
+        label={`Value at risk (${formatConfidence(summary.confidenceLevel)})`}
+        result={summary.valueAtRisk}
+        format={formatRiskPercent}
+      />
+    </>
+  );
+}
+
+function describeParams(params: Readonly<Record<string, string>>): string {
+  const entries = Object.entries(params);
+  return entries.length === 0
+    ? "Default parameters"
+    : entries.map(([key, value]) => `${key}: ${value}`).join(", ");
+}
 
 export function ComparisonView({
   records,
@@ -43,7 +108,12 @@ export function ComparisonView({
         <div className="panel comparison" data-testid="comparison-runs">
           {records.map((record) => (
             <article className="comparison-run" key={record.id}>
-              <h3>{record.scenario.strategy.id}</h3>
+              <h3>
+                {record.scenario.strategy.id}@{record.scenario.strategy.version}
+              </h3>
+              <p data-testid="comparison-params">
+                {describeParams(record.scenario.strategy.params)}
+              </p>
               <p>
                 {record.scenario.window.start} to {record.scenario.window.end}
               </p>
@@ -62,10 +132,7 @@ export function ComparisonView({
                     )}
                   </dd>
                 </div>
-                <div>
-                  <dt>Max drawdown</dt>
-                  <dd>{formatDecimal(record.riskMetrics.maxDrawdown)}</dd>
-                </div>
+                <RiskRows riskMetrics={record.riskMetrics} />
               </dl>
             </article>
           ))}

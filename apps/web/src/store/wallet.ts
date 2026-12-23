@@ -6,7 +6,7 @@ import {
   WalletTimeoutError,
   WalletCancelledError,
 } from "../lib/wallet";
-import { APP_NETWORK, shortenAddress } from "@meridian/shared";
+import { shortenAddress } from "@meridian/shared";
 import { useToastStore } from "./toast";
 import { queryClient } from "../lib/queryClient";
 import i18n from "../i18n";
@@ -22,11 +22,6 @@ export const useWalletStore = create<WalletStore>()(
   persist(
     (set, get) => ({
       publicKey: null,
-      // Default to the build's actual network, not a hardcoded literal.
-      // Previously this was hardcoded to "testnet", which caused xBull to sign
-      // mainnet transactions with the testnet passphrase on the mainnet build
-      // (#851). The migration below clears any stale persisted value.
-      network: APP_NETWORK.network,
       walletNetwork: null,
       connected: false,
 
@@ -54,22 +49,6 @@ export const useWalletStore = create<WalletStore>()(
             ? reportedNetwork
             : null;
         set({ walletNetwork });
-
-        if (walletNetwork && walletNetwork !== get().network) {
-          set({ network: walletNetwork });
-          const fallback = `Wallet network switched to ${walletNetwork}`;
-          const message =
-            (i18n.isInitialized
-              ? i18n.t("walletConnect.networkChanged", {
-                  network: walletNetwork,
-                  defaultValue: fallback,
-                })
-              : null) || fallback;
-          useToastStore.getState().push("info", message);
-          queryClient.invalidateQueries({ queryKey: ["positions"] });
-          queryClient.invalidateQueries({ queryKey: ["vaults"] });
-          queryClient.invalidateQueries({ queryKey: ["vault-state"] });
-        }
       },
 
       // Re-check the persisted key against the wallet. Clears stale state when
@@ -152,19 +131,17 @@ export const useWalletStore = create<WalletStore>()(
     {
       name: "meridian-wallet",
       storage: createJSONStorage(() => localStorage),
-      version: 1,
-      // v0 → v1: the `network` field was hardcoded to "testnet" at init time
-      // and persisted (#851). Override any persisted value with the build's
-      // actual network so a returning mainnet user isn't stuck with a stale
-      // "testnet" entry in localStorage.
-      migrate: (persisted, version) => {
-        const state = (persisted ?? {}) as Partial<WalletState>;
-        if (version < 1) {
-          state.network = APP_NETWORK.network;
-        }
-        return state;
+      version: 2,
+      // v0/v1 → v2: drop the legacy persisted `network` field (#1572) so balance
+      // reads and transaction builds always use APP_NETWORK.network.
+      migrate: (persisted) => {
+        const state = {
+          ...((persisted ?? {}) as Record<string, unknown>),
+        };
+        delete state.network;
+        return state as Partial<WalletState>;
       },
-      partialize: (s) => ({ publicKey: s.publicKey, network: s.network }),
+      partialize: (s) => ({ publicKey: s.publicKey }),
       // `connected` is never persisted — re-derive it from the restored key.
       onRehydrateStorage: () => (state) => {
         if (state) state.connected = state.publicKey != null;
