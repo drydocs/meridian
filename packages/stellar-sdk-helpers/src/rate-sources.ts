@@ -11,12 +11,12 @@
 // transient failures. Swallowing them here would silently bypass that.
 
 import { PoolV2, type Pool } from "@blend-capital/blend-sdk";
+import { readServer } from "./rpc-pool";
 import {
   CONTRACT_ADDRESSES,
   resolveUpstashConfig,
   upstashRestRequest,
 } from "@meridian/shared";
-import { getRpcServer } from "./internal";
 import { withBlendTimeout } from "./blend";
 import { getDefindexAssetAmountPerShares } from "./defindex";
 import type { StellarNetwork } from "./types";
@@ -272,7 +272,6 @@ export function createDefindexRateSource(
   return async (query: RateQuery) => {
     if (query.protocol !== "defindex") return null;
 
-    const server = getRpcServer(options.network.rpcUrl, 10_000);
     const key = snapshotKey(query.poolId, options.network.network);
     // Independent reads (the live quote and the persisted prior snapshot),
     // run concurrently rather than sequentially: this is on
@@ -289,11 +288,16 @@ export function createDefindexRateSource(
     // migration-keeper.ts) documents. Waiting for both to settle before
     // re-throwing closes that window.
     const [priceStroopsResult, priorResult] = await Promise.allSettled([
-      getDefindexAssetAmountPerShares(
-        server,
-        query.poolId,
-        options.network.passphrase,
-        REFERENCE_SHARES
+      readServer(
+        options.network,
+        (server) =>
+          getDefindexAssetAmountPerShares(
+            server,
+            query.poolId,
+            options.network.passphrase,
+            REFERENCE_SHARES
+          ),
+        { timeoutMs: 10_000 }
       ),
       options.store.get(key),
     ]);
