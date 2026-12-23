@@ -103,10 +103,11 @@ async function upstashCommand(
   const creds = resolveUpstashConfig(options.env ?? process.env);
   if (!creds) return null;
 
-  return sharedUpstashCommand(creds, args, {
+  const result = await sharedUpstashCommand(creds, args, {
     timeoutMs: options.timeoutMs ?? DEFAULT_STORE_TIMEOUT_MS,
     ...(options.fetchImpl && { fetchImpl: options.fetchImpl }),
   });
+  return result ?? null;
 }
 
 /**

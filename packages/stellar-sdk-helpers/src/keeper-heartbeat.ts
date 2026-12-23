@@ -22,13 +22,18 @@ import {
 } from "@meridian/shared";
 import { errorMessage, type KeeperLogger } from "./keeper-retry";
 
+export type KeeperId = "accrual" | "migration" | "alert" | "snapshot" | "ttl";
+
 // Matches .github/workflows/keepers.yml's cron schedule. Used by the health
 // endpoint to decide how overdue a keeper's last success is; kept alongside
 // the store (rather than only in the workflow) since both need to agree on
 // what "on schedule" means for the same keeper.
-export const KEEPER_SCHEDULE_MS: Record<"accrual" | "migration", number> = {
+export const KEEPER_SCHEDULE_MS: Record<KeeperId, number> = {
   accrual: 15 * 60_000,
   migration: 60 * 60_000,
+  alert: 5 * 60_000,
+  snapshot: 60 * 60_000,
+  ttl: 24 * 60 * 60_000,
 };
 
 // A keeper isn't "stalled" the instant it's one tick late — a single slow or
@@ -46,10 +51,7 @@ export interface KeeperHeartbeatStore {
   set(key: string, atMs: number): Promise<void>;
 }
 
-export function heartbeatKey(
-  keeper: "accrual" | "migration",
-  network: string
-): string {
+export function heartbeatKey(keeper: KeeperId, network: string): string {
   return ["meridian", "keeper", "heartbeat", keeper, network].join(":");
 }
 
@@ -61,7 +63,7 @@ export function heartbeatKey(
  */
 export async function recordKeeperHeartbeat(
   store: KeeperHeartbeatStore,
-  keeper: "accrual" | "migration",
+  keeper: KeeperId,
   network: string,
   logger: KeeperLogger,
   now = Date.now()
@@ -83,7 +85,7 @@ export async function recordKeeperHeartbeat(
  */
 export async function getKeeperHeartbeat(
   store: KeeperHeartbeatStore,
-  keeper: "accrual" | "migration",
+  keeper: KeeperId,
   network: string,
   logger: KeeperLogger
 ): Promise<number | null> {
@@ -99,7 +101,7 @@ export async function getKeeperHeartbeat(
 
 /** Whether a keeper counts as healthy given its last success time and `now`. */
 export function isKeeperHealthy(
-  keeper: "accrual" | "migration",
+  keeper: KeeperId,
   lastSuccessMs: number | null,
   now = Date.now()
 ): boolean {
@@ -149,7 +151,7 @@ export function createUpstashKeeperHeartbeatStore(options: {
   };
 
   async function command(args: (string | number)[]): Promise<unknown> {
-    return upstashCommand(config, args, commandOptions);
+    return (await upstashCommand(config, args, commandOptions)) ?? null;
   }
 
   return {

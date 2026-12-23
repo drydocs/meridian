@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 import { render, screen, within } from "@testing-library/react";
 import { FixedPointDecimal } from "@meridian/strategies";
 import { RiskMetricsPanel } from "./RiskMetricsPanel";
-import type { RiskSnapshot } from "../lib/risk-series";
+import { summarizeRiskMetrics } from "../lib/risk-series";
+import type { RiskMetricsInput, RiskSnapshot } from "../lib/risk-series";
 
 function snapshots(...values: string[]): RiskSnapshot[] {
   return values.map((value) => ({
@@ -14,13 +15,21 @@ function snapshots(...values: string[]): RiskSnapshot[] {
 // sqrt(365 / 3) = 11.03, and the 5% tail is the -10% step.
 const RUN = snapshots("100", "110", "99", "108.9", "119.79");
 
+function panel(input: RiskMetricsInput) {
+  return (
+    <RiskMetricsPanel
+      riskMetrics={{ step: input.step, summary: summarizeRiskMetrics(input) }}
+    />
+  );
+}
+
 function metric(id: string) {
   return within(screen.getByTestId(`risk-metric-${id}`));
 }
 
 describe("RiskMetricsPanel", () => {
   it("shows each metric for a completed run", () => {
-    render(<RiskMetricsPanel snapshots={RUN} step="P1D" />);
+    render(panel({ snapshots: RUN, step: "P1D" }));
 
     expect(screen.getByTestId("risk-metric-max-drawdown-value")).toHaveProperty(
       "textContent",
@@ -39,7 +48,7 @@ describe("RiskMetricsPanel", () => {
   });
 
   it("shows the downside metrics for a completed run", () => {
-    render(<RiskMetricsPanel snapshots={RUN} step="P1D" />);
+    render(panel({ snapshots: RUN, step: "P1D" }));
 
     // The 5% tail is the single -10% step.
     expect(screen.getByTestId("risk-metric-cvar-value")).toHaveProperty(
@@ -64,7 +73,7 @@ describe("RiskMetricsPanel", () => {
   });
 
   it("states the unit and sign convention next to each value", () => {
-    render(<RiskMetricsPanel snapshots={RUN} step="P1D" />);
+    render(panel({ snapshots: RUN, step: "P1D" }));
 
     expect(
       metric("max-drawdown").getByText(
@@ -85,7 +94,7 @@ describe("RiskMetricsPanel", () => {
   });
 
   it("explains each metric with its formula", () => {
-    render(<RiskMetricsPanel snapshots={RUN} step="P1D" />);
+    render(panel({ snapshots: RUN, step: "P1D" }));
 
     expect(metric("max-drawdown").getByText(/^MDD = /)).toBeTruthy();
     expect(metric("sharpe").getByText(/^Sharpe = /)).toBeTruthy();
@@ -93,9 +102,7 @@ describe("RiskMetricsPanel", () => {
   });
 
   it("uses the scenario confidence level and shows a negative VaR as a gain", () => {
-    render(
-      <RiskMetricsPanel snapshots={RUN} step="P1D" confidenceLevel={0.5} />
-    );
+    render(panel({ snapshots: RUN, step: "P1D", confidenceLevel: 0.5 }));
 
     expect(screen.getByText("Value at risk (50%)")).toBeTruthy();
     expect(screen.getByTestId("risk-metric-var-value")).toHaveProperty(
@@ -105,7 +112,7 @@ describe("RiskMetricsPanel", () => {
   });
 
   it("shows not enough data for every metric with no snapshots", () => {
-    render(<RiskMetricsPanel snapshots={[]} step="P1D" />);
+    render(panel({ snapshots: [], step: "P1D" }));
 
     for (const id of [
       "max-drawdown",
@@ -124,7 +131,7 @@ describe("RiskMetricsPanel", () => {
   });
 
   it("shows not enough data for Sharpe and VaR with fewer than two returns", () => {
-    render(<RiskMetricsPanel snapshots={snapshots("100", "90")} step="P1D" />);
+    render(panel({ snapshots: snapshots("100", "90"), step: "P1D" }));
 
     expect(
       metric("sharpe").getByText(/at least two per-step returns/)
@@ -141,10 +148,7 @@ describe("RiskMetricsPanel", () => {
 
   it("shows not enough data for Sharpe with a zero-variance series", () => {
     render(
-      <RiskMetricsPanel
-        snapshots={snapshots("100", "110", "121", "133.1")}
-        step="P1D"
-      />
+      panel({ snapshots: snapshots("100", "110", "121", "133.1"), step: "P1D" })
     );
 
     expect(
@@ -172,23 +176,17 @@ describe("RiskMetricsPanel", () => {
   });
 
   it("explains inputs the engine cannot read instead of throwing", () => {
-    const { rerender } = render(
-      <RiskMetricsPanel snapshots={RUN} step="daily" />
-    );
+    const { rerender } = render(panel({ snapshots: RUN, step: "daily" }));
     expect(screen.getByTestId("risk-metrics-invalid").textContent).toMatch(
       /scenario step/
     );
 
-    rerender(
-      <RiskMetricsPanel snapshots={RUN} step="P1D" confidenceLevel={1} />
-    );
+    rerender(panel({ snapshots: RUN, step: "P1D", confidenceLevel: 1 }));
     expect(screen.getByTestId("risk-metrics-invalid").textContent).toMatch(
       /confidence level/
     );
 
-    rerender(
-      <RiskMetricsPanel snapshots={snapshots("100", "0", "5")} step="P1D" />
-    );
+    rerender(panel({ snapshots: snapshots("100", "0", "5"), step: "P1D" }));
     expect(screen.getByTestId("risk-metrics-invalid").textContent).toMatch(
       /reached zero or below/
     );
@@ -200,7 +198,7 @@ describe("RiskMetricsPanel", () => {
     );
     const before = frozen.map((snapshot) => snapshot.value.toString());
 
-    render(<RiskMetricsPanel snapshots={frozen} step="P1D" />);
+    render(panel({ snapshots: frozen, step: "P1D" }));
 
     expect(frozen.map((snapshot) => snapshot.value.toString())).toEqual(before);
   });

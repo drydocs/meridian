@@ -163,7 +163,7 @@ export function parseSubmissionTtlMs(
  * records, and so a testnet run can never block a mainnet one.
  */
 export function submissionStateKey(
-  keeper: "accrual" | "migration",
+  keeper: "accrual" | "migration" | "alert" | "snapshot" | "ttl",
   network: string,
   ...target: string[]
 ): string {
@@ -566,7 +566,7 @@ export function createUpstashKeeperStateStore(options: {
   };
 
   async function command(args: (string | number)[]): Promise<unknown> {
-    return upstashCommand(config, args, commandOptions);
+    return (await upstashCommand(config, args, commandOptions)) ?? null;
   }
 
   return {
@@ -627,7 +627,7 @@ function expiry(ttlMs: number): number {
 export function loadKeeperStateStore(
   env: Record<string, string | undefined>,
   options: {
-    keeper: "accrual" | "migration";
+    keeper: "accrual" | "migration" | "alert" | "snapshot" | "ttl";
     requireShared: boolean;
     logger: KeeperLogger;
     fetchImpl?: typeof fetch;
