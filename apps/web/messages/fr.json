@@ -8,6 +8,44 @@
     "dismiss": "Fermer la notification {{kind}}"
   },
 
+  "notifications": {
+    "page": {
+      "open": "Notifications",
+      "title": "Centre de notifications",
+      "back": "Retour au tableau de bord",
+      "kind": "Type",
+      "severity": "Gravité",
+      "vault": "Coffre",
+      "readState": "État de lecture",
+      "all": "Tout",
+      "unread": "Non lues",
+      "read": "Lues",
+      "markAllRead": "Tout marquer comme lu",
+      "count_one": "{{count}} notification",
+      "count_other": "{{count}} notifications",
+      "loading": "Chargement des notifications...",
+      "vaultsError": "Impossible de charger la liste des coffres.",
+      "empty": "Aucune notification pour le moment.",
+      "noMatches": "Aucune notification ne correspond à ces filtres.",
+      "unknownDate": "Date indisponible"
+    },
+    "kinds": {
+      "vault_paused": "Coffre mis en pause",
+      "vault_resumed": "Coffre réactivé",
+      "migration_started": "Migration commencée",
+      "migration_completed": "Migration terminée",
+      "adapter_changed": "Adaptateur modifié",
+      "admin_changed": "Administrateur du coffre modifié",
+      "deposit_confirmed": "Dépôt confirmé",
+      "withdraw_confirmed": "Retrait confirmé"
+    },
+    "severity": {
+      "info": "Information",
+      "warning": "Avertissement",
+      "critical": "Critique"
+    }
+  },
+
   "walletConnect": {
     "disconnect": "Déconnecter",
     "copyAddress": "Copier l'adresse",
@@ -461,6 +499,7 @@
       "dashboard": "Tableau de bord — Meridian",
       "status": "Statut du protocole — Meridian",
       "admin": "Tableau de bord admin — Meridian",
+      "notifications": "Notifications - Meridian",
       "notFound": "Page introuvable — Meridian"
     }
   }

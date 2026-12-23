@@ -30,6 +30,12 @@ const NetworkMismatchBanner = lazy(() =>
   }))
 );
 
+const NotificationsPage = lazy(() =>
+  import("./pages/NotificationsPage").then((m) => ({
+    default: m.NotificationsPage,
+  }))
+);
+
 function NetworkMismatchGate() {
   const { connected, walletNetwork } = useWalletStore();
   if (!connected || walletNetwork === APP_NETWORK.network) return null;
@@ -70,7 +76,7 @@ function OfflineBanner({ online }: { online: boolean }) {
   );
 }
 
-type AppRoute = "admin" | "status" | "dashboard" | "notFound";
+type AppRoute = "admin" | "status" | "notifications" | "dashboard" | "notFound";
 
 // No router dependency for a few extra routes: the app has a handful of
 // pages, and pulling in react-router for a couple of static path splits
@@ -93,6 +99,12 @@ function isStatusRoute(pathname: string): boolean {
   return pathname.startsWith("/app/status");
 }
 
+function isNotificationsRoute(pathname: string): boolean {
+  return (
+    pathname === "/app/notifications" || pathname === "/app/notifications/"
+  );
+}
+
 // The SPA is served under /app/; only the dashboard root is a real page there.
 // Anything else (an unknown /app/* path or any other unmatched route) renders
 // the 404 page instead of silently falling back to the dashboard.
@@ -103,6 +115,7 @@ function isDashboardRoute(pathname: string): boolean {
 function resolveRoute(pathname: string): AppRoute {
   if (isAdminRoute(pathname)) return "admin";
   if (isStatusRoute(pathname)) return "status";
+  if (isNotificationsRoute(pathname)) return "notifications";
   if (isDashboardRoute(pathname)) return "dashboard";
   return "notFound";
 }
@@ -287,6 +300,16 @@ export default function App() {
       </Suspense>
     ) : route === "dashboard" ? (
       <Dashboard online={online} />
+    ) : route === "notifications" ? (
+      <Suspense
+        fallback={
+          <div className="min-h-[100dvh] bg-night text-paper flex items-center justify-center">
+            <div className="h-8 w-8 animate-spin rounded-full border-2 border-emerald-500 border-t-transparent" />
+          </div>
+        }
+      >
+        <NotificationsPage />
+      </Suspense>
     ) : (
       <NotFound />
     );
