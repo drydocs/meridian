@@ -310,10 +310,7 @@ describe("adapterHistory and adapter lifecycle helpers", () => {
       },
     ]);
     expect(
-      deploymentStateMismatches(
-        activated.contracts.testnet,
-        liveWithDefindex()
-      )
+      deploymentStateMismatches(activated.contracts.testnet, liveWithDefindex())
     ).toEqual([]);
   });
 
