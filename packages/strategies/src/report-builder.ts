@@ -18,6 +18,8 @@ import {
   sortinoRatio,
   valueAtRisk,
 } from "./risk-metrics";
+import { liquidityStress } from "./liquidity-stress";
+import type { LiquidityStressThresholds } from "./liquidity-stress";
 import { XorShift64 } from "./rng";
 import { parseScenario } from "./scenario";
 import type { Scenario } from "./scenario";
@@ -98,6 +100,20 @@ export interface BuildRunReportInput {
    * `riskMetrics.sharpeProxy`. Defaults to 0.
    */
   readonly riskFreePerPeriod?: FixedPointDecimal;
+  /**
+   * Liquidity of the market the position sits in, in stroops of the quote
+   * asset, taken from the market model. When given, `riskMetrics.liquidityStress`
+   * is `finalState.totalValue / marketLiquidity`; when omitted it is `null`.
+   *
+   * @throws LiquidityStressError (`non-positive-liquidity`) from
+   * `buildRunReport` when zero or negative.
+   */
+  readonly marketLiquidity?: FixedPointDecimal;
+  /**
+   * Cut-offs used to validate the stress computation. Defaults to
+   * `DEFAULT_LIQUIDITY_STRESS_THRESHOLDS`.
+   */
+  readonly liquidityStressThresholds?: LiquidityStressThresholds;
 }
 
 /**
@@ -181,6 +197,7 @@ export function computeReportRiskMetrics(
       downsideDeviation: ZERO_FIXED,
       sortinoRatio: null,
       calmarRatio: null,
+      liquidityStress: null,
     };
   }
 
@@ -267,6 +284,7 @@ export function computeReportRiskMetrics(
     sharpeProxy,
     volatility,
     ...tail,
+    liquidityStress: null,
   };
 }
 
@@ -370,11 +388,27 @@ export function buildRunReport(input: BuildRunReportInput): RunReport {
 
   const finalState = buildFinalState(scenario, input.result, quoteAsset);
 
+  let stressRatio: FixedPointDecimal | null = null;
+  if (input.marketLiquidity !== undefined) {
+    // A run that ends with negative equity holds no position in the market.
+    const positionValue =
+      finalState.totalValue.compareTo(ZERO_FIXED) < 0
+        ? ZERO_FIXED
+        : finalState.totalValue;
+    const stress = liquidityStress(
+      positionValue,
+      input.marketLiquidity,
+      input.liquidityStressThresholds
+    );
+    if (!stress.ok) throw stress.error;
+    stressRatio = stress.value.ratio;
+  }
+
   return {
     version: REPORT_FORMAT_VERSION,
     scenario,
     engineVersion,
-    riskMetrics,
+    riskMetrics: { ...riskMetrics, liquidityStress: stressRatio },
     eventCounts,
     finalState,
     generators,

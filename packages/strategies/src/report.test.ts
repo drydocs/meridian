@@ -76,6 +76,7 @@ function makeRiskMetrics(
     downsideDeviation: FixedPointDecimal.fromString("0.0060000"),
     sortinoRatio: FixedPointDecimal.fromString("2.0000000"),
     calmarRatio: null,
+    liquidityStress: FixedPointDecimal.fromString("0.1250000"),
   };
 }
 
@@ -347,6 +348,46 @@ describe("tail and downside metrics in the wire format", () => {
     };
     const restored = reportFromJSON(reportToJSON(report));
     expect(restored.riskMetrics.calmarRatio?.toStroops()).toBe(-12500000n);
+  });
+
+  it("round-trips the liquidity stress ratio, and a null one, through JSON", () => {
+    const base = makeReport();
+    expect(
+      reportFromJSON(
+        reportToJSON(base)
+      ).riskMetrics.liquidityStress?.toStroops()
+    ).toBe(1250000n);
+
+    const unmeasured: RunReport = {
+      ...base,
+      riskMetrics: { ...base.riskMetrics, liquidityStress: null },
+    };
+    const wire = serializeReport(unmeasured);
+    expect(wire.riskMetrics.liquidityStress).toBeNull();
+    expect(
+      reportFromJSON(reportToJSON(unmeasured)).riskMetrics.liquidityStress
+    ).toBeNull();
+  });
+
+  it("reads a version 3 report written before liquidity stress existed as unmeasured", () => {
+    const wire = serializeReport(makeReport());
+    const legacy: Partial<SerializedRunReport["riskMetrics"]> = {
+      ...wire.riskMetrics,
+    };
+    delete legacy.liquidityStress;
+    const restored = reportFromJSON(
+      JSON.stringify({ ...wire, riskMetrics: legacy })
+    );
+    expect(restored.riskMetrics.liquidityStress).toBeNull();
+  });
+
+  it("rejects a corrupted liquidity stress value", () => {
+    const wire = serializeReport(makeReport());
+    const json = JSON.stringify({
+      ...wire,
+      riskMetrics: { ...wire.riskMetrics, liquidityStress: "0x10" },
+    });
+    expect(() => reportFromJSON(json)).toThrow(TypeError);
   });
 
   it("rejects a report whose tail metric is missing", () => {
@@ -706,6 +747,7 @@ function simulateRun(
       downsideDeviation: FixedPointDecimal.fromStroops(0n),
       sortinoRatio: null,
       calmarRatio: null,
+      liquidityStress: null,
     },
     eventCounts: {
       rebalances,

@@ -20,6 +20,7 @@ import {
   isMissingGeneratorStreamError,
 } from "./report-builder";
 import { STRATEGY_ENGINE_VERSION } from "./engine";
+import { LiquidityStressError, liquidityStressLevel } from "./liquidity-stress";
 import { XorShift64 } from "./rng";
 import { SCENARIO_SCHEMA_VERSION, toIsoInstant } from "./scenario";
 import type { Scenario } from "./scenario";
@@ -539,5 +540,79 @@ describe("buildRunReport", () => {
       eventCounts: { ...NO_EVENTS, rebalances: 4 },
     });
     expect(report.eventCounts.rebalances).toBe(4);
+  });
+
+  describe("liquidity stress (#1775)", () => {
+    it("is null when no market liquidity figure is supplied", () => {
+      const report = buildRunReport({
+        scenario: makeScenario(T0, T1),
+        result: handResult([]),
+        generators: states,
+        eventCounts: NO_EVENTS,
+      });
+      expect(report.riskMetrics.liquidityStress).toBeNull();
+      expect(
+        computeReportRiskMetrics(equityCurve([100, 90])).liquidityStress
+      ).toBeNull();
+    });
+
+    it("is the final position value over market liquidity next to the other risk metrics", () => {
+      const report = buildRunReport({
+        scenario: makeScenario(T0, T1),
+        result: handResult([]), // final value 1000
+        generators: states,
+        eventCounts: NO_EVENTS,
+        marketLiquidity: fx(8000),
+      });
+      expect(report.riskMetrics.liquidityStress?.toString()).toBe("0.125");
+      expect(liquidityStressLevel(report.riskMetrics.liquidityStress!)).toBe(
+        "elevated"
+      );
+      expect(report.riskMetrics.maxDrawdown).toBeDefined();
+    });
+
+    it("survives serialisation as part of the run report", () => {
+      const report = buildRunReport({
+        scenario: makeScenario(T0, T1),
+        result: handResult([]),
+        generators: states,
+        eventCounts: NO_EVENTS,
+        marketLiquidity: fx(1000),
+      });
+      const restored = reportFromJSON(reportToJSON(report));
+      expect(restored.riskMetrics.liquidityStress?.toStroops()).toBe(
+        10_000_000n
+      );
+    });
+
+    it("treats a run that ends with negative equity as holding no position", () => {
+      const result = {
+        ...handResult([]),
+        finalValue: fx(-50),
+      } as BacktestResult;
+      const report = buildRunReport({
+        scenario: makeScenario(T0, T1),
+        result,
+        generators: states,
+        eventCounts: NO_EVENTS,
+        marketLiquidity: fx(1000),
+      });
+      expect(report.riskMetrics.liquidityStress?.toStroops()).toBe(0n);
+    });
+
+    it.each([0, -1])(
+      "throws the typed error for market liquidity %i",
+      (liquidity) => {
+        expect(() =>
+          buildRunReport({
+            scenario: makeScenario(T0, T1),
+            result: handResult([]),
+            generators: states,
+            eventCounts: NO_EVENTS,
+            marketLiquidity: fx(liquidity),
+          })
+        ).toThrow(LiquidityStressError);
+      }
+    );
   });
 });
