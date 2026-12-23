@@ -1,35 +1,96 @@
 import { upstashCommand, withRaceTimeout } from "@meridian/shared";
-import { getRpcServer } from "./internal";
+import { readServer, resolveRpcUrls, type RpcEndpointTarget } from "./rpc-pool";
 import type { PositionSnapshotStore } from "./position-snapshots";
 import { trackedUsersKey } from "./position-snapshots";
 
 export const HEALTH_CHECK_TIMEOUT_MS = 1_500;
 
+export interface SorobanRpcEndpointStatus {
+  host: string;
+  healthy: boolean;
+  latencyMs: number | null;
+}
+
+export interface SorobanRpcHealthResult {
+  latestLedger: number;
+  endpoints: SorobanRpcEndpointStatus[];
+}
+
+function endpointHost(url: string): string {
+  try {
+    return new URL(url).host;
+  } catch {
+    return url.replace(/^https?:\/\//i, "").split("/")[0] || "unknown";
+  }
+}
+
 /**
- * Verifies that the configured Soroban RPC endpoint can return its
- * latest ledger within the readiness timeout.
+ * Verifies that at least one configured Soroban RPC endpoint can return its
+ * latest ledger within the readiness timeout. Reports `latestLedger` from the
+ * first healthy endpoint along with per-endpoint status (host only).
  */
 export async function checkSorobanRpcHealth(
-  rpcUrl: string,
+  rpcTarget: RpcEndpointTarget,
   timeoutMs = HEALTH_CHECK_TIMEOUT_MS
-): Promise<{ latestLedger: number }> {
-  const server = getRpcServer(rpcUrl, timeoutMs);
+): Promise<SorobanRpcHealthResult> {
+  const urls = resolveRpcUrls(rpcTarget);
 
-  const latest = await withRaceTimeout(
-    () => server.getLatestLedger(),
-    timeoutMs,
-    "Soroban RPC readiness check"
+  const probes = await Promise.all(
+    urls.map(async (url) => {
+      const startedAt = Date.now();
+      try {
+        const latest = await readServer(
+          [url],
+          (server) =>
+            withRaceTimeout(
+              () => server.getLatestLedger(),
+              timeoutMs,
+              "Soroban RPC readiness check"
+            ),
+          { timeoutMs }
+        );
+        const latencyMs = Math.max(0, Date.now() - startedAt);
+        if (
+          !latest ||
+          typeof latest.sequence !== "number" ||
+          !Number.isFinite(latest.sequence)
+        ) {
+          throw new Error("Soroban RPC returned an invalid latest ledger");
+        }
+        return {
+          host: endpointHost(url),
+          healthy: true as const,
+          latencyMs,
+          latestLedger: latest.sequence,
+        };
+      } catch (err) {
+        const latencyMs = Math.max(0, Date.now() - startedAt);
+        return {
+          host: endpointHost(url),
+          healthy: false as const,
+          latencyMs,
+          error: err,
+        };
+      }
+    })
   );
 
-  if (
-    !latest ||
-    typeof latest.sequence !== "number" ||
-    !Number.isFinite(latest.sequence)
-  ) {
-    throw new Error("Soroban RPC returned an invalid latest ledger");
+  const endpoints: SorobanRpcEndpointStatus[] = probes.map((p) => ({
+    host: p.host,
+    healthy: p.healthy,
+    latencyMs: p.latencyMs,
+  }));
+
+  const firstHealthy = probes.find((p) => p.healthy);
+  if (!firstHealthy || !firstHealthy.healthy) {
+    const firstError = probes[0]?.healthy === false ? probes[0].error : null;
+    if (firstError instanceof Error) {
+      throw firstError;
+    }
+    throw new Error("All Soroban RPC endpoints failed readiness check");
   }
 
-  return { latestLedger: latest.sequence };
+  return { latestLedger: firstHealthy.latestLedger, endpoints };
 }
 
 /**

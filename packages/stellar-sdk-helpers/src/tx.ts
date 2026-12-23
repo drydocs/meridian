@@ -14,7 +14,8 @@ import {
   xdr,
 } from "@stellar/stellar-sdk";
 import type { StellarNetwork } from "./types";
-import { BASE_FEE, passphraseFor, getRpcServer } from "./internal";
+import { BASE_FEE, passphraseFor } from "./internal";
+import { readServer, withRpcWrite } from "./rpc-pool";
 import {
   withRetry,
   withRaceTimeout,
@@ -357,10 +358,11 @@ export async function getInclusionFee(
   network: StellarNetwork
 ): Promise<string> {
   try {
-    const server = getRpcServer(network.rpcUrl, 8_000);
-    const stats = await withSorobanTimeout(
-      () => server.getFeeStats(),
-      FEE_STATS_TIMEOUT_MS
+    const stats = await readServer(
+      network,
+      (server) =>
+        withSorobanTimeout(() => server.getFeeStats(), FEE_STATS_TIMEOUT_MS),
+      { timeoutMs: 8_000 }
     );
     const p90 = Number(stats.sorobanInclusionFee.p90);
     if (!Number.isFinite(p90)) return BASE_FEE;
@@ -595,13 +597,24 @@ async function prepareSorobanTxInternal(
   options?: PrepareSorobanTxOptions
 ): Promise<PreparedSorobanTx & { simulationResult?: string }> {
   const passphrase = passphraseFor(network);
-  const server = getRpcServer(network.rpcUrl, 8_000);
   const loadAccount = () =>
     withRetry(
-      () => withSorobanTimeout(() => server.getAccount(caller)),
+      () =>
+        readServer(
+          network,
+          (server) => withSorobanTimeout(() => server.getAccount(caller)),
+          { timeoutMs: 8_000 }
+        ),
       3,
       200,
       (err) => !(err instanceof SorobanTimeoutError)
+    );
+  const simulate = (candidate: Transaction) =>
+    readServer(
+      network,
+      (server) =>
+        withSorobanTimeout(() => server.simulateTransaction(candidate)),
+      { timeoutMs: 8_000 }
     );
 
   const [initialAccount, inclusionFee] = await Promise.all([
@@ -616,7 +629,7 @@ async function prepareSorobanTxInternal(
     .addOperation(op)
     .setTimeout(300)
     .build();
-  let sim = await withSorobanTimeout(() => server.simulateTransaction(tx));
+  let sim = await simulate(tx);
   if (rpc.Api.isSimulationError(sim)) {
     const code = leadingContractErrorCode(sim.error);
     if (code !== undefined && VAULT_CONTRACT_ERROR_MESSAGES[code]) {
@@ -649,7 +662,7 @@ async function prepareSorobanTxInternal(
         .addOperation(op)
         .setTimeout(300)
         .build();
-      sim = await withSorobanTimeout(() => server.simulateTransaction(tx));
+      sim = await simulate(tx);
       if (rpc.Api.isSimulationError(sim)) {
         const code = leadingContractErrorCode(sim.error);
         if (code !== undefined && VAULT_CONTRACT_ERROR_MESSAGES[code]) {
@@ -974,7 +987,6 @@ export async function submitTx(
   opts: ConfirmOptions = {}
 ): Promise<SubmitResult> {
   const passphrase = passphraseFor(network);
-  const server = getRpcServer(network.rpcUrl, 8_000);
   let tx: Transaction | FeeBumpTransaction;
   try {
     tx = TransactionBuilder.fromXDR(signedXdr, passphrase);
@@ -984,9 +996,13 @@ export async function submitTx(
   assertSubmittable(tx, network);
   const transactionHash = tx.hash().toString("hex");
 
-  let sent: Awaited<ReturnType<typeof server.sendTransaction>>;
+  let sent: rpc.Api.SendTransactionResponse;
   try {
-    sent = await withSorobanTimeout(() => server.sendTransaction(tx));
+    sent = await withRpcWrite(
+      network,
+      (server) => withSorobanTimeout(() => server.sendTransaction(tx)),
+      { timeoutMs: 8_000, allowFailover: false }
+    );
   } catch (err) {
     if (err instanceof SorobanTimeoutError) {
       throw new TransactionOutcomeUnknownError(transactionHash);
@@ -1002,7 +1018,13 @@ export async function submitTx(
   if (opts.waitForConfirmation === false) {
     return { hash: sent.hash || transactionHash, status: "PENDING" };
   }
-  const confirmed = await waitForTransaction(server, sent.hash, opts);
+  const reader: TransactionReader = {
+    getTransaction: (hash) =>
+      readServer(network, (server) => server.getTransaction(hash), {
+        timeoutMs: 8_000,
+      }),
+  };
+  const confirmed = await waitForTransaction(reader, sent.hash, opts);
   return { hash: sent.hash, status: "SUCCESS", ledger: confirmed.ledger };
 }
 
@@ -1021,8 +1043,11 @@ export async function getTxStatus(
   hash: string,
   network: StellarNetwork
 ): Promise<TxStatusResult> {
-  const server = getRpcServer(network.rpcUrl, 8_000);
-  const res = await withSorobanTimeout(() => server.getTransaction(hash));
+  const res = await readServer(
+    network,
+    (server) => withSorobanTimeout(() => server.getTransaction(hash)),
+    { timeoutMs: 8_000 }
+  );
   const rawStatus = res?.status;
   const status: TxLookupStatus =
     rawStatus === "SUCCESS" || rawStatus === "FAILED" ? rawStatus : "NOT_FOUND";

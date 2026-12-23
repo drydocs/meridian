@@ -1,4 +1,5 @@
 import type { rpc } from "@stellar/stellar-sdk";
+import { writeLog } from "@meridian/shared/logger";
 import { getRpcServer } from "./internal";
 import type { StellarNetwork } from "./types";
 
@@ -88,11 +89,14 @@ interface InternalEndpointState {
 const _healthState = new Map<string, InternalEndpointState>();
 
 function defaultRpcLogger(entry: RpcLogEntry): void {
-  if (!entry.ok) {
-    console.warn(
-      `[soroban-rpc] event=${entry.event} endpoint=${entry.endpoint} latencyMs=${entry.latencyMs} error=${entry.failureReason ?? "unknown"}`
-    );
-  }
+  writeLog(entry.level, entry.event, {
+    endpoint: entry.endpoint,
+    latencyMs: entry.latencyMs,
+    ok: entry.ok,
+    ...(entry.failureReason !== undefined && {
+      failureReason: entry.failureReason,
+    }),
+  });
 }
 
 let _defaultLogger: RpcLogger = defaultRpcLogger;
@@ -473,6 +477,50 @@ export async function withRpcReadFailover<T>(
   }
 
   throw new RpcAllEndpointsFailedError(attempts);
+}
+
+/**
+ * Convenience wrapper around `withRpcReadFailover` that resolves the ordered
+ * RPC URL list for `network` and runs a read-only operation against the pool.
+ */
+export async function readServer<T>(
+  network: RpcEndpointTarget,
+  op: (server: rpc.Server, url: string) => Promise<T>,
+  opts: RpcReadOptions = {}
+): Promise<T> {
+  return withRpcReadFailover(resolveRpcUrls(network), op, opts);
+}
+
+/**
+ * Returns an `rpc.Server`-compatible facade backed by the failover pool:
+ * read methods (`getAccount`, `simulateTransaction`, `getTransaction`,
+ * `getLatestLedger`, `getHealth`) use `readServer` with failover, while
+ * `sendTransaction` uses `withRpcWrite` with `allowFailover: false` so
+ * submissions stay pinned to the primary endpoint.
+ */
+export function createPooledRpcServer(
+  network: RpcEndpointTarget,
+  timeoutMs?: number
+): rpc.Server {
+  const readOpts: RpcReadOptions = timeoutMs !== undefined ? { timeoutMs } : {};
+  const writeOpts: RpcWriteOptions = {
+    ...(timeoutMs !== undefined && { timeoutMs }),
+    allowFailover: false,
+  };
+  return {
+    getAccount: (address: string) =>
+      readServer(network, (s) => s.getAccount(address), readOpts),
+    simulateTransaction: (
+      tx: Parameters<rpc.Server["simulateTransaction"]>[0]
+    ) => readServer(network, (s) => s.simulateTransaction(tx), readOpts),
+    getTransaction: (hash: string) =>
+      readServer(network, (s) => s.getTransaction(hash), readOpts),
+    getLatestLedger: () =>
+      readServer(network, (s) => s.getLatestLedger(), readOpts),
+    getHealth: () => readServer(network, (s) => s.getHealth(), readOpts),
+    sendTransaction: (tx: Parameters<rpc.Server["sendTransaction"]>[0]) =>
+      withRpcWrite(network, (s) => s.sendTransaction(tx), writeOpts),
+  } as unknown as rpc.Server;
 }
 
 /**
