@@ -13,6 +13,21 @@ vi.mock("@meridian/stellar-sdk-helpers", async (importOriginal) => ({
   TransactionOutcomeUnknownError: (
     await importOriginal<typeof import("@meridian/stellar-sdk-helpers")>()
   ).TransactionOutcomeUnknownError,
+  InsufficientFeeError: (
+    await importOriginal<typeof import("@meridian/stellar-sdk-helpers")>()
+  ).InsufficientFeeError,
+  InsufficientXlmError: (
+    await importOriginal<typeof import("@meridian/stellar-sdk-helpers")>()
+  ).InsufficientXlmError,
+  OnChainFailureError: (
+    await importOriginal<typeof import("@meridian/stellar-sdk-helpers")>()
+  ).OnChainFailureError,
+  StaleSequenceError: (
+    await importOriginal<typeof import("@meridian/stellar-sdk-helpers")>()
+  ).StaleSequenceError,
+  TransactionExpiredError: (
+    await importOriginal<typeof import("@meridian/stellar-sdk-helpers")>()
+  ).TransactionExpiredError,
   buildDepositTx: vi.fn(async () => ({
     xdr: "DEPOSIT_XDR",
     fee: "100",
@@ -29,6 +44,10 @@ vi.mock("@meridian/stellar-sdk-helpers", async (importOriginal) => ({
     simulationResult: "50000000",
   })),
   buildSetPausedTx: vi.fn(async () => ({ xdr: "PAUSE_XDR", fee: "100" })),
+  buildCancelMigrationTx: vi.fn(async () => ({
+    xdr: "CANCEL_XDR",
+    fee: "100",
+  })),
   buildAddTrustlineTx: vi.fn(async () => ({ xdr: "TRUST_XDR" })),
   submitTx: vi.fn(async () => ({ hash: "HASH" })),
   assertRequiredTrustlines: vi.fn(async () => undefined),
@@ -75,6 +94,7 @@ import {
   handleWithdrawAssetsRequest,
   handleAddTrustlineRequest,
   handleSetPausedRequest,
+  handleCancelMigrationRequest,
   handleSubmitRequest,
   handleQuoteRequest,
 } from "./tx";
@@ -84,6 +104,7 @@ import {
   buildWithdrawAssetsTx,
   buildAddTrustlineTx,
   buildSetPausedTx,
+  buildCancelMigrationTx,
   submitTx,
   ContractSimulationError,
   assertRequiredTrustlines,
@@ -91,6 +112,11 @@ import {
   MissingTrustlineError,
   quoteVaultAction,
   TransactionOutcomeUnknownError,
+  TransactionExpiredError,
+  StaleSequenceError,
+  InsufficientFeeError,
+  InsufficientXlmError,
+  OnChainFailureError,
 } from "@meridian/stellar-sdk-helpers";
 import { trackPositionHistoryUser } from "./position-tracking";
 import { createInMemoryIdempotencyStore } from "./idempotency";
@@ -654,6 +680,46 @@ describe("handleSetPausedRequest", () => {
   });
 });
 
+describe("handleCancelMigrationRequest", () => {
+  it.each([
+    ["an empty body", {}],
+    ["a missing vault", { walletAddress: PUBKEY }],
+    ["an invalid wallet address", { walletAddress: "nope", vaultId: "v" }],
+  ])("returns 400 for %s", async (_label, body) => {
+    const result = await handleCancelMigrationRequest(body);
+    expect(result.status).toBe(400);
+    expect(buildCancelMigrationTx).not.toHaveBeenCalled();
+  });
+
+  it("builds the unsigned cancel transaction", async () => {
+    const result = await handleCancelMigrationRequest({
+      walletAddress: PUBKEY,
+      vaultId: "meridian-usdc",
+    });
+    expect(result.status).toBe(200);
+    expect(result.body).toEqual({ xdr: "CANCEL_XDR", fee: "100" });
+    expect(buildCancelMigrationTx).toHaveBeenCalledWith(
+      "meridian-usdc",
+      PUBKEY,
+      expect.anything()
+    );
+  });
+
+  it("hides builder errors from the caller while retaining them for logging", async () => {
+    const err = new Error("vault lookup failed");
+    vi.mocked(buildCancelMigrationTx).mockRejectedValueOnce(err);
+    const result = await handleCancelMigrationRequest({
+      walletAddress: PUBKEY,
+      vaultId: "meridian-usdc",
+    });
+    expect(result.status).toBe(500);
+    expect(result.body).toEqual({
+      error: "Failed to build cancel migration transaction",
+    });
+    expect(result.error).toBe(err);
+  });
+});
+
 describe("handleSubmitRequest", () => {
   it("returns 400 without an xdr", async () => {
     const result = await handleSubmitRequest({});
@@ -738,6 +804,37 @@ describe("handleSubmitRequest", () => {
     const result = await handleSubmitRequest({ xdr: "SIGNED" });
     expect(result.status).toBe(400);
     expect(result.body).toEqual({ error: USER_FIXABLE_MESSAGES[18] });
+  });
+
+  // error class -> HTTP status -> API code; never the generic message
+  it.each([
+    [new TransactionExpiredError(), 409, "TX_EXPIRED"],
+    [new StaleSequenceError(), 409, "TX_STALE"],
+    [new InsufficientFeeError(), 409, "TX_FEE_TOO_LOW"],
+    [new InsufficientXlmError(), 400, "TX_NO_XLM"],
+    [
+      new OnChainFailureError("HASH", "invokeHostFunctionTrapped"),
+      422,
+      "TX_FAILED",
+    ],
+  ] as const)("maps %s to %i %s", async (err, status, code) => {
+    vi.mocked(submitTx).mockRejectedValueOnce(err);
+    const result = await handleSubmitRequest({ xdr: "SIGNED" });
+    expect(result.status).toBe(status);
+    expect(result.body).toMatchObject({ code });
+    expect(result.body).not.toEqual({ error: "Failed to submit transaction" });
+    expect(result.error).toBe(err);
+  });
+
+  it("returns the result code for a failed transaction", async () => {
+    vi.mocked(submitTx).mockRejectedValueOnce(
+      new OnChainFailureError("HASH", "invokeHostFunctionTrapped")
+    );
+    const result = await handleSubmitRequest({ xdr: "SIGNED" });
+    expect(result.body).toMatchObject({
+      code: "TX_FAILED",
+      resultCode: "invokeHostFunctionTrapped",
+    });
   });
 
   it("answers 400 when the signed envelope cannot be parsed", async () => {
