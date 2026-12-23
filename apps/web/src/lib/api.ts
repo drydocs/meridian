@@ -315,6 +315,7 @@ export const api = {
     apiFetch<{ keepers: KeeperHealthEntry[]; checkedAt: string }>(
       "/api/v1/keepers/health"
     ),
+  getReadiness: () => apiFetch<{ status: string }>("/api/v1/health/ready"),
   getPublicVaultState: () => apiFetch<VaultState>("/api/v1/vaults?view=state"),
   getVaultState: () => apiFetch<VaultState>("/api/v1/admin/vault-state"),
   getGovernanceState: () =>
