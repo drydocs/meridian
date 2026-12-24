@@ -505,6 +505,35 @@ pnpm license:check
 
 Add a license to the allowlist only when it is compatible with the project's MIT license. Exceptions require an owner and an expiry date in `scripts/license-allowlist.json`. JavaScript advisory exceptions require an owner and an expiry date in `scripts/audit-allowlist.json`, and Rust advisory exceptions require the same in `packages/contracts/.cargo/audit.toml`. Do not add secrets to the allowlist or workflow.
 
+### Secret scanning
+
+CI runs the **Secret Scan** job in `.github/workflows/ci.yml` on every pull request using the pinned `gitleaks/gitleaks-action` and the repository ruleset in [`.gitleaks.toml`](.gitleaks.toml). The job scans the pull request diff and fails if a secret is detected, including Stellar StrKey secret seeds (`S...`). Every allowlist entry in `.gitleaks.toml` must carry a comment explaining why it is safe; never allowlist a real secret.
+
+#### Local pre-commit check
+
+Install [gitleaks](https://github.com/gitleaks/gitleaks) locally (for example `brew install gitleaks` on macOS, `winget install Gitleaks.Gitleaks` on Windows, or a release binary) and run `gitleaks protect --staged` before committing:
+
+```bash
+# Scan staged changes before committing
+gitleaks protect --staged --redact
+```
+
+No git hook framework is added to the repository. To run the check automatically on every commit, create a plain `.git/hooks/pre-commit` script:
+
+```bash
+cat <<'EOF' > .git/hooks/pre-commit
+#!/usr/bin/env sh
+gitleaks protect --staged --redact
+EOF
+chmod +x .git/hooks/pre-commit
+```
+
+#### GitHub push protection
+
+GitHub Secret Scanning **Push protection** is enabled in the repository settings (**Settings > Code security > Secret scanning > Push protection**). Push protection blocks pushes that contain recognized secret patterns before commits reach GitHub.
+
+If a push is blocked because a real secret was committed, do not bypass the check: remove the secret from the commit, rotate the compromised credential immediately following the [Incident Response runbook](apps/docs/operations/incident-response.md#rotating-a-leaked-keeper-or-deployer-key), and push again.
+
 ### Adding a new API error code
 
 When introducing a new error code or status mapping in `packages/api-core`:

@@ -330,7 +330,7 @@ describe("keeper-tx", () => {
         rpcUrl: "https://soroban-testnet.stellar.org",
         passphrase: "Test SDF Network ; September 2015",
       },
-      secretKey: "SDJVL65W4DVKN2G3V5477LSPTL2FPG35VSPM5Y4Y5W3HLSQO3542247A", // valid secret key for tests
+      secretKey: Keypair.random().secret(),
       rpcTimeoutMs: 1000,
       confirmationTimeoutMs: 2000,
     };

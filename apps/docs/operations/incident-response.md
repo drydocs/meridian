@@ -168,5 +168,69 @@ one leaks. Treat them accordingly rather than as one undifferentiated
   Slack/Discord and updating the environment variable; no coordination with
   on-chain state needed.
 
+## Rotating a leaked keeper or deployer key
+
+Treat any secret committed to Git (even on a fork, a deleted branch, or after a
+force-push) or printed in CI logs as permanently compromised. Removing the
+secret from Git history does not undo exposure; rotate the key first.
+
+Before rotating, inspect the leaked account's public key on `stellar.expert` to
+check for unauthorized transactions, unexpected `transfer_admin` or
+`begin_migration` calls, or XLM balance drains.
+
+### Leaked keeper key
+
+- **`MERIDIAN_KEEPER_SECRET_KEY`** (accrue keeper): `accrue()` is
+  permissionless, so only the account's XLM fee balance is at risk. Generate a
+  new Stellar keypair (`stellar keys generate <new-alias> --network mainnet`),
+  fund it with XLM, update `MERIDIAN_KEEPER_SECRET_KEY` in the deployment
+  secret store (Vercel or secrets manager), and redeploy. Sweep any remaining
+  XLM out of the compromised account (or close it via `account_merge`) so the
+  leaked key holds zero balance, then confirm the next scheduled run in
+  `.github/workflows/keepers.yml` succeeds and `/api/v1/keepers/health` reports
+  a fresh heartbeat.
+- **`MERIDIAN_MIGRATION_KEEPER_SECRET_KEY`** (migration keeper): this key
+  carries vault `ADMIN` authority on-chain (`migrate_adapter` is admin-gated).
+  Pause deposits immediately
+  ([Using `set_paused` to halt deposits](#using-set_paused-to-halt-deposits))
+  and execute emergency
+  [Admin key rotation via `transfer_admin`/`accept_admin`](#admin-key-rotation-via-transfer_adminaccept_admin)
+  (or remove the compromised signer from the admin multisig via `set_options`).
+  Update `MERIDIAN_MIGRATION_KEEPER_SECRET_KEY` in the deployment secret store
+  with the replacement key, redeploy, sweep remaining XLM from the compromised
+  account, and verify on-chain that the leaked address no longer holds vault
+  admin authority or multisig weight.
+- **Paired secrets**: if the same commit or `.env` file exposed other runtime
+  secrets, rotate `CRON_SECRET`, `MERIDIAN_ADMIN_SESSION_SECRET`,
+  `MERIDIAN_ALERT_WEBHOOK_URL`, `MERIDIAN_ALERT_WEBHOOK_SECRET`, and
+  `UPSTASH_REDIS_REST_TOKEN` at the same time.
+
+### Leaked deployer key
+
+- **`DEPLOYER`** (used by `scripts/deploy-mainnet.sh`,
+  `scripts/deploy-testnet.sh`, and `scripts/redeploy-blend-adapter.sh`): on
+  mainnet (and on testnet whenever `ADMIN` was set separately), `DEPLOYER` only
+  pays deploy fees and holds **no ongoing on-chain authority** over the vault,
+  adapters, or mUSDC token. Sweep any remaining XLM from the leaked account to
+  a safe account (or close it with `account_merge`), delete the compromised
+  alias from local CLI keystores (`stellar keys rm <alias>`) and CI environment
+  variables, and generate a fresh throwaway `DEPLOYER` key before the next
+  deployment or adapter redeploy. Verify the vault's on-chain admin address
+  does **not** match the leaked `DEPLOYER` (possible on testnet where
+  `deploy-testnet.sh` defaults `ADMIN` to `DEPLOYER` when unset); if it
+  matches, immediately run
+  [Admin key rotation via `transfer_admin`/`accept_admin`](#admin-key-rotation-via-transfer_adminaccept_admin).
+- **`ADMIN_KEY`** (passed to `scripts/deploy-mainnet.sh` or
+  `scripts/deploy-testnet.sh`): this is the vault's admin signing key.
+  Immediately pause deposits and execute emergency
+  [Admin key rotation via `transfer_admin`/`accept_admin`](#admin-key-rotation-via-transfer_adminaccept_admin).
+
+### Post-rotation verification
+
+Never reuse a rotated key. Run `gitleaks protect --staged --redact` locally
+before committing the remediation change, confirm the **Secret Scan** CI check
+passes, and purge the secret from Git history if it was committed to a shared
+branch.
+
 For outages of Upstash Redis, Soroban RPC, DeFiLlama, Vercel or GitHub Actions,
 see the [Outage Recovery runbook](./outage-recovery.md).
