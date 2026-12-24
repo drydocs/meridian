@@ -164,6 +164,10 @@ describe("AdminActionHistory badge labels", () => {
     "set_paused",
     "set_adapter",
     "migrate_adapter",
+    "begin_migration",
+    "cancel_migration",
+    "rescue_token",
+    "set_total_deposit_cap",
     "transfer_admin",
     "accept_admin",
   ];
@@ -181,6 +185,10 @@ describe("AdminActionHistory badge labels", () => {
       "Paused",
       "Adapter",
       "Migrate",
+      "Begin Migration",
+      "Cancel Migration",
+      "Rescue Token",
+      "Deposit Cap",
       "Transfer Admin",
       "Accept Admin",
     ]) {
@@ -201,6 +209,10 @@ describe("AdminActionHistory badge labels", () => {
       "En pause",
       "Adaptateur",
       "Migration",
+      "Début de migration",
+      "Migration annulée",
+      "Récupération de jetons",
+      "Plafond de dépôt",
       "Transférer l'admin",
       "Accepter l'admin",
     ]) {
@@ -258,9 +270,13 @@ describe("AdminActionHistory catalogues", () => {
       expect(Object.keys(h.actions).sort()).toEqual([
         "acceptAdmin",
         "adapter",
+        "beginMigration",
+        "cancelMigration",
         "migrate",
         "paused",
+        "rescueToken",
         "setAdmin",
+        "setDepositCap",
         "transferAdmin",
       ]);
       expect(Object.keys(h.time).sort()).toEqual([

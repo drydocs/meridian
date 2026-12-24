@@ -88,6 +88,7 @@ export class Portfolio implements VenuePortfolioView {
   readonly venueLedger: VenueLedger;
   #cash: bigint;
   #realized = 0n;
+  readonly #memberRealized = new Map<string, bigint>();
   #fees = 0n;
   readonly #positions = new Map<string, Map<AssetSymbol, InternalPosition>>();
 
@@ -112,6 +113,18 @@ export class Portfolio implements VenuePortfolioView {
   /** Cumulative fees paid. */
   get fees(): FixedPointDecimal {
     return FixedPointDecimal.fromStroops(this.#fees);
+  }
+
+  /**
+   * Realized result from fills and venue operations attributed to `memberId`
+   * and to the nested members under it, before fees.
+   */
+  memberRealized(memberId: string): FixedPointDecimal {
+    let total = 0n;
+    for (const [key, value] of this.#memberRealized) {
+      if (key === memberId || key.startsWith(`${memberId}/`)) total += value;
+    }
+    return FixedPointDecimal.fromStroops(total);
   }
 
   getPosition(asset: AssetSymbol, memberId?: string): Position | undefined {
@@ -183,7 +196,7 @@ export class Portfolio implements VenuePortfolioView {
       const released =
         reduceBy === held ? current.basis : (current.basis * reduceBy) / held;
       // Cash received (or paid, when covering a short) by this fill.
-      this.#realized += -value - released;
+      this.#addRealized(memberKey, -value - released);
       current.size += delta;
       current.basis -= released;
       if (current.size === 0n) memberPositions.delete(fill.asset);
@@ -267,8 +280,16 @@ export class Portfolio implements VenuePortfolioView {
         ? this.venueLedger.harvest(order, price)
         : this.venueLedger.withdraw(order, price);
     this.#cash += res.cashProceeds - feeStroops;
-    this.#realized += res.realizedGain;
+    this.#addRealized(order.memberId ?? "", res.realizedGain);
     this.#fees += feeStroops;
+  }
+
+  #addRealized(memberKey: string, stroops: bigint): void {
+    this.#realized += stroops;
+    this.#memberRealized.set(
+      memberKey,
+      (this.#memberRealized.get(memberKey) ?? 0n) + stroops
+    );
   }
 
   #markValue(asset: AssetSymbol, size: bigint, prices: PriceSet): bigint {

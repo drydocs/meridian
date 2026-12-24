@@ -74,6 +74,10 @@ function implementedRoutes(): string[] {
       for (const name of names) {
         routes.add(base.replace(/\[(?:action|resource)\]$/, name));
       }
+      // GET on the same dynamic segment looks a transaction up by hash.
+      if (source.includes("handleTxStatusRequest(")) {
+        routes.add(base.replace(/\[action\]$/, "{hash}"));
+      }
       continue;
     }
     routes.add(base.replace(/\[([^\]]+)\]/g, "{$1}"));

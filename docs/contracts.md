@@ -44,6 +44,26 @@ For the full entry-point reference, error codes, and storage layout, see
 [`apps/docs/architecture/vault-contract.md`](../apps/docs/architecture/vault-contract.md),
 that page is the canonical, detailed reference.
 
+## mUSDC wallet balance vs. vault position
+
+The SDK (`@meridian/stellar-sdk-helpers`) exposes typed read helpers for the
+custom SEP-41 mUSDC token contract: `getBalance`, `getAllowance`, and
+`hasTrustline`.
+
+- **Wallet balance (`getBalance`)** reads the holder's raw mUSDC token balance
+  in stroops (7 decimals) directly from the mUSDC contract. Because yield
+  accrues to the vault's share price (`totalAssets / totalShares`), a wallet's
+  mUSDC balance stays constant between deposits, withdrawals, and transfers.
+- **Vault position (`computePosition` / `computePositionFromSummary`)** prices
+  those mUSDC shares against the vault's live `totalAssets` and `totalShares`
+  to derive the current USDC redemption value and accrued yield (relative to
+  recorded principal).
+
+Balance reads are intentionally separate from vault share pricing: use
+`getBalance` and `getAllowance` when checking spendable share amounts or
+preparing token transfers, and use the vault position helpers when displaying
+USDC value or earned yield.
+
 ## Contract immutability
 
 Neither the vault nor the adapters expose an

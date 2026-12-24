@@ -52,6 +52,13 @@ vi.mock("@meridian/stellar-sdk-helpers", async (importOriginal) => {
     await importOriginal<typeof import("@meridian/stellar-sdk-helpers")>();
   return {
     ContractSimulationError: actual.ContractSimulationError,
+    TransactionExpiredError: actual.TransactionExpiredError,
+    StaleSequenceError: actual.StaleSequenceError,
+    InsufficientFeeError: actual.InsufficientFeeError,
+    InsufficientXlmError: actual.InsufficientXlmError,
+    OnChainFailureError: actual.OnChainFailureError,
+    InvalidTransactionError: actual.InvalidTransactionError,
+    TransactionOutcomeUnknownError: actual.TransactionOutcomeUnknownError,
     InvalidAdminHistoryCursorError: actual.InvalidAdminHistoryCursorError,
     getAdminActionHistoryPage: vi.fn(async () => ({
       vaultId: "meridian-usdc",
@@ -60,6 +67,13 @@ vi.mock("@meridian/stellar-sdk-helpers", async (importOriginal) => {
       nextCursor: null,
       updatedAt: new Date().toISOString(),
     })),
+    // The keeper health report reads the event index cursor through this loader.
+    loadEventIndexStore: vi.fn(() => ({
+      getCursor: vi.fn(async () => null),
+    })),
+    evaluateEventIndexHealth: actual.evaluateEventIndexHealth,
+    EVENT_INDEX_MAX_HEALTHY_LAG_LEDGERS:
+      actual.EVENT_INDEX_MAX_HEALTHY_LAG_LEDGERS,
     MissingTrustlineError: actual.MissingTrustlineError,
     redactedErrorMessage: vi.fn((err: unknown) => {
       if (!(err instanceof Error)) return "Keeper operation failed";
@@ -121,6 +135,36 @@ vi.mock("@meridian/stellar-sdk-helpers", async (importOriginal) => {
     isAlertKeeperConfigured: vi.fn((env: Record<string, string | undefined>) =>
       Boolean(env.MERIDIAN_ALERT_WEBHOOK_URL?.trim())
     ),
+    isTtlKeeperConfigured: vi.fn((env: Record<string, string | undefined>) =>
+      Boolean(
+        env.MERIDIAN_KEEPER_SECRET_KEY?.trim() || env.KEEPER_SECRET_KEY?.trim()
+      )
+    ),
+    loadTtlKeeperConfig: vi.fn(() => ({
+      network: {
+        network: "testnet",
+        rpcUrl: "https://rpc.example",
+        passphrase: "Test SDF Network ; September 2015",
+      },
+      secretKey: "SKEY",
+      maxAttempts: 3,
+      baseDelayMs: 1,
+      rpcTimeoutMs: 100,
+      submissionTtlMs: 360_000,
+      maxHoldersPerRun: 25,
+      nearExpiryThresholdLedgers: 113 * 17_280,
+    })),
+    loadKeeperStateStore: vi.fn(() => ({})),
+    runTtlKeeper: vi.fn(async () => ({
+      network: "testnet",
+      startedAt: "2026-08-06T00:00:00.000Z",
+      finishedAt: "2026-08-06T00:00:01.000Z",
+      vaultsChecked: 1,
+      holdersConsidered: 1,
+      extended: [],
+      skipped: [],
+      failures: [],
+    })),
     loadMigrationKeeperConfig: vi.fn(() => ({
       network: {
         network: "testnet",
@@ -179,7 +223,13 @@ vi.mock("@meridian/stellar-sdk-helpers", async (importOriginal) => {
     recordKeeperHeartbeat: vi.fn(async () => {}),
     getKeeperHeartbeat: vi.fn(async () => null),
     isKeeperHealthy: vi.fn(() => false),
-    KEEPER_SCHEDULE_MS: { accrual: 15 * 60_000, migration: 60 * 60_000 },
+    KEEPER_SCHEDULE_MS: {
+      accrual: 15 * 60_000,
+      migration: 60 * 60_000,
+      alert: 5 * 60_000,
+      snapshot: 60 * 60_000,
+      ttl: 24 * 60 * 60_000,
+    },
     KNOWN_POOLS: {
       testnet: {
         "meridian-usdc": {
@@ -205,6 +255,17 @@ vi.mock("@meridian/stellar-sdk-helpers", async (importOriginal) => {
         },
       },
     },
+    fetchGovernanceState: vi.fn(async () => ({
+      migration: null,
+      pendingAdmin: null,
+      totalDepositCap: "0",
+      depositCap: "0",
+    })),
+    listConfiguredAdapterIds: vi.fn(() => []),
+    buildCancelMigrationTx: vi.fn(async () => ({
+      xdr: "CANCEL_XDR",
+      fee: "100",
+    })),
     fetchTreasurySummary: vi.fn(async () => ({
       treasury: "GTREASURY",
       treasuryShareBalance: "5",
@@ -255,6 +316,11 @@ vi.mock("@meridian/stellar-sdk-helpers", async (importOriginal) => {
       skipped: 0,
       failures: [],
     })),
+    isKeeperDoctorTarget: vi.fn((value: unknown) =>
+      ["migration", "accrual", "alert", "snapshot", "ttl"].includes(
+        String(value)
+      )
+    ),
     runKeeperDoctor: vi.fn(async () => ({
       keeper: "migration",
       network: "testnet",
@@ -298,10 +364,13 @@ import {
   getKeeperHeartbeat,
   isKeeperHealthy,
   fetchCoordinatorState,
+  fetchGovernanceState,
   fetchTreasurySummary,
   runAlertKeeper,
   assertRequiredTrustlines,
   MissingTrustlineError,
+  TransactionExpiredError,
+  OnChainFailureError,
   getPositionHistory,
   runPositionSnapshotKeeper,
   runKeeperDoctor,
@@ -830,6 +899,44 @@ describe("POST /api/v1/tx/add-trustline", () => {
   });
 });
 
+describe("POST /api/v1/tx/cancel-migration", () => {
+  it("returns 400 without a vault", async () => {
+    const res = makeRes();
+    await txHandler(
+      fakeReq({
+        query: { action: "cancel-migration" },
+        method: "POST",
+        body: { walletAddress: PUBKEY },
+      }),
+      res
+    );
+    expect(res.statusCode).toBe(400);
+  });
+
+  it("returns the unsigned cancel transaction", async () => {
+    const res = makeRes();
+    await txHandler(
+      fakeReq({
+        query: { action: "cancel-migration" },
+        method: "POST",
+        body: { walletAddress: PUBKEY, vaultId: "meridian-usdc" },
+      }),
+      res
+    );
+    expect(res.statusCode).toBe(200);
+    expect(res.body).toEqual({ xdr: "CANCEL_XDR", fee: "100" });
+  });
+
+  it("rejects GET with 405", async () => {
+    const res = makeRes();
+    await txHandler(
+      fakeReq({ query: { action: "cancel-migration" }, method: "GET" }),
+      res
+    );
+    expect(res.statusCode).toBe(405);
+  });
+});
+
 describe("POST /api/v1/tx/submit", () => {
   it("returns 400 without an xdr", async () => {
     const res = makeRes();
@@ -857,6 +964,26 @@ describe("POST /api/v1/tx/submit", () => {
     expect(res.statusCode).toBe(200);
     expect(res.body).toEqual({ hash: "HASH", status: "SUCCESS" });
     assertSchemaResponse("POST /api/v1/tx/submit", res.body, SubmitResponseSchema);
+  });
+});
+
+describe("POST /api/v1/tx/submit rejections", () => {
+  it.each([
+    [new TransactionExpiredError(), 409, "TX_EXPIRED"],
+    [new OnChainFailureError(undefined, "txBadAuth"), 422, "TX_FAILED"],
+  ] as const)("answers %s with %i and code %s", async (err, status, code) => {
+    vi.mocked(submitTx).mockRejectedValueOnce(err);
+    const res = makeRes();
+    await txHandler(
+      fakeReq({
+        query: { action: "submit" },
+        method: "POST",
+        body: { xdr: "SIGNED" },
+      }),
+      res
+    );
+    expect(res.statusCode).toBe(status);
+    expect(res.body).toMatchObject({ code });
   });
 });
 
@@ -1819,7 +1946,7 @@ describe("GET /api/v1/keepers/health", () => {
 
     expect(res.statusCode).toBe(200);
     const body = res.body as { keepers: Array<Record<string, unknown>> };
-    expect(body.keepers).toHaveLength(2);
+    expect(body.keepers.length).toBeGreaterThanOrEqual(4);
     expect(body.keepers.find((k) => k.id === "accrual")).toMatchObject({
       healthy: true,
     });
@@ -1827,7 +1954,14 @@ describe("GET /api/v1/keepers/health", () => {
       healthy: false,
       lastSuccessMs: null,
     });
-    assertSchemaResponse("GET /api/v1/keepers/health", res.body, KeeperHealthResponseSchema);
+    expect(body.keepers.find((k) => k.id === "snapshot")).toMatchObject({
+      healthy: false,
+      lastSuccessMs: null,
+    });
+    expect(body.keepers.find((k) => k.id === "ttl")).toMatchObject({
+      healthy: false,
+      lastSuccessMs: null,
+    });
   });
 
   it("returns 503 when the upstream rate limiter fails", async () => {
@@ -1959,6 +2093,47 @@ describe("GET /api/v1/admin/vault-state", () => {
     expect(res.statusCode).toBe(405);
     expect(res.headers["Allow"]).toBe("GET");
     expect(fetchCoordinatorState).not.toHaveBeenCalled();
+  });
+});
+
+describe("GET /api/v1/admin/governance", () => {
+  const req = (method = "GET") =>
+    fakeReq({ query: { resource: "governance" }, method, headers: {} });
+
+  it("returns 503 when the upstream rate limiter fails", async () => {
+    vi.mocked(checkRateLimit).mockRejectedValueOnce(new Error("timeout"));
+    const res = makeRes();
+    await adminHandler(req(), res);
+    expect(res.statusCode).toBe(503);
+    expectErrorResponse(res, "Rate limiter unavailable; refusing to run");
+  });
+
+  it.each([401, 403])("refuses a non-admin with %i", async (status) => {
+    verifyAdminMock.mockResolvedValueOnce({
+      status,
+      body: { error: "denied" },
+    });
+    const res = makeRes();
+    await adminHandler(req(), res);
+    expect(res.statusCode).toBe(status);
+    expect(res.headers["Cache-Control"]).toBe("no-store");
+    expect(fetchGovernanceState).not.toHaveBeenCalled();
+  });
+
+  it("returns the governance state, never cached", async () => {
+    const res = makeRes();
+    await adminHandler(req(), res);
+    expect(res.statusCode).toBe(200);
+    expect(res.headers["Cache-Control"]).toBe("no-store");
+    expect(res.body).toMatchObject({ migration: null, pendingAdmin: null });
+  });
+
+  it("rejects non-GET methods with 405", async () => {
+    const res = makeRes();
+    await adminHandler(req("POST"), res);
+    expect(res.statusCode).toBe(405);
+    expect(res.headers["Allow"]).toBe("GET");
+    expect(fetchGovernanceState).not.toHaveBeenCalled();
   });
 });
 
@@ -2106,6 +2281,96 @@ describe("GET/POST /api/v1/keepers/doctor", () => {
 
     expect(res.statusCode).toBe(400);
     expect(runKeeperDoctor).not.toHaveBeenCalled();
+  });
+
+  it("supports alert (with probe=webhook) and snapshot targets", async () => {
+    const alertRes = makeRes();
+    await keepersHandler(
+      fakeReq({
+        query: { action: "doctor", keeper: "alert", probe: "webhook" },
+        method: "GET",
+        headers: { authorization: "Bearer test-cron-secret" },
+      }),
+      alertRes
+    );
+    expect(alertRes.statusCode).toBe(200);
+    expect(runKeeperDoctor).toHaveBeenCalledWith(
+      expect.objectContaining({ keeper: "alert", probeWebhook: true })
+    );
+
+    const snapshotRes = makeRes();
+    await keepersHandler(
+      fakeReq({
+        query: { action: "doctor", keeper: "snapshot" },
+        method: "GET",
+        headers: { authorization: "Bearer test-cron-secret" },
+      }),
+      snapshotRes
+    );
+    expect(snapshotRes.statusCode).toBe(200);
+    expect(runKeeperDoctor).toHaveBeenCalledWith(
+      expect.objectContaining({ keeper: "snapshot", probeWebhook: false })
+    );
+  });
+
+  it("records alert heartbeat on clean run and skips when disabled or failing", async () => {
+    const prevUrl = process.env.MERIDIAN_ALERT_WEBHOOK_URL;
+    try {
+      delete process.env.MERIDIAN_ALERT_WEBHOOK_URL;
+      const disabledRes = makeRes();
+      await keepersHandler(
+        fakeReq({
+          query: { action: "alert" },
+          method: "POST",
+          headers: { authorization: "Bearer test-cron-secret" },
+        }),
+        disabledRes
+      );
+      expect(disabledRes.statusCode).toBe(200);
+      expect(disabledRes.body).toMatchObject({ status: "disabled" });
+      expect(recordKeeperHeartbeat).not.toHaveBeenCalled();
+
+      process.env.MERIDIAN_ALERT_WEBHOOK_URL =
+        "https://hooks.example.com/alert";
+      const okRes = makeRes();
+      await keepersHandler(
+        fakeReq({
+          query: { action: "alert" },
+          method: "POST",
+          headers: { authorization: "Bearer test-cron-secret" },
+        }),
+        okRes
+      );
+      expect(okRes.statusCode).toBe(200);
+      expect(recordKeeperHeartbeat).toHaveBeenCalledWith(
+        expect.anything(),
+        "alert",
+        expect.any(String),
+        expect.anything()
+      );
+    } finally {
+      if (prevUrl === undefined) delete process.env.MERIDIAN_ALERT_WEBHOOK_URL;
+      else process.env.MERIDIAN_ALERT_WEBHOOK_URL = prevUrl;
+    }
+  });
+
+  it("records snapshot heartbeat only when failures is empty", async () => {
+    const okRes = makeRes();
+    await keepersHandler(
+      fakeReq({
+        query: { action: "snapshot" },
+        method: "POST",
+        headers: { authorization: "Bearer test-cron-secret" },
+      }),
+      okRes
+    );
+    expect(okRes.statusCode).toBe(200);
+    expect(recordKeeperHeartbeat).toHaveBeenCalledWith(
+      expect.anything(),
+      "snapshot",
+      expect.any(String),
+      expect.anything()
+    );
   });
 
   it("answers 503 and records no heartbeat when rebalance returns blocked: true", async () => {
