@@ -66,6 +66,7 @@ function renderView(
     onOpenRun: vi.fn(),
     onDeleteRun: vi.fn(),
     onClearHistory: vi.fn(),
+    onRerun: vi.fn(),
     onToggleComparison: vi.fn(),
     onImportRuns: vi.fn(),
     ...overrides,

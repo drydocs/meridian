@@ -6,6 +6,9 @@ export interface VaultsResult {
   // Server-chosen best routable vault (highest APY among depositable, non-risky
   // pools), or null when nothing is routable.
   recommendedVaultId: string | null;
+  // Map of asset code -> best routable Meridian vault ID for that asset.
+  // Used to build the asset switcher in the dashboard.
+  recommendedVaultIds: Record<string, string>;
 }
 
 export function useVaults() {
@@ -16,6 +19,7 @@ export function useVaults() {
       return {
         vaults: data.vaults,
         recommendedVaultId: data.recommendedVaultId,
+        recommendedVaultIds: data.recommendedVaultIds,
       };
     },
     staleTime: 5 * 60_000,

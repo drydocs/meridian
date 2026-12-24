@@ -112,17 +112,30 @@ describe("mapError", () => {
     ],
     [
       "Missing USDC trustline. Add the trustline via POST /api/v1/tx/add-trustline before depositing or withdrawing.",
-      "errors.missingUsdcTrustline",
+      "errors.missingTrustline",
+    ],
+    [
+      "Missing EURC trustline. Add the trustline via POST /api/v1/tx/add-trustline before depositing or withdrawing.",
+      "errors.missingTrustline",
     ],
     [
       "Missing MUSDC trustline. Add the trustline via POST /api/v1/tx/add-trustline before depositing or withdrawing.",
       "errors.missingTrustline",
     ],
     [
+      "Missing MEURC trustline. Add the trustline via POST /api/v1/tx/add-trustline before depositing or withdrawing.",
+      "errors.missingTrustline",
+    ],
+    [
       "Missing required trustlines: USDC, MUSDC. Add them via POST /api/v1/tx/add-trustline before depositing or withdrawing.",
       "errors.missingTrustline",
     ],
-    ["USDC trustline missing", "errors.missingUsdcTrustline"],
+    [
+      "Missing required trustlines: EURC, MEURC. Add them via POST /api/v1/tx/add-trustline before depositing or withdrawing.",
+      "errors.missingTrustline",
+    ],
+    ["USDC trustline missing", "errors.missingTrustline"],
+    ["EURC trustline missing", "errors.missingTrustline"],
     ["All required trustlines already exist", "errors.trustlinesAlreadyExist"],
     ["Failed to build deposit transaction", "errors.depositBuildFailed"],
     ["Failed to build withdraw transaction", "errors.withdrawBuildFailed"],
@@ -274,7 +287,6 @@ describe("errors i18n keys", () => {
     "slippageExceeded",
     "maxSharesExceeded",
     "depositCapExceeded",
-    "missingUsdcTrustline",
     "missingTrustline",
     "trustlinesAlreadyExist",
     "depositBuildFailed",

@@ -3,6 +3,7 @@ import {
   fetchAllVaults,
   fetchVaultsWithCache,
   selectBestVault,
+  selectBestVaultsPerAsset,
 } from "@meridian/stellar-sdk-helpers";
 import type { RouteResult } from "./types";
 import { deadlineResult, withUpstreamDeadline } from "./deadline";
@@ -17,11 +18,15 @@ export async function handleGetVaults(): Promise<RouteResult> {
     const best = selectBestVault(vaults, {
       defindexConfigured: isDefindexConfigured(),
     });
+    const recommendedVaultIds = selectBestVaultsPerAsset(vaults, {
+      defindexConfigured: isDefindexConfigured(),
+    });
     return {
       status: 200,
       body: {
         vaults,
         recommendedVaultId: best?.id ?? null,
+        recommendedVaultIds,
         updatedAt: new Date().toISOString(),
         cached,
         ...(stale && { stale: true }),

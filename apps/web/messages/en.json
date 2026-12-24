@@ -56,6 +56,9 @@
       "withdraw": "Withdraw",
       "actions": "Vault actions"
     },
+    "assetSwitch": {
+      "label": "Select asset"
+    },
     "network": "Network",
     "apy": "APY",
     "tvl": "TVL",
@@ -71,7 +74,7 @@
     "recommended": "Recommended",
     "depositTarget": "Depositing to",
     "earned": "Earned",
-    "connectUSDC": "Connect your wallet to deposit USDC and start earning yield automatically.",
+    "connectAsset": "Connect your wallet to deposit {{asset}} and start earning yield automatically.",
     "amount": "Amount",
     "amountAriaLabel": "Amount in {{currency}}",
     "balance": "Balance",
@@ -160,7 +163,7 @@
     "syncDelayed": "Updating your balance...",
     "reviewCancelled": "Transaction review cancelled.",
     "vaultStateUnavailable": "Couldn't read the current vault price. Please try again.",
-    "fundingWallet": "Funding testnet wallet with Blend test USDC...",
+    "fundingWallet": "Funding testnet wallet with Blend test {{asset}}...",
     "walletFunded": "Testnet wallet funded",
     "faucetFailed": "Failed to fund testnet wallet",
     "faucetTimeout": "Faucet request timed out",
@@ -324,7 +327,7 @@
     "reviewExpired": "Review expired, rebuilding",
     "adapterLiquidityInsufficient": "The underlying yield protocol doesn't have enough available liquidity for this withdrawal right now. Try a smaller amount or check back shortly.",
     "slippageExceeded": "Slippage tolerance exceeded. Adjust slippage tolerance and retry.",
-    "missingUsdcTrustline": "Your wallet is missing the USDC trustline. Add it and try again.",
+    "missingTrustline": "Your wallet is missing the {{asset}} trustline. Add it and try again.",
     "missingTrustline": "Your wallet is missing one or more required trustlines. Add them and try again.",
     "trustlinesAlreadyExist": "All required trustlines are already in your wallet.",
     "depositBuildFailed": "Could not prepare the deposit. Please try again.",

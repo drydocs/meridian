@@ -19,13 +19,13 @@ const POSITION = {
 
 describe("PositionSummary", () => {
   it("shows the deposited amount formatted as currency", () => {
-    render(<PositionSummary position={POSITION} />);
+    render(<PositionSummary position={POSITION} asset="USDC" />);
 
     expect(screen.getByText("$100.00")).toBeTruthy();
   });
 
   it("shows the earned amount formatted as currency with a plus sign", () => {
-    render(<PositionSummary position={POSITION} />);
+    render(<PositionSummary position={POSITION} asset="USDC" />);
 
     expect(screen.getByText("+$5.00")).toBeTruthy();
   });
@@ -34,6 +34,7 @@ describe("PositionSummary", () => {
     render(
       <PositionSummary
         position={POSITION}
+        asset="USDC"
         lastUpdated={Date.UTC(2026, 0, 1, 12, 30)}
         isStale
       />

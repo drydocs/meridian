@@ -54,7 +54,7 @@ export function useBlendFaucet() {
   ): Promise<boolean> {
     if (!publicKey || !passphrase) return false;
     try {
-      push("info", t("vaultActions.fundingWallet"));
+      push("info", t("vaultActions.fundingWallet", { asset: "USDC" }));
       const res = await fetch(`${BLEND_FAUCET_URL}?userId=${publicKey}`, {
         signal: AbortSignal.timeout(BLEND_FAUCET_TIMEOUT_MS),
       });

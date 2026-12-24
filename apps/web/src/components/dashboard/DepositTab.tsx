@@ -2,7 +2,8 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AmountInput } from "../ui/AmountInput";
 import type { ApiPosition, ApiVault } from "../../lib/api";
-import { formatUsd, parseMoneyInput } from "../../lib/format";
+import { formatAmount, parseMoneyInput } from "../../lib/format";
+import type { SupportedStablecoin } from "@meridian/shared";
 
 type DepositAmountError =
   "required" | "invalid" | "nonPositive" | "exceedsBalance";
@@ -43,6 +44,7 @@ interface DepositTabProps {
   availableBalance?: number;
   isBalanceError?: boolean;
   onRetryBalance?: () => void;
+  asset: SupportedStablecoin;
 }
 
 export function DepositTab({
@@ -58,6 +60,7 @@ export function DepositTab({
   availableBalance,
   isBalanceError,
   onRetryBalance,
+  asset,
 }: DepositTabProps) {
   const { t, i18n } = useTranslation();
   // True only when the user emptied the field themselves. A completed deposit
@@ -104,7 +107,7 @@ export function DepositTab({
             <div className="flex flex-wrap items-center gap-2">
               <span className="text-xs text-gray-400">
                 {t("vaultPanel.balance")}:{" "}
-                {formatUsd(availableBalance, i18n.language)}
+                {formatAmount(availableBalance, i18n.language, asset)}
               </span>
               <button
                 type="button"
@@ -118,7 +121,7 @@ export function DepositTab({
           ) : null}
         </div>
         <AmountInput
-          currency="USDC"
+          currency={asset}
           value={amount}
           onChange={(v) => {
             setClearedByUser(v === "");
