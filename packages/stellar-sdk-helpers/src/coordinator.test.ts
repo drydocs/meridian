@@ -150,7 +150,10 @@ describe("buildCoordinatorSetPausedTx", () => {
         "set_paused"
       );
       const args = invocation.invokeContract().args();
-      expect(args).toEqual([nativeToScVal(paused, { type: "bool" })]);
+      expect(args).toEqual([
+        Address.fromString(WALLET).toScVal(),
+        nativeToScVal(paused, { type: "bool" }),
+      ]);
     }
   );
 });

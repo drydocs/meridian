@@ -95,6 +95,13 @@ export function useSignAndSubmit() {
         signedXdr = await wallet.sign(xdr, passphrase, {
           signal: controller.signal,
         });
+      } catch (err) {
+        // A dead WalletConnect session fails the ping with this message. Clear
+        // the store so the connect prompt is shown instead of a stale session.
+        if (err instanceof Error && err.message === "Wallet is not connected") {
+          useWalletStore.getState().disconnect();
+        }
+        throw err;
       } finally {
         if (isMobileWallet) {
           setAwaitingMobileWallet(false);

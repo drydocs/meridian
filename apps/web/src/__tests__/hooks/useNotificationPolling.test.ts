@@ -108,7 +108,6 @@ beforeEach(() => {
   useWalletStore.setState({
     publicKey: null,
     connected: false,
-    network: "testnet",
   });
   Object.defineProperty(document, "visibilityState", {
     configurable: true,
@@ -239,7 +238,6 @@ describe("useNotificationPolling", () => {
     useWalletStore.setState({
       publicKey: ACCOUNT,
       connected: true,
-      network: "testnet",
     });
     // Pre-seed cursor so the next event is treated as unread.
     useNotificationsStore.getState().ingest(ACCOUNT, [], { cursor: 50 });
