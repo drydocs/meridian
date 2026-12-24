@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { STRATEGY_ENGINE } from "@meridian/strategies";
 import { SingleRunView } from "./views/SingleRunView";
 import type { ScenarioRun } from "./lib/scenario-run";
@@ -13,14 +13,10 @@ import {
   toScenarioRun,
 } from "./lib/run-history";
 import type { RunRecord } from "./lib/run-history";
-import {
-  defaultFormValues,
-  fromScenario,
-  type ScenarioFormValues,
-} from "./lib/scenario-form";
-import { decodeState, encodeState } from "./lib/url-state";
+import { OpportunityScannerView } from "./views/OpportunityScannerView";
 
-export type StrategyView = "single-run" | "history" | "comparison";
+export type StrategyView =
+  "single-run" | "history" | "comparison" | "opportunity-scanner";
 
 interface NavItem {
   readonly id: StrategyView;
@@ -31,23 +27,11 @@ const NAV_ITEMS: readonly NavItem[] = [
   { id: "single-run", label: "Single Run" },
   { id: "history", label: "Run History" },
   { id: "comparison", label: "Comparison" },
+  { id: "opportunity-scanner", label: "Opportunity Scanner" },
 ];
 
-function initialFormValues(): ScenarioFormValues {
-  const decoded = decodeState(window.location.hash);
-  if (decoded.fallback) {
-    return defaultFormValues();
-  }
-  return decoded.formValues ?? defaultFormValues();
-}
-
 export default function App() {
-  const [activeView, setActiveView] = useState<StrategyView>(() => {
-    const decoded = decodeState(window.location.hash);
-    return decoded.fallback ? "single-run" : decoded.view;
-  });
-  const [formValues, setFormValues] = useState<ScenarioFormValues>(initialFormValues);
-  const [urlFallback, setUrlFallback] = useState(() => decodeState(window.location.hash).fallback);
+  const [activeView, setActiveView] = useState<StrategyView>("single-run");
   // Held here rather than in the view so the result and risk views can read
   // the latest run without a reload, and it survives switching tabs.
   const [latestRun, setLatestRun] = useState<ScenarioRun | null>(null);
@@ -55,27 +39,6 @@ export default function App() {
   const [selectedRunIds, setSelectedRunIds] = useState<ReadonlySet<string>>(
     () => new Set()
   );
-
-  // Sync URL hash when view or form values change (single-run only)
-  useEffect(() => {
-    const hash = encodeState(activeView, activeView === "single-run" ? formValues : undefined);
-    window.history.replaceState(null, "", hash);
-  }, [activeView, formValues]);
-
-  // Handle browser back/forward navigation
-  useEffect(() => {
-    function onHashChange() {
-      const decoded = decodeState(window.location.hash);
-      setActiveView(decoded.view);
-      setUrlFallback(decoded.fallback);
-      if (decoded.view === "single-run" && decoded.formValues) {
-        setFormValues(decoded.formValues);
-      }
-    }
-
-    window.addEventListener("hashchange", onHashChange);
-    return () => window.removeEventListener("hashchange", onHashChange);
-  }, []);
 
   const handleRunComplete = (run: ScenarioRun) => {
     setLatestRun(run);
@@ -104,22 +67,13 @@ export default function App() {
     setSelectedRunIds(new Set());
   };
 
+  const handleImportRuns = (records: readonly RunRecord[]) => {
+    setHistory((current) => ({ ...current, records }));
+  };
+
   const handleOpenRun = (record: RunRecord) => {
     setLatestRun(toScenarioRun(record));
     setActiveView("single-run");
-  };
-
-  const handleRerun = (record: RunRecord) => {
-    const values = fromScenario(record.scenario, record.market);
-    setFormValues(values);
-    setLatestRun(null);
-    setActiveView("single-run");
-  };
-
-  const handleFormChange = (
-    values: ScenarioFormValues | ((prev: ScenarioFormValues) => ScenarioFormValues)
-  ) => {
-    setFormValues(values);
   };
 
   return (
@@ -146,7 +100,7 @@ export default function App() {
                 >
                   <stop offset="0%" stopColor="#3b82f6" />
                   <stop offset="100%" stopColor="#10b981" />
-                </linearGradient              >
+                </linearGradient>
               </defs>
               <path
                 d="M34 20 A14 14 0 0 0 6 20 A11 11 0 0 1 28 20 A8 8 0 0 0 12 20 A5 5 0 0 1 22 20"
@@ -181,21 +135,6 @@ export default function App() {
           </p>
         </aside>
 
-        {urlFallback && (
-          <aside
-            className="shell__notice shell__notice--warning"
-            role="status"
-            data-testid="url-fallback-notice"
-            aria-label="URL state notice"
-          >
-            <span className="shell__notice-tag">Invalid link</span>
-            <p className="shell__notice-body">
-              The shared link was malformed or outdated. The form has been reset
-              to the default regime preset.
-            </p>
-          </aside>
-        )}
-
         <nav className="shell__nav" aria-label="Strategy views">
           {NAV_ITEMS.map((item) => {
             const isActive = activeView === item.id;
@@ -218,12 +157,9 @@ export default function App() {
       <main className="shell__content">
         {activeView === "single-run" && (
           <SingleRunView
-            formValues={formValues}
-            onFormChange={handleFormChange}
             latestRun={latestRun}
             onRunComplete={handleRunComplete}
             onRunCleared={() => setLatestRun(null)}
-            {...(latestRun ? { onRerun: () => handleRerun(createRunRecord(latestRun)) } : {})}
           />
         )}
         {activeView === "history" && (
@@ -234,7 +170,7 @@ export default function App() {
             onOpenRun={handleOpenRun}
             onDeleteRun={handleDeleteRun}
             onClearHistory={handleClearHistory}
-            onRerun={handleRerun}
+            onImportRuns={handleImportRuns}
             onToggleComparison={(id) =>
               setSelectedRunIds((current) => {
                 const next = new Set(current);
@@ -252,6 +188,7 @@ export default function App() {
             )}
           />
         )}
+        {activeView === "opportunity-scanner" && <OpportunityScannerView />}
       </main>
     </div>
   );

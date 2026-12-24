@@ -1,9 +1,15 @@
-import { describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { FixedPointDecimal, buildRegimeScenario } from "@meridian/strategies";
 import type { BacktestSnapshot } from "@meridian/strategies";
 import { HistoryView } from "../../views/HistoryView";
-import { createRunRecord } from "../../lib/run-history";
+import {
+  createRunRecord,
+  exportRunRecords,
+  RUN_HISTORY_EXPORT_FORMAT,
+  RUN_HISTORY_EXPORT_VERSION,
+  serializeRunRecord,
+} from "../../lib/run-history";
 import type { RunRecord } from "../../lib/run-history";
 import type { ScenarioRun } from "../../lib/scenario-run";
 
@@ -62,11 +68,21 @@ function renderView(
     onClearHistory: vi.fn(),
     onRerun: vi.fn(),
     onToggleComparison: vi.fn(),
+    onImportRuns: vi.fn(),
     ...overrides,
   };
   render(<HistoryView {...props} />);
   return props;
 }
+
+beforeEach(() => {
+  localStorage.clear();
+});
+
+afterEach(() => {
+  localStorage.clear();
+  vi.restoreAllMocks();
+});
 
 describe("HistoryView", () => {
   it("shows the empty state when there are no saved runs", () => {
@@ -141,5 +157,117 @@ describe("HistoryView", () => {
     expect(screen.getByTestId("history-notice").textContent).toContain(
       "could not be read"
     );
+  });
+
+  it("exports all runs and a single run via Blob downloads and revokes URLs", () => {
+    const first = makeRecord("110", "2025-01-03T00:00:00.000Z");
+    const second = makeRecord("120", "2025-01-04T00:00:00.000Z");
+    const createObjectURL = vi
+      .spyOn(URL, "createObjectURL")
+      .mockReturnValue("blob:meridian-test");
+    const revokeObjectURL = vi
+      .spyOn(URL, "revokeObjectURL")
+      .mockImplementation(() => undefined);
+    const clickedDownloads: string[] = [];
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (
+      this: HTMLAnchorElement
+    ) {
+      clickedDownloads.push(this.download);
+    });
+
+    renderView([second, first]);
+
+    const exportAllButton = screen.getByTestId("export-all-history");
+    expect(exportAllButton.tagName).toBe("BUTTON");
+    fireEvent.click(exportAllButton);
+
+    const exportRowButton = screen.getByTestId(`export-run-${first.id}`);
+    expect(exportRowButton.tagName).toBe("BUTTON");
+    fireEvent.click(exportRowButton);
+
+    expect(createObjectURL).toHaveBeenCalledTimes(2);
+    expect(revokeObjectURL).toHaveBeenCalledTimes(2);
+    expect(revokeObjectURL).toHaveBeenCalledWith("blob:meridian-test");
+    expect(clickedDownloads[0]).toMatch(
+      /^meridian-runs-\d{4}-\d{2}-\d{2}\.json$/
+    );
+    expect(clickedDownloads[1]).toBe(`meridian-run-${first.id}.json`);
+  });
+
+  it("imports runs from a JSON file and announces counts via role=status", async () => {
+    const existing = makeRecord("110", "2025-01-03T00:00:00.000Z");
+    const fresh = makeRecord("130", "2025-01-05T00:00:00.000Z");
+    const payload = JSON.stringify({
+      format: RUN_HISTORY_EXPORT_FORMAT,
+      version: RUN_HISTORY_EXPORT_VERSION,
+      records: [
+        serializeRunRecord(existing),
+        serializeRunRecord(fresh),
+        { id: "bad", version: 1 },
+      ],
+    });
+    const onImportRuns = vi.fn();
+    renderView([existing], { onImportRuns });
+
+    const importButton = screen.getByTestId("import-history");
+    expect(importButton.tagName).toBe("BUTTON");
+
+    const file = new File([payload], "runs.json", {
+      type: "application/json",
+    });
+    Object.defineProperty(file, "text", {
+      value: () => Promise.resolve(payload),
+    });
+
+    const input = screen.getByTestId("import-history-input");
+    fireEvent.change(input, { target: { files: [file] } });
+
+    await waitFor(() => {
+      const status = screen.getByTestId("history-import-status");
+      expect(status.getAttribute("role")).toBe("status");
+      expect(status.textContent).toBe(
+        "Imported 1 runs. Skipped 1 invalid and 1 duplicates."
+      );
+    });
+    expect(onImportRuns).toHaveBeenCalledTimes(1);
+    const importedArg = onImportRuns.mock.calls[0]?.[0] as RunRecord[];
+    expect(importedArg.map((r) => r.id)).toEqual([fresh.id, existing.id]);
+  });
+
+  it("allows importing into an empty history and announces errors cleanly", async () => {
+    const fresh = makeRecord("140", "2025-01-06T00:00:00.000Z");
+    const props = renderView([]);
+
+    const badFile = new File(["{bad"], "broken.json", {
+      type: "application/json",
+    });
+    Object.defineProperty(badFile, "text", {
+      value: () => Promise.resolve("{bad"),
+    });
+    const input = screen.getByTestId("import-history-input");
+    fireEvent.change(input, { target: { files: [badFile] } });
+
+    await waitFor(() => {
+      const status = screen.getByTestId("history-import-status");
+      expect(status.getAttribute("role")).toBe("status");
+      expect(status.textContent).toContain("not valid JSON");
+    });
+    expect(props.onImportRuns).not.toHaveBeenCalled();
+
+    const goodPayload = exportRunRecords([fresh]);
+    const goodFile = new File([goodPayload], "good.json", {
+      type: "application/json",
+    });
+    Object.defineProperty(goodFile, "text", {
+      value: () => Promise.resolve(goodPayload),
+    });
+    fireEvent.change(input, { target: { files: [goodFile] } });
+
+    await waitFor(() => {
+      expect(screen.getByTestId("history-import-status").textContent).toBe(
+        "Imported 1 runs. Skipped 0 invalid and 0 duplicates."
+      );
+    });
+    expect(props.onImportRuns).toHaveBeenCalledTimes(1);
   });
 });

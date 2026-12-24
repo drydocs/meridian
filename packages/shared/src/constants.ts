@@ -152,6 +152,12 @@ export const CONTRACT_ADDRESSES = {
 // kept in sync automatically.
 export const MAX_ADMIN_SLIPPAGE_BPS = 500;
 
+// Ledgers `migrate_adapter` must wait after `begin_migration`, mirrored from
+// MIN_LEDGER_GAP in packages/contracts/vault/src/storage.rs (~1 day at 5s per
+// ledger). Same caveat as MAX_ADMIN_SLIPPAGE_BPS: the two cannot be kept in
+// sync automatically, so change them together.
+export const MIN_LEDGER_GAP = 17_280;
+
 // Withdrawal performance fee, mirrored from PERFORMANCE_FEE_BPS in
 // packages/contracts/vault/src/lib.rs. Compiled into the vault WASM, so
 // changing this value here does not change what the deployed vault charges.

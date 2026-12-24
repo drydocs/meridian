@@ -14,24 +14,27 @@ const BLEND_FAUCET_URL =
 
 const BLEND_FAUCET_TIMEOUT_MS = 15_000;
 
+// Throws when Horizon can't be read (network error, timeout, a non-OK answer,
+// an unreadable body). That is not the same as "the wallet is funded", so it
+// is the caller's job to stop and tell the user rather than carry on. An
+// account that doesn't exist yet (404) is a successful read and passes
+// through unchanged.
 export async function hasBlendUsdcBalance(
   publicKey: string,
   network: string
 ): Promise<boolean> {
   const issuer = USDC_ISSUER[network];
   if (!issuer) return true;
-  try {
-    const account = await fetchBalances(publicKey, network);
-    if (!account) return true;
-    return account.balances.some(
-      (b) =>
-        b.asset_code === "USDC" &&
-        b.asset_issuer === issuer &&
-        parseFloat(b.balance) > 0
-    );
-  } catch {
-    return true;
-  }
+  const account = await fetchBalances(publicKey, network, {
+    throwOnError: true,
+  });
+  if (!account) return true;
+  return account.balances.some(
+    (b) =>
+      b.asset_code === "USDC" &&
+      b.asset_issuer === issuer &&
+      parseFloat(b.balance) > 0
+  );
 }
 
 export function useBlendFaucet() {

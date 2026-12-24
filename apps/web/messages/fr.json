@@ -1,6 +1,7 @@
 {
   "header": {
-    "title": "Meridian"
+    "title": "Meridian",
+    "activity": "Activité"
   },
 
   "toasts": {
@@ -18,10 +19,21 @@
     "chooseWallet": "Choisir un portefeuille",
     "installed": "Installé",
     "install": "Installer",
+    "openWalletApp": "Ouvrir le portefeuille",
+    "pairingTitle": "Scanner pour connecter",
+    "pairingDescription": "Scannez ce code QR avec votre application de portefeuille mobile pour vous connecter.",
+    "pairingQrAlt": "Code QR d'appairage WalletConnect",
+    "pairingCopyLink": "Copier le lien",
+    "pairingLinkCopied": "Lien d'appairage copié",
+    "pairingCopyFailed": "Échec de la copie du lien d'appairage",
+    "pairingCancel": "Annuler",
+    "confirmInWalletApp": "Confirmez la transaction dans votre application de portefeuille.",
+    "signRejected": "Vous avez refusé la transaction dans votre application de portefeuille.",
+    "chainUnsupported": "Votre application de portefeuille ne prend pas en charge ce réseau Stellar.",
+    "sessionExpired": "Votre session de portefeuille a expiré. Reconnectez-vous et réessayez.",
     "timedOut": "Le portefeuille n'a pas répondu",
     "timedOutHint": "La fenêtre du portefeuille est peut-être derrière votre navigateur. Vérifiez-la et réessayez.",
     "accountChanged": "Compte de portefeuille changé pour {{address}}",
-    "networkChanged": "Réseau de portefeuille changé pour {{network}}",
     "networkMismatchTitle": "Mauvais réseau",
     "networkMismatch": "Votre portefeuille est sur {{walletNetwork}}. Passez-le sur {{appNetwork}} pour déposer.",
     "networkUnknownTitle": "Réseau inconnu",
@@ -154,7 +166,8 @@
     "fundingWallet": "Financement du portefeuille testnet avec des {{asset}} de test Blend...",
     "walletFunded": "Portefeuille testnet financé",
     "faucetFailed": "Échec du financement du portefeuille testnet",
-    "faucetTimeout": "La demande au robinet a expiré"
+    "faucetTimeout": "La demande au robinet a expiré",
+    "accountCheckFailed": "Impossible de vérifier votre compte sur Stellar. Veuillez réessayer."
   },
 
   "common": {
@@ -182,6 +195,9 @@
       "title": "État des keepers",
       "accrual": "Keeper d'accumulation",
       "migration": "Keeper de migration",
+      "alert": "Keeper d'alertes",
+      "snapshot": "Keeper d'instantanés",
+      "ttl": "Keeper TTL",
       "healthy": "Sain",
       "stalled": "Bloqué",
       "lastRun": "Dernière exécution",
@@ -189,6 +205,37 @@
       "interval": "Toutes les {{interval}}",
       "overdueBy": "En retard de {{duration}}",
       "loadError": "Impossible de charger l'état des keepers."
+    },
+    "governance": {
+      "title": "Gouvernance",
+      "loadError": "Impossible de charger l'état de gouvernance.",
+      "migration": "Migration en attente",
+      "noMigration": "Aucune migration en attente.",
+      "status": {
+        "cooling": "Délai en cours",
+        "ready": "Prête à être exécutée"
+      },
+      "unrecognised": "Cette cible ne fait pas partie des adaptateurs configurés. Si vous n'avez pas lancé cette migration, annulez-la et suivez le guide de réponse aux incidents.",
+      "target": "Adaptateur cible",
+      "snapshotAssets": "Actifs de la cible au instantané (USDC)",
+      "executableLedger": "Exécutable à partir du ledger",
+      "remaining": "Temps restant",
+      "remainingValue": "{{ledgers}} ledgers (environ {{duration}})",
+      "readyNow": "Le délai est écoulé. La migration peut être exécutée maintenant.",
+      "pendingAdmin": "Administrateur désigné en attente",
+      "none": "Aucun",
+      "totalDepositCap": "Plafond total de dépôt (USDC)",
+      "depositCap": "Plafond de dépôt (USDC)",
+      "uncapped": "Sans plafond",
+      "cancel": "Annuler la migration",
+      "confirmCancelPrompt": "L'annulation efface la migration en attente. Il faudra en lancer une nouvelle et attendre à nouveau le délai avant que le coffre puisse bouger.",
+      "typeToConfirm": "Saisissez {{text}} pour confirmer.",
+      "buildingTx": "Préparation de la transaction...",
+      "signingTx": "En attente de la signature de votre portefeuille...",
+      "cancelSuccess": "La migration a été annulée.",
+      "viewTx": "Voir la transaction",
+      "close": "Fermer",
+      "cancelFailed": "La transaction d'annulation a échoué. Réessayez."
     },
     "treasury": {
       "title": "Frais de trésorerie",
@@ -248,6 +295,10 @@
       "paused": "En pause",
       "adapter": "Adaptateur",
       "migrate": "Migration",
+      "beginMigration": "Début de migration",
+      "cancelMigration": "Migration annulée",
+      "rescueToken": "Récupération de jetons",
+      "setDepositCap": "Plafond de dépôt",
       "transferAdmin": "Transférer l'admin",
       "acceptAdmin": "Accepter l'admin"
     },
@@ -268,6 +319,12 @@
     "withdrawalSlippage": "Le retrait a renvoyé moins que votre minimum. Ajustez la tolérance de glissement et réessayez.",
     "maxSharesExceeded": "Ce montant en USDC nécessite plus de parts que le maximum autorisé. Essayez un montant plus petit ou réessayez.",
     "depositCapExceeded": "Ce dépôt dépasserait le plafond de dépôt du coffre. Essayez un montant plus petit.",
+    "txExpired": "La transaction a expiré avant d'être soumise. Vérifiez-la à nouveau pour en créer une nouvelle.",
+    "txStale": "Votre compte a changé après la création de cette transaction. Vérifiez-la à nouveau pour en créer une nouvelle.",
+    "txFeeTooLow": "Les frais réseau étaient trop bas pour la demande actuelle. Vérifiez à nouveau pour créer une transaction avec des frais mis à jour.",
+    "txNoXlm": "Votre compte n'a pas assez de XLM pour payer les frais réseau. Ajoutez des XLM et réessayez.",
+    "txFailed": "La transaction a échoué sur le réseau ({{resultCode}}).",
+    "reviewExpired": "Vérification expirée, reconstruction en cours",
     "adapterLiquidityInsufficient": "Le protocole de rendement sous-jacent ne dispose pas d'assez de liquidités disponibles pour ce retrait actuellement. Essayez un montant plus petit ou réessayez plus tard.",
     "slippageExceeded": "Tolérance de glissement dépassée. Ajustez la tolérance et réessayez.",
     "missingTrustline": "Votre portefeuille ne dispose pas de la ligne de confiance {{asset}}. Ajoutez-la et réessayez.",
@@ -331,14 +388,103 @@
     "receipt": "Reçu de transaction",
     "dismiss": "Fermer le reçu",
     "viewTx": "Voir tx",
+    "didNotFinish": "La signature de la transaction ne s'est pas terminée.",
+    "viewAll": "Voir toute l'activité",
     "actions": {
       "deposit": "Déposé",
       "withdraw": "Retiré"
     },
     "status": {
       "pending": "En attente",
+      "submitted": "Confirmation",
       "confirmed": "Confirmé",
       "failed": "Échec"
+    },
+    "page": {
+      "title": "Activité",
+      "subtitle": "Historique complet des transactions locales et exports CSV des rendements.",
+      "backToDashboard": "Tableau de bord",
+      "connectPrompt": "Connectez votre portefeuille pour consulter et exporter votre activité.",
+      "filtersLabel": "Filtrer l'activité",
+      "actionLabel": "Action",
+      "allActions": "Toutes les actions",
+      "statusLabel": "Statut",
+      "allStatuses": "Tous les statuts",
+      "vaultLabel": "Coffre",
+      "allVaults": "Tous les coffres",
+      "fromDateLabel": "Date de début",
+      "toDateLabel": "Date de fin",
+      "showingCount": "Affichage de {{shown}} sur {{total}} transactions",
+      "clearHistory": "Effacer l'historique",
+      "clearHistoryPrompt": "Supprimer tout l'historique d'activité de ce compte ?",
+      "clearHistoryConfirm": "Oui, supprimer",
+      "clearHistoryCancel": "Conserver l'historique",
+      "empty": "Aucune activité correspondante.",
+      "loadMore": "Charger plus",
+      "unknownDate": "Date inconnue",
+      "downloadTransactionsCsv": "Télécharger le CSV des transactions",
+      "downloadEarningsCsv": "Télécharger le CSV des rendements"
+    }
+  },
+
+  "notifications": {
+    "title": "Notifications",
+    "bellAriaLabel_zero": "Notifications, aucune non lue",
+    "bellAriaLabel_one": "Notifications, {{count}} non lue",
+    "bellAriaLabel_other": "Notifications, {{count}} non lues",
+    "markAllRead": "Tout marquer comme lu",
+    "viewAll": "Tout voir",
+    "empty": "Aucune notification pour le moment.",
+    "viewTx": "Voir tx",
+    "fallbackVaultName": "le coffre",
+    "criticalAnnouncement": "Alerte critique. {{title}}. {{body}}",
+    "time": {
+      "justNow": "À l'instant",
+      "minutesAgo_one": "il y a {{count}} minute",
+      "minutesAgo_other": "il y a {{count}} minutes",
+      "hoursAgo_one": "il y a {{count}} heure",
+      "hoursAgo_other": "il y a {{count}} heures",
+      "daysAgo_one": "il y a {{count}} jour",
+      "daysAgo_other": "il y a {{count}} jours"
+    },
+    "severity": {
+      "info": "Info",
+      "warning": "Avertissement",
+      "critical": "Critique"
+    },
+    "kinds": {
+      "vault_paused": {
+        "title": "Coffre en pause",
+        "body": "Les dépôts sur {{vaultName}} sont en pause jusqu'à la reprise par un administrateur."
+      },
+      "vault_resumed": {
+        "title": "Coffre repris",
+        "body": "Les dépôts sur {{vaultName}} sont de nouveau ouverts."
+      },
+      "migration_started": {
+        "title": "Migration d'adaptateur lancée",
+        "body": "{{vaultName}} a planifié une migration vers l'adaptateur {{newAdapter}} au ledger {{earliestLedger}}."
+      },
+      "migration_completed": {
+        "title": "Migration d'adaptateur terminée",
+        "body": "{{vaultName}} a migré de {{oldAdapter}} vers {{newAdapter}}."
+      },
+      "adapter_changed": {
+        "title": "Adaptateur du coffre mis à jour",
+        "body": "{{vaultName}} passe désormais par l'adaptateur {{newAdapter}}."
+      },
+      "admin_changed": {
+        "title": "Administrateur du coffre mis à jour",
+        "body": "Le contrôle administrateur de {{vaultName}} est passé à {{newAdmin}}."
+      },
+      "deposit_confirmed": {
+        "title": "Dépôt confirmé",
+        "body": "Dépôt de {{amount}} USDC dans {{vaultName}}."
+      },
+      "withdraw_confirmed": {
+        "title": "Retrait confirmé",
+        "body": "Retrait de {{amount}} USDC depuis {{vaultName}}."
+      }
     }
   },
 
@@ -346,6 +492,7 @@
     "titles": {
       "dashboard": "Tableau de bord — Meridian",
       "status": "Statut du protocole — Meridian",
+      "activity": "Activité — Meridian",
       "admin": "Tableau de bord admin — Meridian",
       "notFound": "Page introuvable — Meridian"
     }

@@ -1,4 +1,4 @@
-import { Suspense, lazy, useState, useMemo } from "react";
+import { Suspense, lazy, useState } from "react";
 import { useVaults } from "../../hooks/useVaults";
 import { usePositions } from "../../hooks/usePositions";
 import { useVaultActions } from "../../hooks/useVaultActions";
@@ -7,13 +7,18 @@ import { useTransactionReviewStore } from "../../store/transactionReview";
 import { APP_NETWORK } from "@meridian/shared";
 import { useWalletConnect } from "../../hooks/useWalletConnect";
 import { useRiskDisclosure } from "../../hooks/useRiskDisclosure";
-import { useAssetBalance } from "../../hooks/useAssetBalance";
-import { getWalletMeta, hasAcceptedRiskDisclosure } from "../../lib/wallet";
+import { useUsdcBalance } from "../../hooks/useUsdcBalance";
+import {
+  getWalletConnectSessionTopic,
+  getWalletMeta,
+  hasAcceptedRiskDisclosure,
+} from "../../lib/wallet";
 import { PositionSummary } from "./PositionSummary";
 import { PositionPnlCard } from "./PositionPnlCard";
 import { DepositTab } from "./DepositTab";
 import { WithdrawTab, type WithdrawMode } from "./WithdrawTab";
 import { RiskDisclosureModal } from "../onboarding/RiskDisclosureModal";
+import { PairingDialog } from "../onboarding/PairingDialog";
 import { useTranslation } from "react-i18next";
 import { PROTOCOL_LABEL } from "../../lib/protocolLabels";
 import { formatApy, parseMoneyInput } from "../../lib/format";
@@ -21,7 +26,7 @@ import { DataFreshness } from "../ui/DataFreshness";
 import { Notice } from "../ui/Notice";
 import { ApyDial } from "../ui/ApyDial";
 import { ActivityHistory } from "./ActivityHistory";
-import { AssetSwitch } from "./AssetSwitch";
+import { useActivityReconciler } from "../../hooks/useActivityReconciler";
 import type { LocalActivity } from "../../store/activity";
 
 // The review only opens when a deposit or withdrawal is built, so its code
@@ -46,28 +51,6 @@ const YieldHistoryChart = lazy(() =>
 
 type Tab = "deposit" | "withdraw";
 
-/**
- * Reads the `asset` query parameter from the URL and validates it against
- * the available assets. Falls back to "USDC" if missing or invalid.
- */
-function getInitialAsset(availableAssets: string[]): string {
-  if (typeof window === "undefined") return "USDC";
-  const params = new URLSearchParams(window.location.search);
-  const asset = params.get("asset");
-  if (asset && availableAssets.includes(asset)) return asset;
-  return "USDC";
-}
-
-/**
- * Updates the URL's `asset` query parameter without reloading the page.
- */
-function setUrlAsset(asset: string): void {
-  if (typeof window === "undefined") return;
-  const url = new URL(window.location.href);
-  url.searchParams.set("asset", asset);
-  window.history.replaceState({}, "", url.toString());
-}
-
 export function VaultPanel() {
   const {
     data,
@@ -78,8 +61,6 @@ export function VaultPanel() {
     refetch: refetchVaults,
   } = useVaults();
   const vaults = data?.vaults;
-  const recommendedVaultIds = data?.recommendedVaultIds ?? {};
-  const availableAssets = Object.keys(recommendedVaultIds);
   const { t, i18n } = useTranslation();
   const { connected, publicKey, walletNetwork } = useWalletStore();
   // An unknown network (wallets that cannot report one) warns but does not
@@ -88,37 +69,17 @@ export function VaultPanel() {
     connected &&
     walletNetwork !== null &&
     walletNetwork !== APP_NETWORK.network;
-
-  // Initialize active asset from URL query parameter, validated against available assets
-  // Use a ref to store the user's explicit choice, with URL as the source of truth
-  const [activeAsset, setActiveAsset] = useState<string>(() =>
-    getInitialAsset(availableAssets)
-  );
-
-  // Derive the effective active asset with fallback if the selected asset is no longer available
-  // This avoids calling setState in an effect (react-hooks/set-state-in-effect)
-  const effectiveActiveAsset = availableAssets.includes(activeAsset)
-    ? activeAsset
-    : availableAssets.includes("USDC")
-    ? "USDC"
-    : availableAssets[0] ?? "USDC";
-
-  // The vault for the currently selected asset
-  const activeVaultId = recommendedVaultIds[effectiveActiveAsset];
-  const activeVault = vaults?.find((v) => v.id === activeVaultId);
-
-  // Use asset-aware balance hook
   const {
     balance: availableBalance,
     isError: balanceError,
     refetch: refetchBalance,
-  } = useAssetBalance(effectiveActiveAsset);
-
+  } = useUsdcBalance();
   const {
     handleConnect,
     cancelConnect,
     retryConnect,
     status: connectStatus,
+    pairingUri,
     attemptedWalletId,
     showRiskDisclosure,
     acceptRiskDisclosure,
@@ -137,8 +98,23 @@ export function VaultPanel() {
     isDepositing,
     isWithdrawing,
     isSigning,
+    awaitingMobileWallet,
     cancelPending,
   } = useVaultActions();
+  useActivityReconciler();
+
+  const isTouchDevice =
+    typeof window !== "undefined" &&
+    typeof window.matchMedia === "function" &&
+    window.matchMedia("(pointer: coarse)").matches;
+  const walletConnectTopic = isTouchDevice
+    ? getWalletConnectSessionTopic()
+    : null;
+  const openMobileWalletApp = walletConnectTopic
+    ? () => {
+        window.location.href = `wc:${walletConnectTopic}@2`;
+      }
+    : undefined;
   const reviewOpen = useTransactionReviewStore((s) => s.request !== null);
 
   const [tab, setTab] = useState<Tab>("deposit");
@@ -177,35 +153,31 @@ export function VaultPanel() {
     e.preventDefault();
   }
 
-  // Deposits target the active vault.
-  const position = activeVault
-    ? positions.find((p) => p.vaultId === activeVault.id)
+  // Route to the server's recommendation: the highest-APY vault Meridian can
+  // actually deposit into (excludes display-only protocols and risky pools).
+  const bestVault = vaults?.find((v) => v.id === data?.recommendedVaultId);
+  // Deposits target the recommended vault.
+  const position = bestVault
+    ? positions.find((p) => p.vaultId === bestVault.id)
     : undefined;
   const hasPosition =
     position && Number.isFinite(position.deposited) && position.deposited > 0;
-
   // Every position the wallet holds is shown and withdrawable, whichever vault
-  // is active. Each withdraw is priced against that position's own vault.
+  // is recommended. Each withdraw is priced against that position's own vault.
   const heldPositions = positions.filter(
     (p) => Number.isFinite(p.deposited) && p.deposited > 0
   );
 
-  // For the withdraw tab, only show positions belonging to the active asset's vault
-  const activeAssetPositions = useMemo(() => {
-    if (!activeVault) return [];
-    return heldPositions.filter((p) => p.vaultId === activeVault.id);
-  }, [heldPositions, activeVault]);
-
   async function handleDeposit() {
-    if (!amount || !activeVault) return;
+    if (!amount || !bestVault) return;
     // Runs the deposit now if already accepted, otherwise once the user
     // accepts the disclosure modal below (#814).
     await depositRiskDisclosure.requireAcceptance(() =>
-      executeDeposit(activeVault)
+      executeDeposit(bestVault)
     );
   }
 
-  async function executeDeposit(vault: NonNullable<typeof activeVault>) {
+  async function executeDeposit(vault: NonNullable<typeof bestVault>) {
     // Slippage floors are computed in useVaultActions from a fresh on-chain
     // vault state read at tx-build time. Do not derive them from cached
     // position.deposited / position.shares — that share price can lag yield
@@ -219,7 +191,7 @@ export function VaultPanel() {
     );
     if (ok) {
       setAmount("");
-      // A successful deposit changes the wallet's balance; refresh
+      // A successful deposit changes the wallet's USDC balance; refresh
       // so the over-balance guard stops comparing against stale data.
       refetchBalance();
     }
@@ -252,14 +224,14 @@ export function VaultPanel() {
           "shares"
         )
       : mode === "usdc"
-      ? await withdraw(
-          canonicalAmount,
-          vault.id,
-          vault.asset,
-          undefined,
-          "usdc"
-        )
-      : await withdraw(canonicalAmount, vault.id, vault.asset, undefined);
+        ? await withdraw(
+            canonicalAmount,
+            vault.id,
+            vault.asset,
+            undefined,
+            "usdc"
+          )
+        : await withdraw(canonicalAmount, vault.id, vault.asset, undefined);
     if (ok) {
       setWithdrawAmounts((prev) => ({ ...prev, [held.vaultId]: "" }));
       refetchBalance();
@@ -270,15 +242,6 @@ export function VaultPanel() {
     setTab(next);
     setAmount("");
     setWithdrawAmounts({});
-  }
-
-  function handleAssetChange(asset: string) {
-    setActiveAsset(asset);
-    setUrlAsset(asset);
-    // Reset form state when switching assets
-    setAmount("");
-    setWithdrawAmounts({});
-    setWithdrawModes({});
   }
 
   async function retryActivity(activity: LocalActivity) {
@@ -311,13 +274,6 @@ export function VaultPanel() {
     <div className="rounded-[2rem] border border-gray-800 bg-deep overflow-hidden">
       {/* Hero — identity + stats */}
       <div className="px-4 pt-6 pb-5 sm:px-7 sm:pt-8 sm:pb-6">
-        {/* Asset switcher — only renders when there's more than one asset */}
-        <AssetSwitch
-          recommendedVaultIds={recommendedVaultIds}
-          activeAsset={activeAsset}
-          onChange={handleAssetChange}
-        />
-
         {/* Stats row or empty state */}
         {vaultsLoading ? (
           <div
@@ -338,17 +294,17 @@ export function VaultPanel() {
           />
         ) : !vaults || vaults.length === 0 ? (
           <VaultListEmptyState kind="no-vaults" />
-        ) : activeVault ? (
+        ) : bestVault ? (
           <div className="space-y-5">
             <div className="grid grid-cols-1 items-center justify-items-center gap-4 sm:grid-cols-2">
-              <ApyDial apy={activeVault.apy} className="h-24 w-auto sm:h-28" />
+              <ApyDial apy={bestVault.apy} className="h-24 w-auto sm:h-28" />
               <div className="text-center">
                 <p className="text-xs font-medium text-gray-400 mb-1.5">
                   {t("vaultPanel.apy")}
                 </p>
                 <div className="flex items-baseline justify-center gap-0.5">
                   <span className="text-5xl font-extrabold text-paper tabular-nums tracking-tight sm:text-6xl">
-                    {formatApy(activeVault.apy, i18n.language)}
+                    {formatApy(bestVault.apy, i18n.language)}
                   </span>
                   <span className="text-xl font-bold text-settled sm:text-2xl">
                     %
@@ -388,7 +344,7 @@ export function VaultPanel() {
                     {PROTOCOL_LABEL[heldVault.protocol] ?? heldVault.protocol}
                   </span>
                 )}
-                {held.vaultId === activeVault?.id && (
+                {held.vaultId === bestVault?.id && (
                   <span className="inline-flex items-center rounded-full border border-emerald-500/20 bg-emerald-500/10 px-2 py-0.5 text-xs font-medium text-emerald-400">
                     {t("vaultPanel.recommended")}
                   </span>
@@ -396,11 +352,10 @@ export function VaultPanel() {
               </div>
               <PositionSummary
                 position={held}
-                asset={heldVault?.asset ?? "USDC"}
                 lastUpdated={positionsUpdatedAt}
                 isStale={positionsStale}
               />
-              <PositionPnlCard position={held} asset={heldVault?.asset ?? "USDC"} />
+              <PositionPnlCard position={held} />
             </section>
           );
         })}
@@ -412,7 +367,7 @@ export function VaultPanel() {
             <div className="mx-4 my-5 h-48 rounded-xl border border-gray-800 bg-gray-900/50 animate-pulse sm:mx-7" />
           }
         >
-          <YieldHistoryChart publicKey={publicKey} asset={effectiveActiveAsset} />
+          <YieldHistoryChart publicKey={publicKey} />
         </Suspense>
       )}
 
@@ -479,8 +434,11 @@ export function VaultPanel() {
                 onCancel={cancelRiskDisclosure}
               />
             )}
+            {connectStatus === "pairing" && pairingUri && (
+              <PairingDialog uri={pairingUri} onCancel={cancelConnect} />
+            )}
             <p className="text-sm text-gray-400 leading-relaxed">
-              {t("vaultPanel.connectAsset", { asset: effectiveActiveAsset })}
+              {t("vaultPanel.connectUSDC")}
             </p>
             {connectStatus === "no-extension" ? (
               <a
@@ -559,19 +517,19 @@ export function VaultPanel() {
           >
             {tab === "deposit" ? (
               <>
-                {activeVault && (
+                {bestVault && (
                   <p
                     data-testid="deposit-target"
                     className="mb-4 rounded-2xl border border-emerald-500/20 bg-emerald-500/10 px-4 py-2.5 text-xs text-emerald-300"
                   >
-                    {t("vaultPanel.depositTarget")} {activeVault.label}
+                    {t("vaultPanel.depositTarget")} {bestVault.label}
                   </p>
                 )}
                 <DepositTab
                   amount={amount}
                   onAmountChange={setAmount}
                   onAmountKeyDown={onAmountKeyDown}
-                  bestVault={activeVault}
+                  bestVault={bestVault}
                   position={position}
                   hasPosition={!!hasPosition}
                   isDepositing={isDepositing}
@@ -582,16 +540,32 @@ export function VaultPanel() {
                   availableBalance={availableBalance}
                   isBalanceError={balanceError}
                   onRetryBalance={refetchBalance}
-                  asset={effectiveActiveAsset}
                 />
+                {isDepositing && awaitingMobileWallet && (
+                  <Notice
+                    tone="info"
+                    glyph="partial"
+                    role="status"
+                    testId="mobile-wallet-notice"
+                    className="mt-4"
+                    actionLabel={
+                      walletConnectTopic
+                        ? t("walletConnect.openWalletApp")
+                        : undefined
+                    }
+                    onAction={openMobileWalletApp}
+                  >
+                    {t("walletConnect.confirmInWalletApp")}
+                  </Notice>
+                )}
               </>
-            ) : activeAssetPositions.length === 0 ? (
+            ) : heldPositions.length === 0 ? (
               <p className="text-sm text-gray-400 py-2">
                 {t("vaultPanel.position")}
               </p>
             ) : (
               <div className="space-y-6">
-                {activeAssetPositions.map((held) => {
+                {heldPositions.map((held) => {
                   const heldVault = vaults?.find((v) => v.id === held.vaultId);
                   return (
                     <div key={held.vaultId} className="space-y-3">
@@ -633,6 +607,22 @@ export function VaultPanel() {
                     </div>
                   );
                 })}
+                {isWithdrawing && awaitingMobileWallet && (
+                  <Notice
+                    tone="info"
+                    glyph="partial"
+                    role="status"
+                    testId="mobile-wallet-notice"
+                    actionLabel={
+                      walletConnectTopic
+                        ? t("walletConnect.openWalletApp")
+                        : undefined
+                    }
+                    onAction={openMobileWalletApp}
+                  >
+                    {t("walletConnect.confirmInWalletApp")}
+                  </Notice>
+                )}
               </div>
             )}
           </div>
@@ -645,7 +635,9 @@ export function VaultPanel() {
         )}
         {reviewOpen && (
           <Suspense fallback={null}>
-            <TransactionSimulationDialog />
+            <TransactionSimulationDialog
+              awaitingMobileWallet={awaitingMobileWallet}
+            />
           </Suspense>
         )}
       </div>

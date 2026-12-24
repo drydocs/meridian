@@ -114,10 +114,13 @@ describe("App shell", () => {
     expect(screen.getByTestId("view-single-run")).toBeTruthy();
   });
 
-  it("exposes a labelled navigation landmark with three tabs", () => {
+  it("exposes a labelled navigation landmark with four tabs", () => {
     render(<App />);
     const nav = screen.getByRole("navigation", { name: "Strategy views" });
-    expect(nav.querySelectorAll("button")).toHaveLength(3);
+    expect(nav.querySelectorAll("button")).toHaveLength(4);
+    expect(screen.getByTestId("nav-opportunity-scanner").textContent).toBe(
+      "Opportunity Scanner"
+    );
   });
 
   it("deletes a saved run and then clears the remaining history", () => {
