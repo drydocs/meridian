@@ -10,6 +10,24 @@ import {
   resolveRef,
   type JsonObject,
 } from "./openapi-spec";
+import {
+  VaultListResponseSchema,
+  VaultDetailResponseSchema,
+  PositionsResponseSchema,
+  PositionHistoryResponseSchema,
+  KeeperHealthResponseSchema,
+  VaultStateResponseSchema,
+  AdminHistoryResponseSchema,
+  SimulatedTransactionResponseSchema,
+  TrustlineTransactionResponseSchema,
+  QuoteResponseSchema,
+  SubmitResponseSchema,
+  PublicConfigResponseSchema,
+  HealthResponseSchema,
+  AdminChallengeResponseSchema,
+  AdminVerifyResponseSchema,
+} from "@meridian/shared";
+import { z } from "zod";
 
 const API_ROOT = resolve(__dirname, "../v1");
 
@@ -173,5 +191,160 @@ describe("docs/openapi.yaml", () => {
         )
       ).toThrow(/not documented/);
     });
+  });
+
+  describe("Zod schema required keys match openapi.yaml", () => {
+    /**
+     * Extract required keys from a Zod object schema.
+     * Handles nested objects, arrays, and optional/nullable fields.
+     */
+    function getZodRequiredKeys(schema: z.ZodSchema): string[] {
+      const shape = schema instanceof z.ZodObject ? schema.shape : {};
+      return Object.entries(shape)
+        .filter(([, value]) => {
+          // A field is required if it's not optional and not nullable
+          if (value instanceof z.ZodOptional) return false;
+          if (value instanceof z.ZodNullable) return false;
+          // Check if the inner type of a nullable is optional
+          if (value instanceof z.ZodNullable) {
+            const inner = value.unwrap();
+            if (inner instanceof z.ZodOptional) return false;
+          }
+          return true;
+        })
+        .map(([key]) => key);
+    }
+
+    /**
+     * Extract required keys from an OpenAPI schema component.
+     * Resolves $ref and handles oneOf/allOf.
+     */
+    function getOpenApiRequiredKeys(spec: JsonObject, schemaRef: string): string[] {
+      const schema = resolveRef(spec, schemaRef) as JsonObject;
+      if (!schema || typeof schema !== "object") return [];
+
+      // Handle oneOf - collect required keys from all branches
+      if (Array.isArray(schema.oneOf)) {
+        const allRequired = new Set<string>();
+        for (const branch of schema.oneOf) {
+          const resolved = resolveRef(spec, (branch as JsonObject).$ref as string) as JsonObject;
+          if (Array.isArray(resolved.required)) {
+            for (const key of resolved.required) allRequired.add(key);
+          }
+        }
+        return [...allRequired].sort();
+      }
+
+      // Handle direct schema
+      if (Array.isArray(schema.required)) {
+        return [...schema.required].sort();
+      }
+
+      return [];
+    }
+
+    interface SchemaMapping {
+      name: string;
+      zodSchema: z.ZodSchema;
+      openApiRef: string;
+      // Some schemas have optional fields that are conditionally required
+      // based on query parameters. These are allowed to differ.
+      allowedMissing?: string[];
+    }
+
+    const schemaMappings: SchemaMapping[] = [
+      {
+        name: "VaultListResponse",
+        zodSchema: VaultListResponseSchema,
+        openApiRef: "#/components/schemas/VaultListResponse",
+      },
+      {
+        name: "VaultDetailResponse",
+        zodSchema: VaultDetailResponseSchema,
+        openApiRef: "#/components/schemas/Vault",
+      },
+      {
+        name: "PositionsResponse",
+        zodSchema: PositionsResponseSchema,
+        openApiRef: "#/components/schemas/PositionsResponse",
+      },
+      {
+        name: "PositionHistoryResponse",
+        zodSchema: PositionHistoryResponseSchema,
+        openApiRef: "#/components/schemas/PositionHistoryResponse",
+      },
+      {
+        name: "KeeperHealthResponse",
+        zodSchema: KeeperHealthResponseSchema,
+        openApiRef: "#/components/schemas/KeeperHealthResponse",
+      },
+      {
+        name: "VaultStateResponse",
+        zodSchema: VaultStateResponseSchema,
+        openApiRef: "#/components/schemas/VaultStateResponse",
+      },
+      {
+        name: "AdminHistoryResponse",
+        zodSchema: AdminHistoryResponseSchema,
+        openApiRef: "#/components/schemas/AdminHistoryResponse",
+      },
+      {
+        name: "SimulatedTransactionResponse",
+        zodSchema: SimulatedTransactionResponseSchema,
+        openApiRef: "#/components/schemas/SimulatedTransactionResponse",
+      },
+      {
+        name: "TrustlineTransactionResponse",
+        zodSchema: TrustlineTransactionResponseSchema,
+        openApiRef: "#/components/schemas/TrustlineTransactionResponse",
+      },
+      {
+        name: "QuoteResponse",
+        zodSchema: QuoteResponseSchema,
+        openApiRef: "#/components/schemas/QuoteResponse",
+      },
+      {
+        name: "SubmitResponse",
+        zodSchema: SubmitResponseSchema,
+        openApiRef: "#/components/schemas/SubmitResponse",
+      },
+      {
+        name: "PublicConfigResponse",
+        zodSchema: PublicConfigResponseSchema,
+        openApiRef: "#/components/schemas/PublicConfigResponse",
+      },
+      {
+        name: "HealthResponse",
+        zodSchema: HealthResponseSchema,
+        openApiRef: "#/components/schemas/HealthResponse",
+      },
+      {
+        name: "AdminChallengeResponse",
+        zodSchema: AdminChallengeResponseSchema,
+        openApiRef: "#/components/schemas/AdminChallengeResponse",
+      },
+      {
+        name: "AdminVerifyResponse",
+        zodSchema: AdminVerifyResponseSchema,
+        openApiRef: "#/components/schemas/AdminVerifyResponse",
+      },
+    ];
+
+    for (const mapping of schemaMappings) {
+      it(`${mapping.name}: required keys match openapi.yaml`, () => {
+        const zodKeys = getZodRequiredKeys(mapping.zodSchema).sort();
+        const openApiKeys = getOpenApiRequiredKeys(spec, mapping.openApiRef).sort();
+
+        // Filter out allowed missing keys (conditionally required fields)
+        const filteredOpenApiKeys = openApiKeys.filter(
+          (key) => !mapping.allowedMissing?.includes(key)
+        );
+        const filteredZodKeys = zodKeys.filter(
+          (key) => !mapping.allowedMissing?.includes(key)
+        );
+
+        expect(filteredZodKeys).toEqual(filteredOpenApiKeys);
+      });
+    }
   });
 });

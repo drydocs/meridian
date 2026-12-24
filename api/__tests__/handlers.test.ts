@@ -1,6 +1,19 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { Keypair } from "@stellar/stellar-sdk";
 import type { VercelRequest, VercelResponse } from "@vercel/node";
+import {
+  VaultListResponseSchema,
+  VaultDetailResponseSchema,
+  PositionsResponseSchema,
+  PositionHistoryResponseSchema,
+  KeeperHealthResponseSchema,
+  VaultStateResponseSchema,
+  AdminHistoryResponseSchema,
+  SimulatedTransactionResponseSchema,
+  TrustlineTransactionResponseSchema,
+  SubmitResponseSchema,
+} from "@meridian/shared";
+import { z } from "zod";
 
 vi.mock("../_lib/middleware.js", async () => {
   const actual = await vi.importActual<typeof import("../_lib/middleware.js")>(
@@ -48,8 +61,11 @@ vi.mock("@meridian/stellar-sdk-helpers", async (importOriginal) => {
     TransactionOutcomeUnknownError: actual.TransactionOutcomeUnknownError,
     InvalidAdminHistoryCursorError: actual.InvalidAdminHistoryCursorError,
     getAdminActionHistoryPage: vi.fn(async () => ({
+      vaultId: "meridian-usdc",
+      contractId: "CVAULT123456789012345678901234567890123456789012345678901234",
       actions: [],
       nextCursor: null,
+      updatedAt: new Date().toISOString(),
     })),
     // The keeper health report reads the event index cursor through this loader.
     loadEventIndexStore: vi.fn(() => ({
@@ -66,11 +82,12 @@ vi.mock("@meridian/stellar-sdk-helpers", async (importOriginal) => {
         return "Keeper operation failed";
       return first;
     }),
-    buildDepositTx: vi.fn(async () => ({ xdr: "DEPOSIT_XDR", fee: "100" })),
-    buildWithdrawTx: vi.fn(async () => ({ xdr: "WITHDRAW_XDR", fee: "100" })),
+    buildDepositTx: vi.fn(async () => ({ xdr: "DEPOSIT_XDR", fee: "100", simulationResult: "95000000" })),
+    buildWithdrawTx: vi.fn(async () => ({ xdr: "WITHDRAW_XDR", fee: "100", simulationResult: "49500000" })),
     buildWithdrawAssetsTx: vi.fn(async () => ({
       xdr: "WITHDRAW_ASSETS_XDR",
       fee: "100",
+      simulationResult: "49500000",
     })),
     buildAddTrustlineTx: vi.fn(async () => ({ xdr: "TRUST_XDR" })),
     // Prices the slippage floor when a build request omits its minimum.
@@ -81,7 +98,7 @@ vi.mock("@meridian/stellar-sdk-helpers", async (importOriginal) => {
       recommendedMinimum: action === "deposit" ? "9.9" : "4.9",
       slippageBps: 50,
     })),
-    submitTx: vi.fn(async () => ({ hash: "HASH" })),
+    submitTx: vi.fn(async () => ({ hash: "HASH", status: "SUCCESS" })),
     loadBlendAccrualKeeperConfig: vi.fn(() => ({
       network: {
         network: "testnet",
@@ -424,6 +441,26 @@ function expectErrorResponse(
   );
 }
 
+/**
+ * Assert that a successful response body parses against its Zod schema.
+ * This validates that the actual response matches the shared schema definitions.
+ */
+function assertSchemaResponse(
+  handlerName: string,
+  body: unknown,
+  schema: z.ZodSchema
+): void {
+  const result = schema.safeParse(body);
+  if (!result.success) {
+    const zodError: z.ZodError = result.error;
+    throw new Error(
+      `[Schema Validation Failure] ${handlerName} returned a body that does not match its Zod schema:\n` +
+        `  Errors: ${zodError.issues.map((e) => `${e.path.join(".")}: ${e.message}`).join("; ")}\n` +
+        `  Body: ${JSON.stringify(body)}`
+    );
+  }
+}
+
 beforeEach(() => {
   vi.clearAllMocks();
   resetRateLimitForTesting();
@@ -562,7 +599,8 @@ describe("POST /api/v1/tx/deposit", () => {
       res
     );
     expect(res.statusCode).toBe(200);
-    expect(res.body).toEqual({ xdr: "DEPOSIT_XDR", fee: "100" });
+    expect(res.body).toEqual({ xdr: "DEPOSIT_XDR", fee: "100", simulationResult: "0" });
+    assertSchemaResponse("POST /api/v1/tx/deposit", res.body, SimulatedTransactionResponseSchema);
     expect(buildDepositTx).toHaveBeenCalledOnce();
   });
 
@@ -700,7 +738,9 @@ describe("POST /api/v1/tx/withdraw", () => {
       }),
       res
     );
-    expect(res.body).toEqual({ xdr: "WITHDRAW_XDR", fee: "100" });
+    expect(res.statusCode).toBe(200);
+    expect(res.body).toEqual({ xdr: "WITHDRAW_XDR", fee: "100", simulationResult: "49500000" });
+    assertSchemaResponse("POST /api/v1/tx/withdraw", res.body, SimulatedTransactionResponseSchema);
   });
 
   it("accepts and forwards min_usdc_out in withdraw request", async () => {
@@ -791,7 +831,8 @@ describe("POST /api/v1/tx/withdraw-assets", () => {
       res
     );
     expect(res.statusCode).toBe(200);
-    expect(res.body).toEqual({ xdr: "WITHDRAW_ASSETS_XDR", fee: "100" });
+    expect(res.body).toEqual({ xdr: "WITHDRAW_ASSETS_XDR", fee: "100", simulationResult: "49500000" });
+    assertSchemaResponse("POST /api/v1/tx/withdraw-assets", res.body, SimulatedTransactionResponseSchema);
     expect(buildWithdrawAssetsTx).toHaveBeenCalledWith(
       "blend-usdc-fixed",
       PUBKEY,
@@ -852,7 +893,9 @@ describe("POST /api/v1/tx/add-trustline", () => {
       }),
       res
     );
+    expect(res.statusCode).toBe(200);
     expect(res.body).toEqual({ xdr: "TRUST_XDR" });
+    assertSchemaResponse("POST /api/v1/tx/add-trustline", res.body, TrustlineTransactionResponseSchema);
   });
 });
 
@@ -918,7 +961,9 @@ describe("POST /api/v1/tx/submit", () => {
       }),
       res
     );
-    expect(res.body).toEqual({ hash: "HASH" });
+    expect(res.statusCode).toBe(200);
+    expect(res.body).toEqual({ hash: "HASH", status: "SUCCESS" });
+    assertSchemaResponse("POST /api/v1/tx/submit", res.body, SubmitResponseSchema);
   });
 });
 
@@ -1032,6 +1077,7 @@ describe("GET /api/v1/vaults", () => {
       recommendedVaultId: "blend-usdc-fixed",
       cached: false,
     });
+    assertSchemaResponse("GET /api/v1/vaults", res.body, VaultListResponseSchema);
   });
 
   it("rejects non-GET methods with 405", async () => {
@@ -1065,6 +1111,7 @@ describe("GET /api/v1/vaults", () => {
     expect(res.body).toMatchObject({
       cached: true,
     });
+    assertSchemaResponse("GET /api/v1/vaults", res.body, VaultListResponseSchema);
   });
 });
 
@@ -1080,6 +1127,7 @@ describe("GET /api/v1/vaults?view=state and ?view=history", () => {
       "public, s-maxage=10, stale-while-revalidate=30"
     );
     expect(res.body).toMatchObject({ adapterId: "CADAPTER", paused: false });
+    assertSchemaResponse("GET /api/v1/vaults?view=state", res.body, VaultStateResponseSchema);
     expect(verifyAdminMock).not.toHaveBeenCalled();
   });
 
@@ -1101,6 +1149,7 @@ describe("GET /api/v1/vaults?view=state and ?view=history", () => {
       actions: [],
       nextCursor: null,
     });
+    assertSchemaResponse("GET /api/v1/vaults?view=history", res.body, AdminHistoryResponseSchema);
     expect(verifyAdminMock).not.toHaveBeenCalled();
   });
 
@@ -1153,6 +1202,7 @@ describe("GET /api/v1/vaults/:vaultId", () => {
       res
     );
     expect(res.statusCode).toBe(200);
+    assertSchemaResponse("GET /api/v1/vaults/:vaultId", res.body, VaultDetailResponseSchema);
 
     // Both vault reads must share one per-network cache policy — a detail
     // response cached while the list is fresh (or vice versa) is the #1051 bug.
@@ -1214,6 +1264,7 @@ describe("GET /api/v1/positions/:publicKey", () => {
       fakeReq({ method: "GET", query: { publicKey: PUBKEY } }),
       res
     );
+    expect(res.statusCode).toBe(200);
     expect(res.body).toEqual({
       positions: [
         {
@@ -1225,6 +1276,7 @@ describe("GET /api/v1/positions/:publicKey", () => {
         },
       ],
     });
+    assertSchemaResponse("GET /api/v1/positions/:publicKey", res.body, PositionsResponseSchema);
     expect(resolvePositions).toHaveBeenCalledOnce();
   });
 
@@ -1347,6 +1399,7 @@ describe("GET /api/v1/positions/:publicKey/history", () => {
       days: 7,
       snapshots: [snapshot],
     });
+    assertSchemaResponse("GET /api/v1/positions/:publicKey/history", res.body, PositionHistoryResponseSchema);
     expect(res.headers["Cache-Control"]).toBe("no-store");
   });
 
@@ -2005,6 +2058,7 @@ describe("GET /api/v1/admin/vault-state", () => {
       totalAssets: 1050,
       paused: false,
     });
+    assertSchemaResponse("GET /api/v1/admin/vault-state", res.body, VaultStateResponseSchema);
   });
 
   it("returns 503 when the on-chain read fails", async () => {
@@ -2371,6 +2425,7 @@ describe("GET /api/v1/admin/history", () => {
 
     expect(res.statusCode).toBe(200);
     expect(res.headers["Cache-Control"]).toBe("no-store");
+    assertSchemaResponse("GET /api/v1/admin/history", res.body, AdminHistoryResponseSchema);
     expect(verifyAdminMock).toHaveBeenCalledWith(
       expect.any(String),
       "Bearer token"

@@ -52,13 +52,8 @@ export interface PositionSnapshot {
   vaults: VaultSnapshot[];
 }
 
-export interface VaultState {
-  protocol: string;
-  adapterId: string;
-  totalShares: number;
-  totalAssets: number;
-  paused: boolean;
-}
+// Re-export individual response types used directly in components
+export type { PositionInfoSchema as ApiPosition } from "@meridian/shared";
 
 type DistributiveOmit<T, K extends PropertyKey> = T extends unknown
   ? Omit<T, K>
@@ -137,7 +132,38 @@ function httpErrorCategory(status: number): ApiErrorContext["category"] {
   return "http_error";
 }
 
-async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
+/**
+ * Parse and validate a response body against a Zod schema.
+ * Throws ApiRequestError with category http_server_error on failure.
+ */
+async function parseResponse<T>(
+  path: string,
+  method: string,
+  schema: z.ZodSchema<T>,
+  body: unknown
+): Promise<T> {
+  const result = schema.safeParse(body);
+  if (!result.success) {
+    const apiError = new ApiRequestError(
+      `Response validation failed: ${result.error.message}`,
+      {
+        method,
+        path: apiPath(path),
+        status: 200, // The HTTP request succeeded, but the body is malformed
+        category: "http_server_error",
+      }
+    );
+    reportError(apiError, { category: "api", api: apiError.context });
+    throw apiError;
+  }
+  return result.data;
+}
+
+async function apiFetch<T>(
+  path: string,
+  init?: RequestInit,
+  responseSchema?: z.ZodSchema<T>
+): Promise<T> {
   const method = (init?.method ?? "GET").toUpperCase();
   const headers = new Headers(init?.headers);
   headers.set("Content-Type", "application/json");
@@ -212,30 +238,44 @@ async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
     reportError(apiError, { category: "api", api: apiError.context });
     throw apiError;
   }
-  return res.json() as Promise<T>;
+
+  const json = await res.json();
+  if (responseSchema) {
+    return parseResponse(path, method, responseSchema, json);
+  }
+  return json as T;
 }
+
+// Import zod for the schemas used in apiFetch
+import { z } from "zod";
 
 export const api = {
   getVaults: () =>
-    apiFetch<{
-      vaults: ApiVault[];
-      recommendedVaultId: string | null;
-      updatedAt: string;
-      cached: boolean;
-    }>("/api/v1/vaults"),
+    apiFetch<VaultListResponse>("/api/v1/vaults", undefined, VaultListResponseSchema),
+
+  getVaultById: (vaultId: string) =>
+    apiFetch<VaultDetailResponse>(`/api/v1/vaults/${encodeURIComponent(vaultId)}`, undefined, VaultDetailResponseSchema),
+
   getPositions: (publicKey: string) =>
-    apiFetch<{ positions: ApiPosition[] }>(`/api/v1/positions/${publicKey}`),
+    apiFetch<PositionsResponse>(`/api/v1/positions/${publicKey}`, undefined, PositionsResponseSchema),
+
   getPositionHistory: (publicKey: string, days: number) =>
-    apiFetch<{
-      publicKey: string;
-      days: number;
-      snapshots: PositionSnapshot[];
-    }>(`/api/v1/positions/${publicKey}/history?days=${days}`),
+    apiFetch<PositionHistoryResponse>(
+      `/api/v1/positions/${publicKey}/history?days=${days}`,
+      undefined,
+      PositionHistoryResponseSchema
+    ),
+
   addTrustline: (walletAddress: string) =>
-    apiFetch<{ xdr: string }>("/api/v1/tx/add-trustline", {
-      method: "POST",
-      body: JSON.stringify({ walletAddress }),
-    }),
+    apiFetch<TrustlineTransactionResponse>(
+      "/api/v1/tx/add-trustline",
+      {
+        method: "POST",
+        body: JSON.stringify({ walletAddress }),
+      },
+      TrustlineTransactionResponseSchema
+    ),
+
   buildDeposit: (body: {
     walletAddress: string;
     vaultId: string;
@@ -243,64 +283,101 @@ export const api = {
     min_shares_out?: string;
     riskAcknowledged: true;
   }) =>
-    apiFetch<{ xdr: string; fee: string; simulationResult: string }>(
+    apiFetch<SimulatedTransactionResponse>(
       "/api/v1/tx/deposit",
       {
         method: "POST",
         body: JSON.stringify(body),
-      }
+      },
+      SimulatedTransactionResponseSchema
     ),
+
   buildWithdraw: (body: {
     walletAddress: string;
     vaultId: string;
     shares: string;
     min_usdc_out?: string;
   }) =>
-    apiFetch<{ xdr: string; fee: string; simulationResult: string }>(
+    apiFetch<SimulatedTransactionResponse>(
       "/api/v1/tx/withdraw",
       {
         method: "POST",
         body: JSON.stringify(body),
-      }
+      },
+      SimulatedTransactionResponseSchema
     ),
+
   buildWithdrawAssets: (body: {
     walletAddress: string;
     vaultId: string;
     assets: string;
     max_shares_in?: string;
   }) =>
-    apiFetch<{ xdr: string; fee: string; simulationResult: string }>(
+    apiFetch<SimulatedTransactionResponse>(
       "/api/v1/tx/withdraw-assets",
       {
         method: "POST",
         body: JSON.stringify(body),
-      }
+      },
+      SimulatedTransactionResponseSchema
     ),
+
+  quoteDeposit: (body: {
+    walletAddress: string;
+    vaultId: string;
+    amount: string;
+  }) =>
+    apiFetch<QuoteResponse>(
+      "/api/v1/tx/quote",
+      {
+        method: "POST",
+        body: JSON.stringify({ action: "deposit", ...body }),
+      },
+      QuoteResponseSchema
+    ),
+
+  quoteWithdraw: (body: {
+    walletAddress: string;
+    vaultId: string;
+    shares: string;
+  }) =>
+    apiFetch<QuoteResponse>(
+      "/api/v1/tx/quote",
+      {
+        method: "POST",
+        body: JSON.stringify({ action: "withdraw", ...body }),
+      },
+      QuoteResponseSchema
+    ),
+
   quoteWithdrawAssets: (body: {
     walletAddress: string;
     vaultId: string;
     assets: string;
   }) =>
-    apiFetch<{
-      action: "withdraw_assets";
-      expectedShares: string;
-      expectedAssets: string;
-      recommendedMinimum: string;
-      recommendedMaximum: string;
-      slippageBps: number;
-    }>("/api/v1/tx/quote", {
-      method: "POST",
-      body: JSON.stringify({ action: "withdraw_assets", ...body }),
-    }),
+    apiFetch<QuoteResponse>(
+      "/api/v1/tx/quote",
+      {
+        method: "POST",
+        body: JSON.stringify({ action: "withdraw_assets", ...body }),
+      },
+      QuoteResponseSchema
+    ),
+
   buildSetPaused: (body: {
     walletAddress: string;
     vaultId: string;
     paused: boolean;
   }) =>
-    apiFetch<{ xdr: string; fee: string }>("/api/v1/tx/set-paused", {
-      method: "POST",
-      body: JSON.stringify(body),
-    }),
+    apiFetch<UnsignedTransactionResponse>(
+      "/api/v1/tx/set-paused",
+      {
+        method: "POST",
+        body: JSON.stringify(body),
+      },
+      UnsignedTransactionResponseSchema
+    ),
+
   submitTx: (body: { xdr: string }) =>
     apiFetch<{
       hash: string;
@@ -317,8 +394,10 @@ export const api = {
       hash: string;
     }>(`/api/v1/tx/${encodeURIComponent(hash)}`),
   getKeeperHealth: () =>
-    apiFetch<{ keepers: KeeperHealthEntry[]; checkedAt: string }>(
-      "/api/v1/keepers/health"
+    apiFetch<KeeperHealthResponse>(
+      "/api/v1/keepers/health",
+      undefined,
+      KeeperHealthResponseSchema
     ),
   getPublicVaultState: () => apiFetch<VaultState>("/api/v1/vaults?view=state"),
   getVaultState: () => apiFetch<VaultState>("/api/v1/admin/vault-state"),
@@ -336,37 +415,36 @@ export const api = {
         : `/api/v1/admin/treasury?cursor=${encodeURIComponent(cursor)}`
     ),
   createAdminChallenge: (address: string) =>
-    apiFetch<{ challenge: string; expiresAt: number }>(
+    apiFetch<AdminChallengeResponse>(
       "/api/v1/admin/challenge",
       {
         method: "POST",
         body: JSON.stringify({ address }),
-      }
+      },
+      AdminChallengeResponseSchema
     ),
+
   verifyAdminChallenge: (body: {
     address: string;
     challenge: string;
     signature: string;
   }) =>
-    apiFetch<{ token: string; expiresAt: number }>("/api/v1/admin/verify", {
-      method: "POST",
-      body: JSON.stringify(body),
-    }),
+    apiFetch<AdminVerifyResponse>(
+      "/api/v1/admin/verify",
+      {
+        method: "POST",
+        body: JSON.stringify(body),
+      },
+      AdminVerifyResponseSchema
+    ),
+
   getAdminHistory: (vaultId: string) =>
-    apiFetch<{
-      vaultId: string;
-      contractId: string;
-      actions: Array<{
-        id: string;
-        type: string;
-        timestamp: string;
-        transactionHash: string;
-        sourceAccount: string;
-        summary: string;
-        details: Record<string, unknown>;
-      }>;
-      updatedAt: string;
-    }>(`/api/v1/admin/history?vaultId=${encodeURIComponent(vaultId)}`),
+    apiFetch<AdminHistoryResponse>(
+      `/api/v1/admin/history?vaultId=${encodeURIComponent(vaultId)}`,
+      undefined,
+      AdminHistoryResponseSchema
+    ),
+
   getPublicAdminHistory: (vaultId: string) =>
     apiFetch<{
       vaultId: string;
