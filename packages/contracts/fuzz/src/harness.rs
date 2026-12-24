@@ -300,7 +300,8 @@ impl World {
                 let before = Snapshot::capture(self);
                 let ok = check(
                     "setup begin_migration",
-                    self.fx.vault.try_begin_migration(&venue.adapter.address),
+                    fx.vault
+                        .try_begin_migration(&fx.admin, &venue.adapter.address),
                 );
                 if !ok {
                     assert_unchanged_after_failure("setup begin_migration", &before, self);
@@ -548,6 +549,23 @@ pub fn run(input: &Input, entry: Entry) {
                 assert_unchanged_after_failure("admin handover", &before, &world);
             }
         }
+        Entry::SetAdapter => check(
+            "set_adapter",
+            fx.vault.try_set_adapter(&world.target(&input.target)),
+        ),
+        Entry::BeginMigration => check(
+            "begin_migration",
+            fx.vault
+                .try_begin_migration(&fx.admin, &world.target(&input.target)),
+        ),
+        Entry::MigrateAdapter => check(
+            "migrate_adapter",
+            fx.vault.try_migrate_adapter(
+                &fx.admin,
+                &world.target(&input.target),
+                &input.slippage_bps,
+            ),
+        ),
     }
 
     assert_invariants(&world);

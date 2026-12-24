@@ -1,6 +1,7 @@
 import { Address } from "@stellar/stellar-sdk";
 import { VAULT_REGISTRY } from "@meridian/shared";
-import { getRpcServer, passphraseFor, toBigInt } from "./internal";
+import { passphraseFor, toBigInt } from "./internal";
+import { createPooledRpcServer } from "./rpc-pool";
 import { simulateView } from "./tx";
 import type { StellarNetwork } from "./types";
 import {
@@ -136,7 +137,7 @@ async function readTreasuryPage(
     );
   }
 
-  const server = getRpcServer(network.rpcUrl, 12_000);
+  const server = createPooledRpcServer(network, 12_000);
   const passphrase = passphraseFor(network);
   const treasury = String(
     await simulateView(server, contractId, passphrase, "get_treasury").catch(

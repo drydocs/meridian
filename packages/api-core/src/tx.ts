@@ -20,6 +20,7 @@ import {
   buildCancelMigrationTx,
   buildSetPausedTx,
   submitTx,
+  getTxStatus,
   ContractSimulationError,
   assertRequiredTrustlines,
   InsufficientFeeError,
@@ -502,4 +503,30 @@ export function handleSubmitRequest(
   options: IdempotencyOptions = {}
 ): Promise<RouteResult> {
   return runIdempotently("submit", body, options, () => submitRequest(body));
+}
+
+const TX_HASH_REGEX = /^[0-9a-fA-F]{64}$/;
+
+export async function handleTxStatusRequest(
+  hash: unknown
+): Promise<RouteResult> {
+  if (typeof hash !== "string" || !TX_HASH_REGEX.test(hash)) {
+    return {
+      status: 400,
+      body: { error: "Invalid transaction hash: expected 64 hex characters" },
+    };
+  }
+  const normalizedHash = hash.toLowerCase();
+  try {
+    const result = await withUpstreamDeadline(
+      () => getTxStatus(normalizedHash, APP_NETWORK),
+      "transaction status lookup"
+    );
+    return {
+      status: 200,
+      body: { status: result.status, hash: result.hash },
+    };
+  } catch (err) {
+    return txFailureResult(err, "Failed to fetch transaction status");
+  }
 }
