@@ -49,7 +49,6 @@ describe("useSignAndSubmit (#965)", () => {
     useWalletStore.setState({
       publicKey: KEY,
       connected: true,
-      network: APP_NETWORK.network,
       walletNetwork: APP_NETWORK.network,
     });
   });
@@ -60,8 +59,8 @@ describe("useSignAndSubmit (#965)", () => {
       expect(result.current.passphrase).toBe(APP_NETWORK.passphrase);
     });
 
-    it("keeps the build's passphrase when the store holds the other network", () => {
-      useWalletStore.setState({ network: OTHER_NETWORK });
+    it("keeps the build's passphrase when walletNetwork holds the other network", () => {
+      useWalletStore.setState({ walletNetwork: OTHER_NETWORK });
       const { result } = renderHook(() => useSignAndSubmit());
 
       expect(result.current.passphrase).toBe(APP_NETWORK.passphrase);
@@ -70,8 +69,8 @@ describe("useSignAndSubmit (#965)", () => {
       );
     });
 
-    it("signs with the build's passphrase, not the store's network", async () => {
-      useWalletStore.setState({ network: OTHER_NETWORK });
+    it("signs with the build's passphrase, not walletNetwork", async () => {
+      useWalletStore.setState({ walletNetwork: OTHER_NETWORK });
       const { result } = renderHook(() => useSignAndSubmit());
 
       await result.current.signAndSubmit("XDR");
@@ -107,6 +106,21 @@ describe("useSignAndSubmit (#965)", () => {
       );
       expect(useWalletStore.getState().connected).toBe(false);
       expect(wallet.sign).not.toHaveBeenCalled();
+      expect(api.submitTx).not.toHaveBeenCalled();
+    });
+
+    it("disconnects the wallet so the connect prompt is shown when sign fails after a dead ping", async () => {
+      vi.mocked(wallet.sign).mockRejectedValueOnce(
+        new Error("Wallet is not connected")
+      );
+      const { result } = renderHook(() => useSignAndSubmit());
+
+      await expect(result.current.signAndSubmit("XDR")).rejects.toThrow(
+        "Wallet is not connected"
+      );
+
+      expect(useWalletStore.getState().connected).toBe(false);
+      expect(useWalletStore.getState().publicKey).toBeNull();
       expect(api.submitTx).not.toHaveBeenCalled();
     });
 
@@ -190,7 +204,6 @@ describe("useSignAndSubmit — cancellation", () => {
     useWalletStore.setState({
       publicKey: KEY,
       connected: true,
-      network: APP_NETWORK.network,
     });
   });
 
@@ -350,7 +363,6 @@ describe("useSignAndSubmit expiry guard (#1648)", () => {
     useWalletStore.setState({
       publicKey: KEY,
       connected: true,
-      network: APP_NETWORK.network,
       walletNetwork: APP_NETWORK.network,
     });
   });
