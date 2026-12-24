@@ -1,0 +1,74 @@
+{
+  "lang": "en",
+  "meta": {
+    "title": "Meridian: Stablecoin Yield on Stellar",
+    "description": "Earn the best USDC yields on Stellar without a bank account or gas fees. Powered by Blend Capital and DeFindex.",
+    "ogDescription": "Earn the best USDC yields on Stellar.",
+    "canonicalUrl": "https://usemeridian.vercel.app/",
+    "appUrl": "/app/?lang=en",
+    "altLocaleUrl": "/fr/",
+    "altLocaleLabel": "FR",
+    "altLocaleAriaLabel": "Voir la page en français"
+  },
+  "hero": {
+    "headingLine1": "Earn the best",
+    "headingLine2": "dollar yields",
+    "headingAccent": "on Stellar",
+    "subtitle": "Meridian scans every vault on Stellar and routes your USDC to whichever pays the most, so it's never sitting idle while a better rate is available elsewhere.",
+    "ctaStart": "Start Earning",
+    "ctaGithub": "GitHub"
+  },
+  "mock": {
+    "portfolioLabel": "Your Portfolio",
+    "depositedLabel": "Deposited",
+    "earnedLabel": "Earned",
+    "positionsLabel": "Positions",
+    "vaultsLabel": "Available Vaults",
+    "lendingProtocol": "Lending Protocol",
+    "yieldStrategy": "Yield Strategy"
+  },
+  "problem": {
+    "headingLine1": "Your dollars are doing",
+    "headingAccent": "absolutely nothing",
+    "subtitle": "Inflation erodes the cash you hold, and most stablecoins earn nothing at all. Chasing the best USDC yield yourself would mean watching the market like a full-time job.",
+    "stat1Name": "Emerging-market inflation",
+    "stat1Body": "Money left outside a yield-bearing account loses this much purchasing power every year.",
+    "stat2Name": "Stablecoins earning 0% yield",
+    "stat2Body": "Of the more than $300 billion in stablecoins in circulation, only about $4.6 billion is deployed in yield-bearing form.",
+    "stat3Name": "is how fast a \"good\" rate can fade",
+    "stat3Body": "Anyone not tracking rates in real time has no way to know their vault has gone cold, or where the better rate moved to."
+  },
+  "howItWorks": {
+    "headingPrefix": "Fight",
+    "headingAccent": "\"yieldflation\"",
+    "headingSuffix": "in three steps",
+    "step1Title": "Connect your wallet",
+    "step1Body": "Connect any supported Stellar wallet in one click, so Meridian can show what your USDC could be earning.",
+    "step2Title": "Deposit and confirm",
+    "step2Body": "Approve a single transaction in your wallet to transfer your USDC into the vault.",
+    "step3Title": "Go to bed",
+    "step3Body": "Meridian takes care of the rest. Your USDC earns Blend lending yield, and automatic routing to the best-earning protocol is coming soon."
+  },
+  "protocols": {
+    "headingAccent": "Battle-tested",
+    "headingSuffix": "protocols",
+    "subtitle": "Meridian doesn't reinvent the wheel. It aggregates the best yield from the most credible protocols on Stellar, routing your deposit to whichever one is paying the most right now.",
+    "blendDesc": "The leading decentralized lending and borrowing protocol on Stellar. Open-source, audited, and actively maintained. Deep USDC liquidity with a proven track record in production.",
+    "defindexDesc": "Automated yield vaults built on Stellar smart contracts. Composable, capital-efficient strategies designed to optimize return over time, without manual intervention."
+  },
+  "footer": {
+    "headingLine1": "Built in public,",
+    "headingPrefix": "for",
+    "headingAccent": "the community",
+    "subtitle": "Meridian is fully open-source. Read the source, open an issue (or PR), and join the discussion.",
+    "githubSub": "View the source on GitHub",
+    "issuesTitle": "Open Issues",
+    "issuesSub": "Pick one up and contribute",
+    "discussionsTitle": "Discussions",
+    "discussionsSub": "Roadmap, ideas, and feedback",
+    "license": "MIT License",
+    "docs": "Docs",
+    "issues": "Issues",
+    "builtOnStellar": "Built on Stellar"
+  }
+}

@@ -36,12 +36,17 @@ pnpm --filter @meridian/web build
 echo "▶ Building docs (base: /docs/)…"
 pnpm --filter @meridian/docs build
 
+echo "▶ Building landing pages (EN and FR)…"
+node "$ROOT/apps/landing/build.mjs"
+
 echo "▶ Checking CSP hashes against generated HTML…"
 node "$ROOT/scripts/check-csp-hashes.mjs"
 
 echo "▶ Assembling combined output…"
-# Landing page → dist/index.html
+# Landing pages → dist/index.html and dist/fr/index.html
 cp "$ROOT/apps/landing/index.html" "$OUT/index.html"
+mkdir -p "$OUT/fr"
+cp "$ROOT/apps/landing/fr/index.html" "$OUT/fr/index.html"
 
 # Landing favicons, logo mark, and OG image → dist/
 cp "$ROOT/apps/landing/favicon-32x32.png" "$OUT/favicon-32x32.png"
