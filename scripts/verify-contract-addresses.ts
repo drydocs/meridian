@@ -23,6 +23,7 @@ import {
 import {
   CONTRACT_ADDRESSES,
   STELLAR_NETWORKS,
+  VAULT_REGISTRY,
 } from "../packages/shared/src/constants";
 import {
   KNOWN_POOLS,
@@ -135,13 +136,13 @@ function readVaultAddressesAt(
 
 function checkInternalConsistency(): string | null {
   for (const network of DEPLOYMENT_NETWORKS) {
-    const constantsVault = CONTRACT_ADDRESSES[network].vault;
+    const constantsVault = VAULT_REGISTRY[network].USDC?.vault;
     const knownPoolVault = KNOWN_POOLS[network]["meridian-usdc"]?.contractId;
     if (knownPoolVault && knownPoolVault !== constantsVault) {
       return (
-        "CONTRACT_ADDRESSES." +
+        "VAULT_REGISTRY." +
         network +
-        ".vault and KNOWN_POOLS." +
+        ".USDC.vault and KNOWN_POOLS." +
         network +
         "[meridian-usdc].contractId disagree: " +
         constantsVault +
@@ -158,10 +159,11 @@ function manifestVsConstantsMismatches(manifest: DeploymentManifest): string[] {
   for (const network of DEPLOYMENT_NETWORKS) {
     const deployment = manifest.contracts[network];
     const constants = CONTRACT_ADDRESSES[network];
+    const usdcVault = VAULT_REGISTRY[network].USDC;
     const comparisons = [
-      ["vault", deployment.vault.address, constants.vault],
-      ["USDC", deployment.expectedState.usdc, constants.usdc],
-      ["mUSDC", deployment.expectedState.musdc, constants.musdc],
+      ["vault", deployment.vault.address, usdcVault?.vault ?? ""],
+      ["USDC", deployment.expectedState.usdc, constants.assets.usdc],
+      ["mUSDC", deployment.expectedState.musdc, usdcVault?.shareToken ?? ""],
       [
         "Blend pool",
         deployment.blendAdapter.constructorArgs.pool,
@@ -404,21 +406,56 @@ async function verifyBlendPools(network: DeploymentNetwork): Promise<string[]> {
   return failures;
 }
 
+function resolveActiveAdapter(deployment: NetworkDeployment): {
+  label: string;
+  address: string;
+} {
+  const active = deployment.expectedState.activeAdapter;
+  if (deployment.blendAdapter.address === active) {
+    return { label: "Blend adapter", address: active };
+  }
+  if (deployment.defindexAdapter?.address === active) {
+    return { label: "DeFindex adapter", address: active };
+  }
+  throw new Error(
+    "Active adapter " + active + " is not recorded in this deployment"
+  );
+}
+
 async function verifyLiveState(manifest: DeploymentManifest): Promise<void> {
   let failed = false;
   for (const network of DEPLOYMENT_NETWORKS) {
-    console.log("Reading live " + network + " deployment...");
-    const live = await fetchLiveDeployment(
-      manifest.contracts[network],
-      network
+    const deployment = manifest.contracts[network];
+    const activeAdapter = resolveActiveAdapter(deployment);
+    console.log(
+      "Reading live " +
+        network +
+        " deployment (active adapter: " +
+        activeAdapter.label +
+        " " +
+        activeAdapter.address +
+        ")..."
     );
-    const mismatches = deploymentStateMismatches(
-      manifest.contracts[network],
-      live
-    );
+    const live = await fetchLiveDeployment(deployment, network);
+    const mismatches = deploymentStateMismatches(deployment, live);
+    const liveAdapter = live.vault.storage.ADAPTER;
+    if (liveAdapter !== activeAdapter.address) {
+      const activeMismatch =
+        "vault.activeAdapter (" +
+        activeAdapter.label +
+        "): expected " +
+        activeAdapter.address +
+        ", found " +
+        String(liveAdapter ?? null);
+      if (!mismatches.some((m) => m.startsWith("vault.activeAdapter:"))) {
+        mismatches.push(activeMismatch);
+      }
+    }
     if (mismatches.length === 0) {
       console.log(
-        "  OK: bytecode, wiring, admin, treasury, and pause state match."
+        "  OK: bytecode, wiring, admin, treasury, pause state, and active " +
+          activeAdapter.label +
+          " match."
       );
     } else {
       failed = true;
