@@ -49,7 +49,7 @@ export type ScenarioRunOutcome =
   | { readonly ok: false; readonly error: ScenarioRunError };
 
 /**
- * Upper bound on ticks for one main-thread run. The built-in regimes use 24;
+ * Upper bound on ticks for one worker run. The built-in regimes use 24;
  * anything near this limit is a mistyped window or step, not a real request.
  */
 export const MAX_SYNTHETIC_STEPS = 5_000;

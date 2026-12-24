@@ -12,7 +12,8 @@ import {
   withRaceTimeout,
 } from "@meridian/shared";
 import { simulateView } from "./tx";
-import { getRpcServer, toBigInt } from "./internal";
+import { toBigInt } from "./internal";
+import { readServer, resolveRpcUrls } from "./rpc-pool";
 import {
   getCachedVaults,
   getCachedVaultsStale,
@@ -65,23 +66,29 @@ export interface FetchVaultsResult {
   cacheAgeSeconds?: number;
 }
 
-/**
- * Returns the RPC URL and passphrase for `network`, preferring `APP_NETWORK`
- * when it matches the requested network so environment overrides are respected.
- */
-function getNetworkConfig(network: "mainnet" | "testnet"): {
+interface VaultNetworkConfig {
   rpc: string;
+  rpcUrls: string[];
   passphrase: string;
-} {
+}
+
+/**
+ * Returns the RPC URL, ordered failover URLs, and passphrase for `network`,
+ * preferring `APP_NETWORK` when it matches the requested network so
+ * environment overrides are respected.
+ */
+function getNetworkConfig(network: "mainnet" | "testnet"): VaultNetworkConfig {
   if (APP_NETWORK.network === network) {
     return {
       rpc: APP_NETWORK.rpcUrl,
+      rpcUrls: resolveRpcUrls(APP_NETWORK),
       passphrase: APP_NETWORK.passphrase,
     };
   }
   const fallback = STELLAR_NETWORKS[network];
   return {
     rpc: fallback.rpcUrl,
+    rpcUrls: resolveRpcUrls(fallback),
     passphrase: fallback.passphrase,
   };
 }
@@ -91,14 +98,19 @@ function getNetworkConfig(network: "mainnet" | "testnet"): {
  * reserve for `assetId`. Returns 0 if the pool has no such reserve.
  */
 async function fetchBlendApy(
-  network: { rpc: string; passphrase: string },
+  network: VaultNetworkConfig,
   poolId: string,
   assetId: string
 ): Promise<number> {
-  const pool = await withRaceTimeout(
-    () => PoolV2.load(network, poolId),
-    10_000,
-    "Blend RPC"
+  const pool = await readServer(
+    network.rpcUrls,
+    (_server, url) =>
+      withRaceTimeout(
+        () => PoolV2.load({ rpc: url, passphrase: network.passphrase }, poolId),
+        10_000,
+        "Blend RPC"
+      ),
+    { timeoutMs: 10_000 }
   );
   const reserve = pool.reserves.get(assetId);
   return reserve ? Number((reserve.estSupplyApy * 100).toFixed(2)) : 0;
@@ -118,23 +130,32 @@ async function fetchBlendApy(
  * rate-fetching branch is added here.
  */
 async function fetchMeridianApy(
-  server: ReturnType<typeof getRpcServer>,
-  network: { rpc: string; passphrase: string },
+  network: VaultNetworkConfig,
   vaultId: string,
   assetId: string
 ): Promise<number> {
-  const adapterId = (await simulateView(
-    server,
-    vaultId,
-    network.passphrase,
-    "get_adapter"
+  const adapterId = (await readServer(
+    network.rpcUrls,
+    (server) =>
+      simulateView(server, vaultId, network.passphrase, "get_adapter"),
+    { timeoutMs: 10_000 }
   )) as string;
 
   if (!adapterId) return 0;
 
   const [poolId, protocol] = (await Promise.all([
-    simulateView(server, adapterId, network.passphrase, "get_pool"),
-    simulateView(server, adapterId, network.passphrase, "get_protocol"),
+    readServer(
+      network.rpcUrls,
+      (server) =>
+        simulateView(server, adapterId, network.passphrase, "get_pool"),
+      { timeoutMs: 10_000 }
+    ),
+    readServer(
+      network.rpcUrls,
+      (server) =>
+        simulateView(server, adapterId, network.passphrase, "get_protocol"),
+      { timeoutMs: 10_000 }
+    ),
   ])) as [string, string];
 
   if (protocol === "blend") {
@@ -150,28 +171,23 @@ async function fetchMeridianApy(
  * fetchMeridianApy. Returns null if contractId or assetId is missing.
  */
 async function fetchMeridianVault(
-  server: ReturnType<typeof getRpcServer>,
-  network: { rpc: string; passphrase: string },
+  network: VaultNetworkConfig,
   meta: KnownPoolMeta
 ): Promise<ApiVault | null> {
   if (!meta.contractId || !meta.assetId) return null;
   const [totalAssetsRaw, apy] = await Promise.all([
-    withRaceTimeout(
-      () =>
+    readServer(
+      network.rpcUrls,
+      (server) =>
         simulateView(
           server,
           meta.contractId!,
           network.passphrase,
           "get_total_assets"
         ),
-      10_000,
-      "Meridian RPC"
+      { timeoutMs: 10_000 }
     ),
-    withRaceTimeout(
-      () => fetchMeridianApy(server, network, meta.contractId!, meta.assetId!),
-      10_000,
-      "Meridian adapter RPC"
-    ),
+    fetchMeridianApy(network, meta.contractId!, meta.assetId!),
   ]);
   const tvl = Math.round(Number(toBigInt(totalAssetsRaw)) / 1e7);
   return {
@@ -193,22 +209,30 @@ async function fetchMeridianVault(
  */
 async function fetchTestnetVaults(): Promise<ApiVault[]> {
   const network = getNetworkConfig("testnet");
-  const server = getRpcServer(network.rpc, 10_000);
   const vaults: ApiVault[] = [];
 
   for (const meta of Object.values(KNOWN_POOLS.testnet)) {
     if (meta.protocol === "blend") {
-      const pool = await withRaceTimeout(
-        () => PoolV2.load(network, meta.contractId),
-        10_000,
-        "Blend RPC"
+      const pool = await readServer(
+        network.rpcUrls,
+        (_server, url) =>
+          withRaceTimeout(
+            () =>
+              PoolV2.load(
+                { rpc: url, passphrase: network.passphrase },
+                meta.contractId
+              ),
+            10_000,
+            "Blend RPC"
+          ),
+        { timeoutMs: 10_000 }
       );
       const reserve = pool.reserves.get(meta.assetId);
       const tvl = reserve ? Math.round(Number(reserve.totalSupply()) / 1e7) : 0;
       const apy = reserve ? Number((reserve.estSupplyApy * 100).toFixed(2)) : 0;
       vaults.push({ ...meta, apy, tvl, userBalance: 0, riskLevel: "safe" });
     } else if (meta.protocol === "meridian") {
-      const vault = await fetchMeridianVault(server, network, meta);
+      const vault = await fetchMeridianVault(network, meta);
       if (vault) vaults.push(vault);
     }
   }
@@ -271,7 +295,6 @@ export async function fetchVaultsWithCache(
   }
 
   const net = getNetworkConfig("mainnet");
-  const server = getRpcServer(net.rpc, 10_000);
 
   const meridianMetas = Object.values(KNOWN_POOLS.mainnet).filter(
     (meta) => meta.protocol === "meridian"
@@ -283,7 +306,7 @@ export async function fetchVaultsWithCache(
   const [meridianVaultsRaw, poolsResult] = await Promise.all([
     Promise.all(
       meridianMetas.map((meta) =>
-        fetchMeridianVault(server, net, meta).catch((err) => {
+        fetchMeridianVault(net, meta).catch((err) => {
           meridianReadFailed = true;
           console.warn(
             "[vaults] failed to read Meridian vault on-chain, serving cached value:",
