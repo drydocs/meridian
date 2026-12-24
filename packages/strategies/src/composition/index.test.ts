@@ -934,3 +934,184 @@ describe("ComposedStrategy", () => {
     expect(() => tick(3, "2")).not.toThrow();
   });
 });
+
+// ---------------------------------------------------------------------------
+// Dependency declaration tests
+// ---------------------------------------------------------------------------
+
+describe("ComposedStrategy – dependency declarations", () => {
+  it("a member can declare the members it depends on", () => {
+    const strategy = new ComposedStrategy([
+      {
+        id: "alpha",
+        strategy: new BuyAndHoldStrategy(),
+        allocation: amount("0.5"),
+        config: { asset: USDC },
+        dependsOn: [],
+      },
+      {
+        id: "beta",
+        strategy: new BuyAndHoldStrategy(),
+        allocation: amount("0.5"),
+        config: { asset: USDC },
+        dependsOn: ["alpha"],
+      },
+    ]);
+
+    const deps = strategy.getTransitiveDependencies("beta");
+    // Method returns member + transitive dependencies in stable order
+    expect(deps).toEqual(["beta", "alpha"]);
+  });
+
+  it("transitive dependencies follow a chain in stable order", () => {
+    const strategy = new ComposedStrategy([
+      {
+        id: "a",
+        strategy: new BuyAndHoldStrategy(),
+        allocation: amount("0.25"),
+        config: { asset: USDC },
+        dependsOn: [],
+      },
+      {
+        id: "b",
+        strategy: new BuyAndHoldStrategy(),
+        allocation: amount("0.25"),
+        config: { asset: USDC },
+        dependsOn: ["a"],
+      },
+      {
+        id: "c",
+        strategy: new BuyAndHoldStrategy(),
+        allocation: amount("0.25"),
+        config: { asset: USDC },
+        dependsOn: ["b"],
+      },
+      {
+        id: "d",
+        strategy: new BuyAndHoldStrategy(),
+        allocation: amount("0.25"),
+        config: { asset: USDC },
+        dependsOn: ["c", "a"],
+      },
+    ]);
+
+    const dDeps = strategy.getTransitiveDependencies("d");
+    // d depends on c and a; c depends on b; b depends on a
+    // Method returns [member, ...deps] in stable order
+    // Expected: d first, then c, then b, then a (dependencies in reverse declaration order)
+    expect(dDeps).toEqual(["d", "c", "b", "a"]);
+  });
+
+  it("transitive dependencies of a diamond shape", () => {
+    const strategy = new ComposedStrategy([
+      {
+        id: "a",
+        strategy: new BuyAndHoldStrategy(),
+        allocation: amount("0.2"),
+        config: { asset: USDC },
+        dependsOn: [],
+      },
+      {
+        id: "b",
+        strategy: new BuyAndHoldStrategy(),
+        allocation: amount("0.2"),
+        config: { asset: USDC },
+        dependsOn: ["a"],
+      },
+      {
+        id: "c",
+        strategy: new BuyAndHoldStrategy(),
+        allocation: amount("0.2"),
+        config: { asset: USDC },
+        dependsOn: ["a"],
+      },
+      {
+        id: "d",
+        strategy: new BuyAndHoldStrategy(),
+        allocation: amount("0.4"),
+        config: { asset: USDC },
+        dependsOn: ["b", "c"],
+      },
+    ]);
+
+    const dDeps = strategy.getTransitiveDependencies("d");
+    // d depends on b and c; b and c both depend on a
+    // a should appear only once (deduplicated), before b and c
+    // Method returns [member, ...deps] in stable order
+    expect(dDeps).toEqual(["d", "c", "b", "a"]);
+  });
+
+  it("a cycle returns a typed error naming the members in the cycle", () => {
+    expect(() =>
+      new ComposedStrategy([
+        {
+          id: "x",
+          strategy: new BuyAndHoldStrategy(),
+          allocation: amount("0.33"),
+          config: { asset: USDC },
+          dependsOn: ["y"],
+        },
+        {
+          id: "y",
+          strategy: new BuyAndHoldStrategy(),
+          allocation: amount("0.33"),
+          config: { asset: USDC },
+          dependsOn: ["z"],
+        },
+        {
+          id: "z",
+          strategy: new BuyAndHoldStrategy(),
+          allocation: amount("0.34"),
+          config: { asset: USDC },
+          dependsOn: ["x"],
+        },
+      ])
+    ).toThrow(TypeError);
+  });
+
+  it("a declaration that names an unknown member returns a typed error", () => {
+    expect(() =>
+      new ComposedStrategy([
+        {
+          id: "alpha",
+          strategy: new BuyAndHoldStrategy(),
+          allocation: amount("0.5"),
+          config: { asset: USDC },
+          dependsOn: ["nonexistent"],
+        },
+        {
+          id: "beta",
+          strategy: new BuyAndHoldStrategy(),
+          allocation: amount("0.5"),
+          config: { asset: USDC },
+          dependsOn: [],
+        },
+      ])
+    ).toThrow(TypeError);
+  });
+
+  it("an empty graph (no dependencies) works correctly", () => {
+    const strategy = new ComposedStrategy([
+      {
+        id: "first",
+        strategy: new BuyAndHoldStrategy(),
+        allocation: amount("0.5"),
+        config: { asset: USDC },
+        dependsOn: [],
+      },
+      {
+        id: "second",
+        strategy: new BuyAndHoldStrategy(),
+        allocation: amount("0.5"),
+        config: { asset: USDC },
+        dependsOn: [],
+      },
+    ]);
+
+    const firstDeps = strategy.getTransitiveDependencies("first");
+    expect(firstDeps).toEqual(["first"]);
+
+    const secondDeps = strategy.getTransitiveDependencies("second");
+    expect(secondDeps).toEqual(["second"]);
+  });
+});

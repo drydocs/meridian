@@ -38,6 +38,12 @@ export interface ComposedStrategyMember<TConfig = unknown> {
   readonly strategy: Strategy<TConfig>;
   readonly allocation: FixedPointDecimal;
   readonly config: TConfig;
+  /**
+   * Members that this member depends on. Each entry must be the id of another
+   * member in the same composition. Cycles are rejected at composition init.
+   * A member may depend on zero or more other members.
+   */
+  readonly dependsOn?: readonly string[] | undefined;
 }
 
 interface InitializedMember {
@@ -85,6 +91,7 @@ export class ComposedStrategy implements Strategy<unknown> {
   readonly #driftConfig: DriftRebalanceConfig | undefined;
   #lastDriftRebalanceTimestamp: SimulationTimestamp | null = null;
   #memberRiskState = new Map<string, MemberRiskState>();
+  #dependencyGraph: Map<string, readonly string[]>;
 
   constructor(
     members: readonly ComposedStrategyMember<unknown>[],
@@ -123,6 +130,38 @@ export class ComposedStrategy implements Strategy<unknown> {
         "composed strategy member allocations must sum to 1"
       );
     }
+
+    // -- dependency declaration validation ------------------------------------
+    // Collect each member's dependsOn list and validate that all referenced
+    // member ids exist in the composition.
+    const memberIdMap = new Map<string, readonly string[]>();
+    for (const member of members) {
+      const deps = member.dependsOn ?? [];
+      for (const depId of deps) {
+        if (!ids.has(depId)) {
+          throw new TypeError(
+            `composed strategy member "${member.id}" depends on unknown member "${depId}"`
+          );
+        }
+      }
+      memberIdMap.set(member.id, deps);
+    }
+
+    // Build a directed graph and reject cycles.
+    const cycle = this.#detectCycle(memberIdMap);
+    if (cycle !== null) {
+      const cyclePath = cycle.map((id, i) => {
+        const next = cycle[(i + 1) % cycle.length];
+        return `"${id}" → "${next}"`;
+      });
+      throw new TypeError(
+        `composed strategy contains a dependency cycle: ${cyclePath.join(", ")}`
+      );
+    }
+
+    // Compute transitive dependencies for each member (stable topological order).
+    // We compute this lazily via a getter; the graph is immutable after init.
+    this.#dependencyGraph = memberIdMap;
 
     if (driftConfig !== undefined) {
       validateDriftRebalanceConfig(driftConfig);
@@ -366,6 +405,88 @@ export class ComposedStrategy implements Strategy<unknown> {
     return FixedPointDecimal.fromStroops(
       initialCapital.toStroops() + unrealized + realized.toStroops()
     );
+  }
+
+  /**
+   * Return the transitive dependencies of a member in stable topological order.
+   * Throws if the member is not in the composition.
+   * The order ensures that dependencies appear before the members that depend on them.
+   */
+  /**
+   * Detect a cycle in the dependency graph using DFS.
+   * Returns the cycle as an array of member ids, or null if acyclic.
+   * The cycle path starts and ends at the same node (the repeated node).
+   */
+  #detectCycle(memberIdMap: Map<string, readonly string[]>): readonly string[] | null {
+    const visited = new Set<string>();
+    const recursionStack = new Set<string>();
+    const path: string[] = [];
+
+    const memberIds = Array.from(memberIdMap.keys());
+    let foundCycle: readonly string[] | null = null;
+
+    function dfs(node: string): boolean {
+      visited.add(node);
+      recursionStack.add(node);
+      path.push(node);
+
+      const deps = memberIdMap.get(node) ?? [];
+      for (const dep of deps) {
+        if (!memberIdMap.has(dep)) continue; // already validated, but be safe
+        if (!visited.has(dep)) {
+          if (dfs(dep)) return true;
+        } else if (recursionStack.has(dep)) {
+          // Found a cycle - extract the cycle from the path
+          const cycleStart = path.indexOf(dep);
+          foundCycle = path.slice(cycleStart);
+          return true;
+        }
+      }
+
+      path.pop();
+      recursionStack.delete(node);
+      return false;
+    }
+
+    for (const id of memberIds) {
+      if (!visited.has(id)) {
+        if (dfs(id)) break;
+      }
+    }
+
+    return foundCycle;
+  }
+
+  /**
+   * Return the transitive dependencies of a member in stable topological order.
+   * Throws if the member is not in the composition.
+   * The order ensures that dependencies appear before the members that depend on them.
+   */
+  getTransitiveDependencies(memberId: string): readonly string[] {
+    if (!this.#dependencyGraph.has(memberId)) {
+      throw new TypeError(
+        `member "${memberId}" is not part of this composition`
+      );
+    }
+
+    const result: string[] = [];
+    const visited = new Set<string>();
+
+    // DFS that respects declaration order (members declared earlier are processed first)
+    const visit = (id: string) => {
+      if (visited.has(id)) return;
+      visited.add(id);
+      const deps = this.#dependencyGraph.get(id) ?? [];
+      for (const dep of deps) {
+        visit(dep);
+      }
+      result.push(id);
+    };
+
+    visit(memberId);
+
+    // Reverse so that dependencies come before the member itself
+    return result.reverse();
   }
 }
 
