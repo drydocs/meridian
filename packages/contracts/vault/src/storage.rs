@@ -37,6 +37,17 @@ pub const LOCKED: Symbol = symbol_short!("LOCKED");
 /// close, 17_280 ledgers ≈ 1 day.
 pub const MIN_LEDGER_GAP: u32 = 17_280;
 
+/// Minimum number of ledgers that must elapse between `transfer_admin`
+/// and `accept_admin`. Matches `MIN_LEDGER_GAP` (~1 day at ~5 s per ledger)
+/// so the outgoing admin or monitoring has a review window to cancel an
+/// unintended or compromised-key nomination before it can take effect.
+pub const ADMIN_HANDOVER_DELAY_LEDGERS: u32 = MIN_LEDGER_GAP;
+
+/// Maximum number of ledgers a pending admin nomination remains valid
+/// after `transfer_admin`. After this lifetime (~7 days), `accept_admin`
+/// fails with `AdminTransferExpired` and a fresh `transfer_admin` is needed.
+pub const ADMIN_NOMINATION_TTL_LEDGERS: u32 = 7 * MIN_LEDGER_GAP;
+
 /// Hard ceiling on `migrate_adapter`'s caller-supplied `max_slippage_bps`,
 /// independent of and enforced in addition to `MIN_LEDGER_GAP`'s timelock
 /// (issue #557). `max_slippage_bps` was previously bounded only by its
@@ -78,6 +89,16 @@ pub const DEPOSIT_VALUE_TOLERANCE_STROOPS: i128 = 100;
 // making the skim strictly unprofitable. For honest depositors the offset is
 // negligible (1_000 stroops = 0.0001 USDC).
 pub const OFFSET: i128 = 1_000;
+
+/// A pending admin nomination recorded by `transfer_admin` and completed by
+/// `accept_admin` once `ADMIN_HANDOVER_DELAY_LEDGERS` has elapsed and before
+/// `ADMIN_NOMINATION_TTL_LEDGERS` expires.
+#[contracttype]
+#[derive(Clone, Debug, PartialEq)]
+pub struct PendingAdmin {
+    pub admin: Address,
+    pub nominated_ledger: u32,
+}
 
 /// A snapshot of the target adapter's valuation, recorded by
 /// `begin_migration` and verified by `migrate_adapter` after a minimum
