@@ -77,3 +77,91 @@ test = false
 doc = false
 bench = false
 required-features = ["libfuzzer"]
+
+[[bin]]
+name = "fuzz_withdraw_assets"
+path = "fuzz_targets/fuzz_withdraw_assets.rs"
+test = false
+doc = false
+bench = false
+required-features = ["libfuzzer"]
+
+[[bin]]
+name = "fuzz_rescue_token"
+path = "fuzz_targets/fuzz_rescue_token.rs"
+test = false
+doc = false
+bench = false
+required-features = ["libfuzzer"]
+
+[[bin]]
+name = "fuzz_cancel_migration"
+path = "fuzz_targets/fuzz_cancel_migration.rs"
+test = false
+doc = false
+bench = false
+required-features = ["libfuzzer"]
+
+[[bin]]
+name = "fuzz_sync_total_shares"
+path = "fuzz_targets/fuzz_sync_total_shares.rs"
+test = false
+doc = false
+bench = false
+required-features = ["libfuzzer"]
+
+[[bin]]
+name = "fuzz_set_cap"
+path = "fuzz_targets/fuzz_set_cap.rs"
+test = false
+doc = false
+bench = false
+required-features = ["libfuzzer"]
+
+[[bin]]
+name = "fuzz_extend_ttl"
+path = "fuzz_targets/fuzz_extend_ttl.rs"
+test = false
+doc = false
+bench = false
+required-features = ["libfuzzer"]
+
+[[bin]]
+name = "fuzz_token_transfer"
+path = "fuzz_targets/fuzz_token_transfer.rs"
+test = false
+doc = false
+bench = false
+required-features = ["libfuzzer"]
+
+[[bin]]
+name = "fuzz_token_transfer_from"
+path = "fuzz_targets/fuzz_token_transfer_from.rs"
+test = false
+doc = false
+bench = false
+required-features = ["libfuzzer"]
+
+[[bin]]
+name = "fuzz_token_burn"
+path = "fuzz_targets/fuzz_token_burn.rs"
+test = false
+doc = false
+bench = false
+required-features = ["libfuzzer"]
+
+[[bin]]
+name = "fuzz_token_approve"
+path = "fuzz_targets/fuzz_token_approve.rs"
+test = false
+doc = false
+bench = false
+required-features = ["libfuzzer"]
+
+[[bin]]
+name = "fuzz_admin_handover"
+path = "fuzz_targets/fuzz_admin_handover.rs"
+test = false
+doc = false
+bench = false
+required-features = ["libfuzzer"]
