@@ -237,7 +237,7 @@ describe("buildSetPausedTx", () => {
 
 describe("resolvePositions", () => {
   it("calls fetchCoordinatorPosition for every meridian vault in KNOWN_POOLS", async () => {
-    const positions = await resolvePositions(WALLET, network);
+    const { positions, failedVaults } = await resolvePositions(WALLET, network);
     expect(fetchCoordinatorPosition).toHaveBeenCalledWith(
       { contractId: VAULT_CONTRACT, network },
       "meridian-usdc",
@@ -250,26 +250,24 @@ describe("resolvePositions", () => {
     );
     expect(positions).toContainEqual(MERIDIAN_USDC);
     expect(positions).toContainEqual(MERIDIAN_EURC);
+    expect(failedVaults).toEqual([]);
   });
 
-  it("returns partial results when one vault fetch fails", async () => {
+  it("returns partial results and failedVaults when one vault fetch fails", async () => {
     vi.mocked(fetchCoordinatorPosition).mockImplementationOnce(async () => {
       throw new Error("RPC down");
     });
-    const onVaultError = vi.fn();
-    const positions = await resolvePositions(WALLET, network, { onVaultError });
+    const { positions, failedVaults } = await resolvePositions(WALLET, network);
     expect(positions).toHaveLength(1);
-    expect(onVaultError).toHaveBeenCalledOnce();
-    expect(onVaultError).toHaveBeenCalledWith(expect.any(Error));
+    expect(failedVaults).toEqual(["meridian-usdc"]);
   });
 
-  it("returns empty array when all vault fetches fail", async () => {
+  it("returns empty positions and all failedVaults when all vault fetches fail", async () => {
     vi.mocked(fetchCoordinatorPosition).mockRejectedValue(
       new Error("RPC down")
     );
-    const onVaultError = vi.fn();
-    const positions = await resolvePositions(WALLET, network, { onVaultError });
+    const { positions, failedVaults } = await resolvePositions(WALLET, network);
     expect(positions).toEqual([]);
-    expect(onVaultError).toHaveBeenCalledTimes(2);
+    expect(failedVaults).toEqual(["meridian-usdc", "meridian-eurc"]);
   });
 });

@@ -1444,6 +1444,7 @@ components:
       required:
         - vaults
         - recommendedVaultId
+        - recommendedVaultIds
         - updatedAt
         - cached
       properties:
@@ -1455,6 +1456,12 @@ components:
           type:
             - string
             - "null"
+        recommendedVaultIds:
+          type: object
+          additionalProperties:
+            type:
+              - string
+              - "null"
         updatedAt:
           type: string
           format: date-time
@@ -1473,6 +1480,12 @@ components:
           type: array
           items:
             type: object
+        incomplete:
+          type: boolean
+        failedVaults:
+          type: array
+          items:
+            type: string
     PositionHistoryResponse:
       type: object
       required:
