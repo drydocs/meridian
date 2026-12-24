@@ -26,6 +26,7 @@ import { DataFreshness } from "../ui/DataFreshness";
 import { Notice } from "../ui/Notice";
 import { ApyDial } from "../ui/ApyDial";
 import { ActivityHistory } from "./ActivityHistory";
+import { useActivityReconciler } from "../../hooks/useActivityReconciler";
 import type { LocalActivity } from "../../store/activity";
 
 // The review only opens when a deposit or withdrawal is built, so its code
@@ -100,6 +101,7 @@ export function VaultPanel() {
     awaitingMobileWallet,
     cancelPending,
   } = useVaultActions();
+  useActivityReconciler();
 
   const isTouchDevice =
     typeof window !== "undefined" &&
