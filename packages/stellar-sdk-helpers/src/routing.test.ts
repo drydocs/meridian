@@ -8,7 +8,7 @@ function vault(
   return {
     id: p.id ?? "v",
     protocol: (p.protocol ?? "meridian") as ApiVault["protocol"],
-    asset: "USDC",
+    asset: p.asset ?? "USDC",
     name: "n",
     label: "l",
     apy: p.apy ?? 5,
@@ -19,7 +19,7 @@ function vault(
 }
 
 describe("selectBestVault", () => {
-  const opts = { defindexConfigured: true };
+  const opts = { asset: "USDC", defindexConfigured: true };
 
   it("picks the highest-APY routable vault", () => {
     const best = selectBestVault(
@@ -100,9 +100,39 @@ describe("selectBestVault", () => {
   });
 
   it("breaks APY ties deterministically by vault id regardless of input order", () => {
-    const a = vault({ id: "meridian-eurc", protocol: "meridian", apy: 5 });
-    const b = vault({ id: "meridian-usdc", protocol: "meridian", apy: 5 });
-    expect(selectBestVault([a, b], opts)?.id).toBe("meridian-eurc");
-    expect(selectBestVault([b, a], opts)?.id).toBe("meridian-eurc");
+    const a = vault({ id: "meridian-usdc-a", protocol: "meridian", apy: 5 });
+    const b = vault({ id: "meridian-usdc-b", protocol: "meridian", apy: 5 });
+    expect(selectBestVault([a, b], opts)?.id).toBe("meridian-usdc-a");
+    expect(selectBestVault([b, a], opts)?.id).toBe("meridian-usdc-a");
+  });
+
+  it("never returns a EURC vault when selecting for USDC, even with higher APY", () => {
+    const best = selectBestVault(
+      [
+        vault({ id: "meridian-usdc", asset: "USDC", apy: 5 }),
+        vault({ id: "meridian-eurc", asset: "EURC", apy: 8 }),
+      ],
+      { asset: "USDC" }
+    );
+    expect(best?.id).toBe("meridian-usdc");
+  });
+
+  it("returns null for USDC when only EURC vaults exist", () => {
+    const best = selectBestVault(
+      [vault({ id: "meridian-eurc", asset: "EURC", apy: 8 })],
+      { asset: "USDC" }
+    );
+    expect(best).toBeNull();
+  });
+
+  it("selects the best EURC vault when asset is EURC", () => {
+    const best = selectBestVault(
+      [
+        vault({ id: "meridian-usdc", asset: "USDC", apy: 10 }),
+        vault({ id: "meridian-eurc", asset: "EURC", apy: 8 }),
+      ],
+      { asset: "EURC" }
+    );
+    expect(best?.id).toBe("meridian-eurc");
   });
 });

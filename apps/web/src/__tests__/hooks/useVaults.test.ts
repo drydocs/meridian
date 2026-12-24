@@ -44,10 +44,19 @@ const VAULTS = [
   },
 ];
 
-function response(over: Partial<{ recommendedVaultId: string | null }> = {}) {
+function response(
+  over: Partial<{
+    recommendedVaultId: string | null;
+    recommendedVaultIds: Record<string, string | null>;
+  }> = {}
+) {
   return {
     vaults: VAULTS,
     recommendedVaultId: "meridian-usdc" as string | null,
+    recommendedVaultIds: { USDC: "meridian-usdc" } as Record<
+      string,
+      string | null
+    >,
     updatedAt: "2026-09-30T12:00:00.000Z",
     cached: false,
     ...over,
@@ -87,6 +96,7 @@ describe("useVaults", () => {
     expect(result.current.data).toEqual({
       vaults: VAULTS,
       recommendedVaultId: "meridian-usdc",
+      recommendedVaultIds: { USDC: "meridian-usdc" },
     });
     expect(result.current.data).not.toHaveProperty("updatedAt");
     expect(result.current.data).not.toHaveProperty("cached");
@@ -94,13 +104,36 @@ describe("useVaults", () => {
   });
 
   it("passes through a null recommendation when nothing is routable", async () => {
-    getVaults.mockResolvedValue(response({ recommendedVaultId: null }));
+    getVaults.mockResolvedValue(
+      response({ recommendedVaultId: null, recommendedVaultIds: { USDC: null } })
+    );
     const { result } = setup();
 
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
 
     expect(result.current.data?.recommendedVaultId).toBeNull();
+    expect(result.current.data?.recommendedVaultIds).toEqual({ USDC: null });
     expect(result.current.data?.vaults).toHaveLength(2);
+  });
+
+  it("exposes per-asset recommendedVaultIds", async () => {
+    getVaults.mockResolvedValue(
+      response({
+        recommendedVaultId: "meridian-usdc",
+        recommendedVaultIds: {
+          USDC: "meridian-usdc",
+          EURC: "meridian-eurc",
+        },
+      })
+    );
+    const { result } = setup();
+
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+
+    expect(result.current.data?.recommendedVaultIds).toEqual({
+      USDC: "meridian-usdc",
+      EURC: "meridian-eurc",
+    });
   });
 
   it("surfaces the error once the single retry is exhausted", async () => {
@@ -159,6 +192,7 @@ describe("useVaults", () => {
     expect(client.getQueryData(["vaults"])).toEqual({
       vaults: VAULTS,
       recommendedVaultId: "meridian-usdc",
+      recommendedVaultIds: { USDC: "meridian-usdc" },
     });
     const query = client.getQueryCache().find({ queryKey: ["vaults"] });
     expect(query?.isStale()).toBe(false);
