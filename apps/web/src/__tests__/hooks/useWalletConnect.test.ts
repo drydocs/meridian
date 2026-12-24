@@ -55,7 +55,6 @@ beforeEach(() => {
   useWalletStore.setState({
     publicKey: null,
     connected: false,
-    network: "testnet",
   });
   useToastStore.setState({ toasts: [] });
   vi.clearAllMocks();

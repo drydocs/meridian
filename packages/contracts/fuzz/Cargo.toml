@@ -25,6 +25,9 @@ libfuzzer-sys = { version = "0.4", optional = true }
 meridian-vault = { path = "../vault", features = ["testutils"] }
 meridian-musdc-token = { path = "../musdc-token", features = ["testutils"] }
 meridian-blend-adapter = { path = "../blend-adapter" }
+# The fuzz fixture path-includes the integration tests' common.rs, which now
+# imports the deployable mock pool from this crate (#1621).
+meridian-mock-blend-pool = { path = "../mock-blend-pool" }
 soroban-sdk = { version = "22.0.0", features = ["testutils", "alloc"] }
 
 [[bin]]

@@ -17,7 +17,7 @@ import {
 } from "@meridian/shared";
 import { probeUpstashAlertStateStore } from "./alert-state";
 import { buildHorizonServer } from "./horizon";
-import { getRpcServer } from "./internal";
+import { createPooledRpcServer } from "./rpc-pool";
 import {
   consoleLogger,
   parseNonNegativeInt,
@@ -1318,7 +1318,7 @@ export async function runKeeperDoctor(
         };
 
     const server: KeeperDoctorRpcServer =
-      options.server ?? getRpcServer(network.rpcUrl, rpcTimeoutMs);
+      options.server ?? createPooledRpcServer(network, rpcTimeoutMs);
 
     let trackedUsers: number | undefined;
     const snapshotStoreCheckPromise = (async (): Promise<KeeperDoctorCheck> => {
@@ -1385,7 +1385,7 @@ export async function runKeeperDoctor(
   }
 
   const server: KeeperDoctorRpcServer =
-    options.server ?? getRpcServer(network.rpcUrl, rpcTimeoutMs);
+    options.server ?? createPooledRpcServer(network, rpcTimeoutMs);
   const simulate = options.simulate ?? simulateView;
   const networkKey = network.network === "mainnet" ? "mainnet" : "testnet";
   const pools = options.pools ?? KNOWN_POOLS[networkKey];
