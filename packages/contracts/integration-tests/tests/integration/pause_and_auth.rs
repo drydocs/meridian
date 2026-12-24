@@ -17,8 +17,8 @@ fn pause_blocks_deposits_but_never_withdrawals_or_transfers() {
     f.fund(&bob, usdc(1_000));
     f.deposit(&alice, usdc(100));
 
-    f.authorize_admin("set_paused", (true,));
-    f.vault.set_paused(&true);
+    f.authorize_admin("set_paused", (f.admin.clone(), true));
+    f.vault.set_paused(&f.admin, &true);
     assert!(f.vault.is_paused());
 
     // New deposits are refused with the typed error.
@@ -55,10 +55,10 @@ fn unpausing_reopens_deposits() {
     let alice = Address::generate(&f.env);
     f.fund(&alice, usdc(100));
 
-    f.authorize_admin("set_paused", (true,));
-    f.vault.set_paused(&true);
-    f.authorize_admin("set_paused", (false,));
-    f.vault.set_paused(&false);
+    f.authorize_admin("set_paused", (f.admin.clone(), true));
+    f.vault.set_paused(&f.admin, &true);
+    f.authorize_admin("set_paused", (f.admin.clone(), false));
+    f.vault.set_paused(&f.admin, &false);
 
     assert!(!f.vault.is_paused());
     assert_eq!(f.deposit(&alice, usdc(100)), usdc(100));
@@ -69,8 +69,14 @@ fn only_the_admin_can_pause() {
     let f = Fixture::new();
     let mallory = Address::generate(&f.env);
 
-    f.authorize(&mallory, &f.vault.address, "set_paused", (true,), &[]);
-    assert!(f.vault.try_set_paused(&true).is_err());
+    f.authorize(
+        &mallory,
+        &f.vault.address,
+        "set_paused",
+        (mallory.clone(), true),
+        &[],
+    );
+    assert!(f.vault.try_set_paused(&mallory, &true).is_err());
     assert!(!f.vault.is_paused());
 }
 
@@ -184,4 +190,64 @@ fn only_the_vault_can_drive_the_adapter() {
         &[],
     );
     assert!(f.venue.blend_adapter().try_deposit(&usdc(1)).is_err());
+}
+
+#[test]
+fn operator_can_pause_but_cannot_unpause_or_call_admin_only_methods() {
+    let f = Fixture::new();
+    let operator = Address::generate(&f.env);
+    let other = Address::generate(&f.env);
+
+    f.authorize_admin("set_operator", (operator.clone(),));
+    f.vault.set_operator(&operator);
+
+    // Operator can pause.
+    f.authorize(
+        &operator,
+        &f.vault.address,
+        "set_paused",
+        (operator.clone(), true),
+        &[],
+    );
+    f.vault.set_paused(&operator, &true);
+    assert!(f.vault.is_paused());
+
+    // Operator cannot unpause.
+    f.authorize(
+        &operator,
+        &f.vault.address,
+        "set_paused",
+        (operator.clone(), false),
+        &[],
+    );
+    assert!(f.vault.try_set_paused(&operator, &false).is_err());
+    assert!(f.vault.is_paused());
+
+    // Operator cannot transfer admin or change operator.
+    f.authorize(
+        &operator,
+        &f.vault.address,
+        "transfer_admin",
+        (other.clone(),),
+        &[],
+    );
+    assert!(f.vault.try_transfer_admin(&other).is_err());
+
+    f.authorize(
+        &operator,
+        &f.vault.address,
+        "set_operator",
+        (other.clone(),),
+        &[],
+    );
+    assert!(f.vault.try_set_operator(&other).is_err());
+
+    // Admin can still unpause and clear operator immediately.
+    f.authorize_admin("set_paused", (f.admin.clone(), false));
+    f.vault.set_paused(&f.admin, &false);
+    assert!(!f.vault.is_paused());
+
+    f.authorize_admin("clear_operator", ());
+    f.vault.clear_operator();
+    assert_eq!(f.vault.get_operator(), None);
 }

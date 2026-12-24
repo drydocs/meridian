@@ -8,18 +8,21 @@ import {
   Asset,
   Horizon,
   Operation,
+  SorobanDataBuilder,
   scValToNative,
   rpc,
   xdr,
 } from "@stellar/stellar-sdk";
 import type { StellarNetwork } from "./types";
-import { BASE_FEE, passphraseFor, getRpcServer } from "./internal";
+import { BASE_FEE, passphraseFor } from "./internal";
+import { readServer, withRpcWrite } from "./rpc-pool";
 import {
   withRetry,
   withRaceTimeout,
   USDC_ISSUER,
   MUSDC_ISSUER,
   CONTRACT_ADDRESSES,
+  VAULT_REGISTRY,
 } from "@meridian/shared";
 import { buildHorizonServer } from "./horizon";
 import { KNOWN_POOLS } from "./known-pools";
@@ -55,6 +58,132 @@ export class ContractSimulationError extends Error {
   ) {
     super(`Simulation failed: ${simErrorMessage(cause)}`);
     this.name = "ContractSimulationError";
+  }
+}
+
+/**
+ * The signed transaction's `maxTime` passed before the network could include
+ * it (`txTooLate`). It can never land, so it has to be rebuilt and re-signed.
+ */
+export class TransactionExpiredError extends Error {
+  readonly code = "TX_EXPIRED";
+
+  constructor(readonly resultCode = "txTooLate") {
+    super(`Transaction rejected at submission: ${resultCode}`);
+    this.name = "TransactionExpiredError";
+  }
+}
+
+/** The account's sequence number moved after the transaction was built. */
+export class StaleSequenceError extends Error {
+  readonly code = "TX_STALE";
+
+  constructor(readonly resultCode = "txBadSeq") {
+    super(`Transaction rejected at submission: ${resultCode}`);
+    this.name = "StaleSequenceError";
+  }
+}
+
+/**
+ * The inclusion fee was below what the network accepts right now
+ * (`txInsufficientFee`), or the RPC asked the caller to try again later, which
+ * it does when the fee is not competitive. A rebuilt transaction is priced
+ * from fresh fee statistics.
+ */
+export class InsufficientFeeError extends Error {
+  readonly code = "TX_FEE_TOO_LOW";
+
+  constructor(
+    message = "Transaction rejected at submission: txInsufficientFee",
+    readonly resultCode = "txInsufficientFee"
+  ) {
+    super(message);
+    this.name = "InsufficientFeeError";
+  }
+}
+
+/** The source account cannot cover the fee or reserve (`txInsufficientBalance`). */
+export class InsufficientXlmError extends Error {
+  readonly code = "TX_NO_XLM";
+
+  constructor(readonly resultCode = "txInsufficientBalance") {
+    super(`Transaction rejected at submission: ${resultCode}`);
+    this.name = "InsufficientXlmError";
+  }
+}
+
+/**
+ * The network included the transaction and it failed. `resultCode` is the
+ * decoded result: the host function result for a failed contract call (for
+ * example `invokeHostFunctionTrapped`), otherwise the transaction result code.
+ * Also raised for a submit-time rejection that has no more specific class.
+ */
+export class OnChainFailureError extends Error {
+  readonly code = "TX_FAILED";
+
+  constructor(
+    readonly hash: string | undefined,
+    readonly resultCode: string
+  ) {
+    super(
+      hash
+        ? `Transaction ${hash} failed on-chain: ${resultCode}`
+        : `Transaction rejected at submission: ${resultCode}`
+    );
+    this.name = "OnChainFailureError";
+  }
+}
+
+/**
+ * Decode a transaction result to the most specific code it carries: the
+ * invoke-host-function result for a failed contract call, else the top-level
+ * transaction result. Never throws on an unexpected XDR shape.
+ */
+export function describeResultCode(
+  result: xdr.TransactionResult | undefined
+): string {
+  try {
+    if (!result) return "unknown";
+    const outcome = result.result();
+    const top = outcome.switch().name;
+    if (top === "txFailed") {
+      const first = outcome.results()[0]?.tr();
+      if (first?.switch().name === "invokeHostFunction") {
+        return first.invokeHostFunctionResult().switch().name;
+      }
+    }
+    return top;
+  } catch {
+    return "unknown";
+  }
+}
+
+/**
+ * Turn a rejected `sendTransaction` response into a typed error, so callers
+ * can tell an expired transaction from a stale sequence, a low fee or an
+ * empty account instead of one generic failure.
+ */
+export function classifySendFailure(
+  res: rpc.Api.SendTransactionResponse
+): Error {
+  if (res.status === "TRY_AGAIN_LATER") {
+    return new InsufficientFeeError(
+      "Transaction could not be submitted yet (try again later)",
+      "TRY_AGAIN_LATER"
+    );
+  }
+  const resultCode = describeResultCode(res.errorResult);
+  switch (resultCode) {
+    case "txTooLate":
+      return new TransactionExpiredError(resultCode);
+    case "txBadSeq":
+      return new StaleSequenceError(resultCode);
+    case "txInsufficientFee":
+      return new InsufficientFeeError(undefined, resultCode);
+    case "txInsufficientBalance":
+      return new InsufficientXlmError(resultCode);
+    default:
+      return new OnChainFailureError(undefined, resultCode);
   }
 }
 
@@ -211,6 +340,78 @@ export async function simulateView(
   return scValToNative(sim.result.retval);
 }
 
+// Bounds on the inclusion fee, in stroops. The floor is the network minimum;
+// the ceiling (0.01 XLM) keeps a fee spike from making a saver transaction
+// expensive, since the saver signs whatever fee is built.
+const MIN_INCLUSION_FEE = Number(BASE_FEE);
+export const MAX_INCLUSION_FEE = 100_000;
+// How long to wait on fee statistics before falling back to the floor.
+const FEE_STATS_TIMEOUT_MS = 3_000;
+
+/**
+ * The inclusion fee for a user transaction, in stroops: the p90 Soroban
+ * inclusion fee from the network's recent fee statistics, held between
+ * `BASE_FEE` and `MAX_INCLUSION_FEE`. Falls back to `BASE_FEE` when the
+ * statistics cannot be read, so a fee lookup never blocks a build.
+ */
+export async function getInclusionFee(
+  network: StellarNetwork
+): Promise<string> {
+  try {
+    const stats = await readServer(
+      network,
+      (server) =>
+        withSorobanTimeout(() => server.getFeeStats(), FEE_STATS_TIMEOUT_MS),
+      { timeoutMs: 8_000 }
+    );
+    const p90 = Number(stats.sorobanInclusionFee.p90);
+    if (!Number.isFinite(p90)) return BASE_FEE;
+    return String(
+      Math.min(Math.max(Math.ceil(p90), MIN_INCLUSION_FEE), MAX_INCLUSION_FEE)
+    );
+  } catch {
+    return BASE_FEE;
+  }
+}
+
+// Headroom added to the simulated resources and resource fee. A simulation is
+// a snapshot, so the ledger can move before the transaction is applied.
+const RESOURCE_PADDING_NUMERATOR = 115n;
+const RESOURCE_PADDING_DENOMINATOR = 100n;
+const MAX_UINT32 = 4_294_967_295n;
+
+function padUp(value: bigint): bigint {
+  return (
+    (value * RESOURCE_PADDING_NUMERATOR + RESOURCE_PADDING_DENOMINATOR - 1n) /
+    RESOURCE_PADDING_DENOMINATOR
+  );
+}
+
+/**
+ * Returns the simulation with its instructions, resource fee and minimum
+ * resource fee raised by 15%. `assembleTransaction` takes no options for this,
+ * so the padding is applied to the simulation it is given.
+ */
+export function padSimulation<
+  T extends rpc.Api.SimulateTransactionSuccessResponse,
+>(sim: T): T {
+  const data = sim.transactionData.build();
+  const resources = data.resources();
+  const instructions = padUp(BigInt(resources.instructions()));
+  const padded = new SorobanDataBuilder(data)
+    .setResources(
+      Number(instructions > MAX_UINT32 ? MAX_UINT32 : instructions),
+      resources.diskReadBytes(),
+      resources.writeBytes()
+    )
+    .setResourceFee(padUp(data.resourceFee().toBigInt()));
+  return {
+    ...sim,
+    transactionData: padded,
+    minResourceFee: padUp(BigInt(sim.minResourceFee)).toString(),
+  };
+}
+
 /**
  * Like {@link simulateView}, but also returns the events the simulation
  * emitted, so a caller can read values the contract publishes rather than
@@ -252,24 +453,108 @@ export async function simulateContractCall(
   };
 }
 
+export interface RestorePreambleLike {
+  minResourceFee: string;
+  transactionData: {
+    build(): xdr.SorobanTransactionData;
+  };
+}
+
+export interface PrepareSorobanTxOptions {
+  /**
+   * Optional callback invoked when simulation reports archived entries via
+   * `restorePreamble`. Callers that can sign and submit a restore transaction
+   * (such as wallets or automated clients) submit `restoreXdr` here and wait
+   * for confirmation, after which the builder reloads the account, re-simulates,
+   * and returns the prepared original call.
+   */
+  submitRestore?: (restoreXdr: string) => Promise<void>;
+}
+
+export interface PreparedSorobanTx {
+  xdr: string;
+  fee: string;
+  restoreRequired?: boolean;
+  restoreXdr?: string;
+  restoreFee?: string;
+}
+
+export interface PreparedSorobanTxWithResult extends PreparedSorobanTx {
+  simulationResult: string;
+}
+
+/**
+ * Extracts `restorePreamble` from a Soroban simulation response when the
+ * network reports archived entries that must be restored before execution.
+ */
+export function getRestorePreamble(
+  sim: unknown
+): RestorePreambleLike | undefined {
+  if (!sim || typeof sim !== "object") return undefined;
+  const candidate = (sim as { restorePreamble?: unknown }).restorePreamble;
+  if (!candidate || typeof candidate !== "object") return undefined;
+  const preamble = candidate as Partial<RestorePreambleLike>;
+  if (
+    typeof preamble.minResourceFee !== "string" ||
+    !preamble.transactionData ||
+    typeof preamble.transactionData.build !== "function"
+  ) {
+    return undefined;
+  }
+  return preamble as RestorePreambleLike;
+}
+
+/**
+ * Builds an unsigned `RestoreFootprint` transaction from a simulation's
+ * `restorePreamble`.
+ */
+export function buildRestoreFootprintTx(
+  account: Account,
+  passphrase: string,
+  restorePreamble: RestorePreambleLike,
+  baseFee: string = BASE_FEE
+): Transaction {
+  const totalFee = (
+    BigInt(baseFee) + BigInt(restorePreamble.minResourceFee)
+  ).toString();
+  return new TransactionBuilder(account, {
+    fee: totalFee,
+    networkPassphrase: passphrase,
+  })
+    .addOperation(Operation.restoreFootprint({}))
+    .setSorobanData(restorePreamble.transactionData.build())
+    .setTimeout(300)
+    .build();
+}
+
 /**
  * Fetch the caller's account, simulate the operation to obtain the resource
  * footprint and fee, assemble the transaction, and return the unsigned XDR
- * and total transaction fee, including the inclusion fee. Throws if
- * simulation fails.
+ * and total transaction fee, including the inclusion fee. When simulation
+ * reports archived entries via `restorePreamble`, builds a `RestoreFootprint`
+ * transaction first (submitting it via `options.submitRestore` when provided
+ * and then re-simulating the original call). Throws if simulation fails.
  */
 export async function prepareSorobanTx(
   network: StellarNetwork,
   caller: string,
-  op: xdr.Operation
-): Promise<{ xdr: string; fee: string }> {
-  const { xdr: preparedXdr, fee } = await prepareSorobanTxInternal(
-    network,
-    caller,
-    op,
-    false
-  );
-  return { xdr: preparedXdr, fee };
+  op: xdr.Operation,
+  options?: PrepareSorobanTxOptions
+): Promise<PreparedSorobanTx> {
+  const {
+    xdr: preparedXdr,
+    fee,
+    restoreRequired,
+    restoreXdr,
+    restoreFee,
+  } = await prepareSorobanTxInternal(network, caller, op, false, options);
+  return {
+    xdr: preparedXdr,
+    fee,
+    ...(restoreRequired !== undefined && { restoreRequired }),
+    ...(restoreXdr !== undefined && { restoreXdr }),
+    ...(restoreFee !== undefined && { restoreFee }),
+  };
 }
 
 /**
@@ -280,41 +565,71 @@ export async function prepareSorobanTx(
 export async function prepareSorobanTxWithResult(
   network: StellarNetwork,
   caller: string,
-  op: xdr.Operation
-): Promise<{ xdr: string; fee: string; simulationResult: string }> {
+  op: xdr.Operation,
+  options?: PrepareSorobanTxOptions
+): Promise<PreparedSorobanTxWithResult> {
   const {
     xdr: preparedXdr,
     fee,
     simulationResult,
-  } = await prepareSorobanTxInternal(network, caller, op, true);
+    restoreRequired,
+    restoreXdr,
+    restoreFee,
+  } = await prepareSorobanTxInternal(network, caller, op, true, options);
   if (simulationResult === undefined) {
     throw new Error("Transaction simulation returned no numeric result");
   }
-  return { xdr: preparedXdr, fee, simulationResult };
+  return {
+    xdr: preparedXdr,
+    fee,
+    simulationResult,
+    ...(restoreRequired !== undefined && { restoreRequired }),
+    ...(restoreXdr !== undefined && { restoreXdr }),
+    ...(restoreFee !== undefined && { restoreFee }),
+  };
 }
 
 async function prepareSorobanTxInternal(
   network: StellarNetwork,
   caller: string,
   op: xdr.Operation,
-  includeSimulationResult: boolean
-): Promise<{ xdr: string; fee: string; simulationResult?: string }> {
+  includeSimulationResult: boolean,
+  options?: PrepareSorobanTxOptions
+): Promise<PreparedSorobanTx & { simulationResult?: string }> {
   const passphrase = passphraseFor(network);
-  const server = getRpcServer(network.rpcUrl, 8_000);
-  const account = await withRetry(
-    () => withSorobanTimeout(() => server.getAccount(caller)),
-    3,
-    200,
-    (err) => !(err instanceof SorobanTimeoutError)
-  );
-  const tx = new TransactionBuilder(account, {
-    fee: BASE_FEE,
+  const loadAccount = () =>
+    withRetry(
+      () =>
+        readServer(
+          network,
+          (server) => withSorobanTimeout(() => server.getAccount(caller)),
+          { timeoutMs: 8_000 }
+        ),
+      3,
+      200,
+      (err) => !(err instanceof SorobanTimeoutError)
+    );
+  const simulate = (candidate: Transaction) =>
+    readServer(
+      network,
+      (server) =>
+        withSorobanTimeout(() => server.simulateTransaction(candidate)),
+      { timeoutMs: 8_000 }
+    );
+
+  const [initialAccount, inclusionFee] = await Promise.all([
+    loadAccount(),
+    getInclusionFee(network),
+  ]);
+  let account = initialAccount;
+  let tx = new TransactionBuilder(account, {
+    fee: inclusionFee,
     networkPassphrase: passphrase,
   })
     .addOperation(op)
     .setTimeout(300)
     .build();
-  const sim = await withSorobanTimeout(() => server.simulateTransaction(tx));
+  let sim = await simulate(tx);
   if (rpc.Api.isSimulationError(sim)) {
     const code = leadingContractErrorCode(sim.error);
     if (code !== undefined && VAULT_CONTRACT_ERROR_MESSAGES[code]) {
@@ -326,6 +641,51 @@ async function prepareSorobanTxInternal(
     error.cause = sim.error;
     throw error;
   }
+
+  const restorePreamble = getRestorePreamble(sim);
+  if (restorePreamble) {
+    const restoreTx = buildRestoreFootprintTx(
+      account,
+      passphrase,
+      restorePreamble
+    );
+    const restoreXdr = restoreTx.toEnvelope().toXDR("base64");
+    const restoreFee = restoreTx.fee;
+
+    if (options?.submitRestore) {
+      await options.submitRestore(restoreXdr);
+      account = await loadAccount();
+      tx = new TransactionBuilder(account, {
+        fee: inclusionFee,
+        networkPassphrase: passphrase,
+      })
+        .addOperation(op)
+        .setTimeout(300)
+        .build();
+      sim = await simulate(tx);
+      if (rpc.Api.isSimulationError(sim)) {
+        const code = leadingContractErrorCode(sim.error);
+        if (code !== undefined && VAULT_CONTRACT_ERROR_MESSAGES[code]) {
+          throw new ContractSimulationError(code, sim.error);
+        }
+        const error = new Error(
+          `Simulation failed: ${simErrorMessage(sim.error)}`
+        ) as Error & { cause?: unknown };
+        error.cause = sim.error;
+        throw error;
+      }
+    } else {
+      return {
+        xdr: restoreXdr,
+        fee: restoreFee,
+        restoreRequired: true,
+        restoreXdr,
+        restoreFee,
+        ...(includeSimulationResult ? { simulationResult: "0" } : {}),
+      };
+    }
+  }
+
   const simulatedValue = includeSimulationResult
     ? rpc.Api.isSimulationSuccess(sim) && sim.result
       ? scValToNative(sim.result.retval)
@@ -334,7 +694,7 @@ async function prepareSorobanTxInternal(
   if (includeSimulationResult && typeof simulatedValue !== "bigint") {
     throw new Error("Transaction simulation returned an unexpected result");
   }
-  const prepared = rpc.assembleTransaction(tx, sim).build();
+  const prepared = rpc.assembleTransaction(tx, padSimulation(sim)).build();
   return {
     xdr: prepared.toEnvelope().toXDR("base64"),
     fee: prepared.fee,
@@ -376,7 +736,7 @@ export async function buildAddTrustlineTx(
     throw new Error("All required trustlines already exist");
 
   const builder = new TransactionBuilder(account, {
-    fee: BASE_FEE,
+    fee: await getInclusionFee(network),
     networkPassphrase: passphrase,
   });
   for (const op of ops) builder.addOperation(op);
@@ -444,7 +804,7 @@ export async function waitForTransaction(
     }
     if (res.status === rpc.Api.GetTransactionStatus.SUCCESS) return res;
     if (res.status === rpc.Api.GetTransactionStatus.FAILED) {
-      throw new Error(`Transaction ${hash} failed on-chain`);
+      throw new OnChainFailureError(hash, describeResultCode(res.resultXdr));
     }
     // NOT_FOUND: still propagating; keep polling until the deadline.
     if (now() >= deadline) {
@@ -542,7 +902,9 @@ function allowedContractIds(network: StellarNetwork): Set<string> {
   };
   add(addresses.blend.pool);
   add(addresses.defindex.vault);
-  add(addresses.vault);
+  for (const entry of Object.values(VAULT_REGISTRY[key])) {
+    add(entry?.vault);
+  }
   for (const pool of Object.values(KNOWN_POOLS[key])) {
     add(pool.contractId);
   }
@@ -600,6 +962,10 @@ export function assertSubmittable(
           "Transaction establishes a trustline to an unrecognised issuer"
         );
       }
+    } else if (op.type === "restoreFootprint") {
+      // Permitted so callers can restore archived contract/position entries
+      // before submitting a deposit or withdraw transaction.
+      continue;
     } else {
       throw new Error(
         `Transaction contains a disallowed operation type: ${op.type}`
@@ -621,7 +987,6 @@ export async function submitTx(
   opts: ConfirmOptions = {}
 ): Promise<SubmitResult> {
   const passphrase = passphraseFor(network);
-  const server = getRpcServer(network.rpcUrl, 8_000);
   let tx: Transaction | FeeBumpTransaction;
   try {
     tx = TransactionBuilder.fromXDR(signedXdr, passphrase);
@@ -631,22 +996,21 @@ export async function submitTx(
   assertSubmittable(tx, network);
   const transactionHash = tx.hash().toString("hex");
 
-  let sent: Awaited<ReturnType<typeof server.sendTransaction>>;
+  let sent: rpc.Api.SendTransactionResponse;
   try {
-    sent = await withSorobanTimeout(() => server.sendTransaction(tx));
+    sent = await withRpcWrite(
+      network,
+      (server) => withSorobanTimeout(() => server.sendTransaction(tx)),
+      { timeoutMs: 8_000, allowFailover: false }
+    );
   } catch (err) {
     if (err instanceof SorobanTimeoutError) {
       throw new TransactionOutcomeUnknownError(transactionHash);
     }
     throw err;
   }
-  if (sent.status === "ERROR") {
-    throw new Error(
-      `Transaction rejected at submission: ${describeSendError(sent)}`
-    );
-  }
-  if (sent.status === "TRY_AGAIN_LATER") {
-    throw new Error("Transaction could not be submitted yet (try again later)");
+  if (sent.status === "ERROR" || sent.status === "TRY_AGAIN_LATER") {
+    throw classifySendFailure(sent);
   }
 
   // PENDING or DUPLICATE means the RPC accepted the hash. API callers can
@@ -654,8 +1018,40 @@ export async function submitTx(
   if (opts.waitForConfirmation === false) {
     return { hash: sent.hash || transactionHash, status: "PENDING" };
   }
-  const confirmed = await waitForTransaction(server, sent.hash, opts);
+  const reader: TransactionReader = {
+    getTransaction: (hash) =>
+      readServer(network, (server) => server.getTransaction(hash), {
+        timeoutMs: 8_000,
+      }),
+  };
+  const confirmed = await waitForTransaction(reader, sent.hash, opts);
   return { hash: sent.hash, status: "SUCCESS", ledger: confirmed.ledger };
+}
+
+export type TxLookupStatus = "SUCCESS" | "FAILED" | "NOT_FOUND";
+
+export interface TxStatusResult {
+  status: TxLookupStatus;
+  hash: string;
+}
+
+/**
+ * Looks up a previously submitted transaction on Soroban RPC by its 64-char
+ * hex hash and returns its current status (`SUCCESS`, `FAILED`, or `NOT_FOUND`).
+ */
+export async function getTxStatus(
+  hash: string,
+  network: StellarNetwork
+): Promise<TxStatusResult> {
+  const res = await readServer(
+    network,
+    (server) => withSorobanTimeout(() => server.getTransaction(hash)),
+    { timeoutMs: 8_000 }
+  );
+  const rawStatus = res?.status;
+  const status: TxLookupStatus =
+    rawStatus === "SUCCESS" || rawStatus === "FAILED" ? rawStatus : "NOT_FOUND";
+  return { status, hash };
 }
 
 // A faucet grant well above anything a real testnet request would need.

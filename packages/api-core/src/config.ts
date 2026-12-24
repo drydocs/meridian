@@ -1,6 +1,7 @@
 import {
   APP_ADDRESSES,
   APP_NETWORK,
+  APP_VAULTS,
   MUSDC_ISSUER,
   SUPPORTED_STABLECOINS,
   isDefindexConfigured,
@@ -61,10 +62,13 @@ export async function handleGetConfig(): Promise<RouteResult> {
   let activeAdapter: ActiveAdapterInfo | null = null;
   let adapterError: unknown;
 
-  if (APP_ADDRESSES.vault) {
+  const usdcVault = APP_VAULTS.USDC;
+  const vaultAddress = usdcVault?.vault ?? "";
+
+  if (vaultAddress) {
     try {
       const state = await fetchCoordinatorState({
-        contractId: APP_ADDRESSES.vault,
+        contractId: vaultAddress,
         network: APP_NETWORK,
       });
       activeAdapter = {
@@ -80,10 +84,10 @@ export async function handleGetConfig(): Promise<RouteResult> {
     network: APP_NETWORK.network,
     passphrase: APP_NETWORK.passphrase,
     contracts: {
-      vault: APP_ADDRESSES.vault,
-      usdc: APP_ADDRESSES.usdc,
-      musdc: APP_ADDRESSES.musdc,
-      eurc: APP_ADDRESSES.eurc,
+      vault: vaultAddress,
+      usdc: APP_ADDRESSES.assets.usdc,
+      musdc: usdcVault?.shareToken ?? "",
+      eurc: APP_ADDRESSES.assets.eurc,
       blendPool: APP_ADDRESSES.blend.pool,
       defindexVault,
       defindexFactory: APP_ADDRESSES.defindex.factory || null,
