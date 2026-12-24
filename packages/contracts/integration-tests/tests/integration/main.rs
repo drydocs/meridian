@@ -9,9 +9,11 @@
 mod common;
 
 mod burn;
+mod defindex;
 mod deposit_withdraw;
 mod fees;
 mod migration;
+mod migration_cross_protocol;
 mod multi_user;
 mod pause_and_auth;
 mod previews;

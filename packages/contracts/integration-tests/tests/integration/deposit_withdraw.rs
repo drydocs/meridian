@@ -21,14 +21,14 @@ fn deposit_flows_through_vault_adapter_and_pool() {
     // USDC went from Alice straight to the pool, via the adapter's
     // `authorize_as_current_contract` pre-auth of the pool's nested transfer.
     assert_eq!(f.usdc_balance(&alice), usdc(900));
-    assert_eq!(f.usdc_balance(&f.venue.adapter.address), 0);
+    assert_eq!(f.usdc_balance(f.venue.adapter_address()), 0);
     assert_eq!(f.usdc_balance(&f.vault.address), 0);
-    assert_eq!(f.usdc_balance(&f.venue.pool.address), usdc(100));
+    assert_eq!(f.usdc_balance(f.venue.pool_address()), usdc(100));
 
     // The pool credits bTokens at par; adapter and vault agree on the value.
-    assert_eq!(f.venue.pool.collateral(), usdc(100));
-    assert_eq!(f.venue.adapter.total_shares(), usdc(100));
-    assert_eq!(f.venue.adapter.total_assets(), usdc(100));
+    assert_eq!(f.venue.blend_pool().collateral(), usdc(100));
+    assert_eq!(f.venue.total_shares(), usdc(100));
+    assert_eq!(f.venue.total_assets(), usdc(100));
     assert_eq!(f.vault.get_total_assets(), usdc(100));
 
     // Cost basis and entry time.
@@ -69,9 +69,9 @@ fn full_withdraw_without_yield_returns_principal_and_clears_the_position() {
     assert_eq!(f.musdc_balance(&f.treasury), 0);
 
     // The pool and adapter are drained and agree.
-    assert_eq!(f.venue.pool.collateral(), 0);
-    assert_eq!(f.usdc_balance(&f.venue.pool.address), 0);
-    assert_eq!(f.venue.adapter.total_assets(), 0);
+    assert_eq!(f.venue.blend_pool().collateral(), 0);
+    assert_eq!(f.usdc_balance(f.venue.pool_address()), 0);
+    assert_eq!(f.venue.total_assets(), 0);
     assert_eq!(f.usdc_balance(&f.vault.address), 0);
 
     // A full exit clears cost basis and entry time.
@@ -94,8 +94,8 @@ fn partial_withdraw_retires_basis_pro_rata_and_keeps_entry_time() {
     assert_eq!(f.vault.get_principal(&alice), usdc(60));
     assert_eq!(f.vault.get_entry_time(&alice), START_TIME);
     assert_eq!(f.vault.get_total_shares(), usdc(60));
-    assert_eq!(f.venue.pool.collateral(), usdc(60));
-    assert_eq!(f.usdc_balance(&f.venue.pool.address), usdc(60));
+    assert_eq!(f.venue.blend_pool().collateral(), usdc(60));
+    assert_eq!(f.usdc_balance(f.venue.pool_address()), usdc(60));
 }
 
 #[test]
@@ -138,7 +138,7 @@ fn withdrawing_more_shares_than_held_is_rejected() {
         Err(Ok(meridian_vault::ContractError::InsufficientShares))
     );
     assert_eq!(f.musdc_balance(&alice), usdc(100));
-    assert_eq!(f.venue.pool.collateral(), usdc(200));
+    assert_eq!(f.venue.blend_pool().collateral(), usdc(200));
 }
 
 #[test]
@@ -157,8 +157,8 @@ fn withdraw_assets_without_yield_redeems_exact_usdc_and_updates_position() {
     assert_eq!(f.vault.get_principal(&alice), usdc(60));
     assert_eq!(f.vault.get_entry_time(&alice), START_TIME);
     assert_eq!(f.vault.get_total_shares(), usdc(60));
-    assert_eq!(f.venue.pool.collateral(), usdc(60));
-    assert_eq!(f.usdc_balance(&f.venue.pool.address), usdc(60));
+    assert_eq!(f.venue.blend_pool().collateral(), usdc(60));
+    assert_eq!(f.usdc_balance(f.venue.pool_address()), usdc(60));
 }
 
 #[test]
@@ -194,7 +194,7 @@ fn adapter_liquidity_preflight_blocks_illiquid_withdrawals_end_to_end() {
     // Simulate borrowers drawing 70 USDC from the Blend pool (30 USDC left liquid).
     f.env.mock_all_auths();
     soroban_sdk::token::TokenClient::new(&f.env, &f.usdc).transfer(
-        &f.venue.pool.address,
+        f.venue.pool_address(),
         &borrower,
         &usdc(70),
     );
@@ -229,7 +229,7 @@ fn adapter_liquidity_preflight_blocks_illiquid_withdrawals_end_to_end() {
     // Drain the remaining 5 USDC so pool liquidity hits zero.
     f.env.mock_all_auths();
     soroban_sdk::token::TokenClient::new(&f.env, &f.usdc).transfer(
-        &f.venue.pool.address,
+        f.venue.pool_address(),
         &borrower,
         &usdc(5),
     );

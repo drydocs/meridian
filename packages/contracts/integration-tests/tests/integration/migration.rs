@@ -23,7 +23,7 @@ fn migration_moves_the_whole_position_after_the_full_timelock() {
     );
     f.vault.begin_migration(&f.admin, &new.adapter.address);
     let snapshot = f.vault.get_migration_snapshot();
-    assert_eq!(snapshot.adapter, new.adapter.address);
+    assert_eq!(snapshot.adapter, *new.adapter_address());
     assert_eq!(snapshot.total_assets, 0);
 
     // Immediately and one ledger short of the gap: still locked.
@@ -46,7 +46,7 @@ fn migration_moves_the_whole_position_after_the_full_timelock() {
             .try_migrate_adapter(&f.admin, &new.adapter.address, &50),
         Err(Ok(ContractError::MigrationCooldownNotMet))
     );
-    assert_eq!(f.vault.get_adapter(), old.adapter.address);
+    assert_eq!(f.vault.get_adapter(), *old.adapter_address());
 
     // At exactly the gap it goes through.
     f.advance_ledgers(1);
@@ -57,15 +57,15 @@ fn migration_moves_the_whole_position_after_the_full_timelock() {
     f.vault.migrate_adapter(&f.admin, &new.adapter.address, &50);
 
     // The vault now routes to the new adapter and the old venue is empty.
-    assert_eq!(f.vault.get_adapter(), new.adapter.address);
-    assert_eq!(old.pool.collateral(), 0);
-    assert_eq!(f.usdc_balance(&old.pool.address), 0);
-    assert_eq!(f.usdc_balance(&old.adapter.address), 0);
+    assert_eq!(f.vault.get_adapter(), *new.adapter_address());
+    assert_eq!(old.blend_pool().collateral(), 0);
+    assert_eq!(f.usdc_balance(old.pool_address()), 0);
+    assert_eq!(f.usdc_balance(old.adapter_address()), 0);
 
     // All 105 (principal plus yield) landed at the new venue, at par.
-    assert_eq!(new.pool.collateral(), usdc(105));
-    assert_eq!(f.usdc_balance(&new.pool.address), usdc(105));
-    assert_eq!(new.adapter.total_assets(), usdc(105));
+    assert_eq!(new.blend_pool().collateral(), usdc(105));
+    assert_eq!(f.usdc_balance(new.pool_address()), usdc(105));
+    assert_eq!(new.total_assets(), usdc(105));
     assert_eq!(f.vault.get_total_assets(), usdc(105));
     assert_eq!(f.usdc_balance(&f.vault.address), 0);
 
@@ -102,13 +102,13 @@ fn users_deposit_and_withdraw_against_the_new_adapter_after_migrating() {
     // A new deposit lands on the new adapter, priced at the migrated par.
     let bob_shares = f.deposit_into(&new, &bob, usdc(50));
     assert_eq!(bob_shares, usdc(50));
-    assert_eq!(new.pool.collateral(), usdc(150));
+    assert_eq!(new.blend_pool().collateral(), usdc(150));
     assert_eq!(f.vault.get_total_assets(), usdc(150));
 
     // Both can exit in full, Alice from a position that began at the old pool.
     assert_eq!(f.withdraw(&alice, usdc(100)), usdc(100));
     assert_eq!(f.withdraw(&bob, usdc(50)), usdc(50));
-    assert_eq!(new.pool.collateral(), 0);
+    assert_eq!(new.blend_pool().collateral(), 0);
 }
 
 #[test]
@@ -158,7 +158,7 @@ fn a_snapshot_for_one_adapter_cannot_authorize_migrating_to_another() {
             .try_migrate_adapter(&f.admin, &other.adapter.address, &0),
         Err(Ok(ContractError::MigrationNotInitialized))
     );
-    assert_eq!(f.vault.get_adapter(), f.venue.adapter.address);
+    assert_eq!(f.vault.get_adapter(), *f.venue.adapter_address());
 }
 
 #[test]
@@ -219,7 +219,7 @@ fn only_the_admin_can_begin_or_complete_a_migration() {
         .vault
         .try_migrate_adapter(&alice, &new.adapter.address, &0)
         .is_err());
-    assert_eq!(f.vault.get_adapter(), f.venue.adapter.address);
+    assert_eq!(f.vault.get_adapter(), *f.venue.adapter_address());
 }
 
 #[test]

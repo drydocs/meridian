@@ -81,7 +81,7 @@ fn one_users_exit_does_not_disturb_another_users_position() {
         crate::common::START_TIME + 3_000
     );
     assert_eq!(f.vault.get_total_shares(), usdc(200));
-    assert_eq!(f.venue.pool.collateral(), usdc(200));
+    assert_eq!(f.venue.blend_pool().collateral(), usdc(200));
     // Bob can still exit in full.
     assert_eq!(f.withdraw(&bob, usdc(200)), usdc(200));
 }

@@ -11,3 +11,5 @@
 //! `MockAdapter`, and the mUSDC tests stand in a `MockVault`, so no other test
 //! exercises the real contracts' wiring, authorization trees and the mUSDC
 //! transfer callback into the vault together.
+
+pub mod mock_defindex;

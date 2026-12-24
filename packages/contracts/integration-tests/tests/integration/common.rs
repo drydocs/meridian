@@ -25,10 +25,81 @@ pub const START_TIME: u64 = 1_000_000;
 // Fixture
 // ---------------------------------------------------------------------------
 
-/// A pool plus the real adapter wired to it.
-pub struct Venue {
-    pub pool: MockBlendPoolClient<'static>,
-    pub adapter: MeridianBlendAdapterClient<'static>,
+/// A yield venue plus the real adapter wired to it.
+pub enum Venue {
+    Blend {
+        pool: MockBlendPoolClient<'static>,
+        adapter: MeridianBlendAdapterClient<'static>,
+    },
+    Defindex {
+        vault: MockDefindexVaultClient<'static>,
+        adapter: MeridianDefindexAdapterClient<'static>,
+    },
+}
+
+impl Venue {
+    pub fn adapter_address(&self) -> &Address {
+        match self {
+            Venue::Blend { adapter, .. } => &adapter.address,
+            Venue::Defindex { adapter, .. } => &adapter.address,
+        }
+    }
+
+    pub fn pool_address(&self) -> &Address {
+        match self {
+            Venue::Blend { pool, .. } => &pool.address,
+            Venue::Defindex { vault, .. } => &vault.address,
+        }
+    }
+
+    pub fn total_shares(&self) -> i128 {
+        match self {
+            Venue::Blend { adapter, .. } => adapter.total_shares(),
+            Venue::Defindex { adapter, .. } => adapter.total_shares(),
+        }
+    }
+
+    pub fn total_assets(&self) -> i128 {
+        match self {
+            Venue::Blend { adapter, .. } => adapter.total_assets(),
+            Venue::Defindex { adapter, .. } => adapter.total_assets(),
+        }
+    }
+
+    pub fn refresh(&self) {
+        match self {
+            Venue::Blend { adapter, .. } => adapter.refresh(),
+            Venue::Defindex { adapter, .. } => adapter.refresh(),
+        }
+    }
+
+    pub fn blend_pool(&self) -> &MockBlendPoolClient<'static> {
+        match self {
+            Venue::Blend { pool, .. } => pool,
+            Venue::Defindex { .. } => panic!("expected Blend venue"),
+        }
+    }
+
+    pub fn blend_adapter(&self) -> &MeridianBlendAdapterClient<'static> {
+        match self {
+            Venue::Blend { adapter, .. } => adapter,
+            Venue::Defindex { .. } => panic!("expected Blend venue"),
+        }
+    }
+
+    pub fn defindex_vault(&self) -> &MockDefindexVaultClient<'static> {
+        match self {
+            Venue::Defindex { vault, .. } => vault,
+            Venue::Blend { .. } => panic!("expected Defindex venue"),
+        }
+    }
+
+    pub fn defindex_adapter(&self) -> &MeridianDefindexAdapterClient<'static> {
+        match self {
+            Venue::Defindex { adapter, .. } => adapter,
+            Venue::Blend { .. } => panic!("expected Defindex venue"),
+        }
+    }
 }
 
 pub struct Fixture {
@@ -47,9 +118,20 @@ pub struct Fixture {
 }
 
 impl Fixture {
-    /// Registers and wires the full system, then switches the environment to
-    /// enforcing authorization: nothing after `new()` is implicitly authorized.
+    /// Registers and wires the full system with a Blend venue, then switches
+    /// the environment to enforcing authorization: nothing after `new()` is
+    /// implicitly authorized.
     pub fn new() -> Self {
+        Self::new_with_venue(Self::register_venue)
+    }
+
+    /// Registers and wires the full system with a DeFindex venue, then
+    /// switches the environment to enforcing authorization.
+    pub fn new_defindex() -> Self {
+        Self::new_with_venue(Self::register_defindex_venue)
+    }
+
+    fn new_with_venue(register: fn(&Env, &Address, &Address) -> Venue) -> Self {
         let env = Env::default();
         // Registration needs the vault admin's constructor auth; mocked only
         // for setup and replaced by `set_auths(&[])` below.
@@ -75,7 +157,7 @@ impl Fixture {
         let vault_id = Address::generate(&env);
         let musdc_id = Address::generate(&env);
 
-        let venue = Self::register_venue(&env, &vault_id, &usdc);
+        let venue = register(&env, &vault_id, &usdc);
 
         env.register_at(
             &musdc_id,
@@ -94,7 +176,7 @@ impl Fixture {
                 admin.clone(),
                 usdc.clone(),
                 musdc_id.clone(),
-                venue.adapter.address.clone(),
+                venue.adapter_address().clone(),
                 treasury.clone(),
             ),
         );
@@ -114,7 +196,7 @@ impl Fixture {
         }
     }
 
-    /// Registers a fresh mock pool and a real adapter pointing at it.
+    /// Registers a fresh mock Blend pool and a real Blend adapter pointing at it.
     pub fn register_venue(env: &Env, vault: &Address, usdc: &Address) -> Venue {
         let pool_id = env.register(MockBlendPool, ());
         let pool = MockBlendPoolClient::new(env, &pool_id);
@@ -123,15 +205,35 @@ impl Fixture {
             MeridianBlendAdapter,
             (vault.clone(), pool_id.clone(), usdc.clone()),
         );
-        Venue {
+        Venue::Blend {
             pool,
             adapter: MeridianBlendAdapterClient::new(env, &adapter_id),
         }
     }
 
-    /// A second venue for migration tests, wired to this fixture's vault.
+    /// Registers a fresh mock DeFindex vault and a real DeFindex adapter pointing at it.
+    pub fn register_defindex_venue(env: &Env, vault: &Address, usdc: &Address) -> Venue {
+        let dfx_id = env.register(MockDefindexVault, ());
+        let dfx = MockDefindexVaultClient::new(env, &dfx_id);
+        dfx.initialize(usdc);
+        let adapter_id = env.register(
+            MeridianDefindexAdapter,
+            (vault.clone(), dfx_id.clone(), usdc.clone()),
+        );
+        Venue::Defindex {
+            vault: dfx,
+            adapter: MeridianDefindexAdapterClient::new(env, &adapter_id),
+        }
+    }
+
+    /// A second Blend venue for migration tests, wired to this fixture's vault.
     pub fn new_venue(&self) -> Venue {
         Self::register_venue(&self.env, &self.vault.address, &self.usdc)
+    }
+
+    /// A DeFindex venue for migration tests, wired to this fixture's vault.
+    pub fn new_defindex_venue(&self) -> Venue {
+        Self::register_defindex_venue(&self.env, &self.vault.address, &self.usdc)
     }
 
     // -- clients ------------------------------------------------------------
@@ -226,7 +328,7 @@ impl Fixture {
             &[MockAuthInvoke {
                 contract: &self.usdc,
                 fn_name: "transfer",
-                args: (user.clone(), venue.adapter.address.clone(), amount).into_val(&self.env),
+                args: (user.clone(), venue.adapter_address().clone(), amount).into_val(&self.env),
                 sub_invokes: &[],
             }],
         );
@@ -274,10 +376,10 @@ impl Fixture {
     /// Computes minimal shares needed for an exact-asset withdrawal using
     /// current adapter assets, total shares, and user position.
     pub fn compute_shares_for_withdraw_assets(&self, user: &Address, assets: i128) -> i128 {
-        self.venue.adapter.refresh();
+        self.venue.refresh();
         let total_shares = self.vault.get_total_shares();
-        let total_adapter_shares = self.venue.adapter.total_shares();
-        let total_assets = self.venue.adapter.total_assets();
+        let total_adapter_shares = self.venue.total_shares();
+        let total_assets = self.venue.total_assets();
         let caller_shares = self.musdc_balance(user);
         let principal = self.vault.get_principal(user);
         meridian_vault::pricing::shares_for_withdraw_assets(
@@ -316,18 +418,36 @@ impl Fixture {
         self.simulate_yield_on(&self.venue, new_rate);
     }
 
-    pub fn simulate_yield_on(&self, venue: &Venue, new_rate: i128) {
-        let old_rate = venue.pool.rate();
-        let collateral = venue.pool.collateral();
-        let extra = collateral * (new_rate - old_rate) / RATE_SCALAR;
-        if extra > 0 {
-            self.fund(&venue.pool.address, extra);
+    pub fn simulate_yield_on(&self, venue: &Venue, new_rate_or_price: i128) {
+        match venue {
+            Venue::Blend { pool, .. } => {
+                let old_rate = pool.rate();
+                let collateral = pool.collateral();
+                let extra = collateral * (new_rate_or_price - old_rate) / RATE_SCALAR;
+                if extra > 0 {
+                    self.fund(&pool.address, extra);
+                }
+                pool.set_rate(&new_rate_or_price);
+            }
+            Venue::Defindex { vault, adapter } => {
+                let old_price = vault.price();
+                let shares = adapter.total_shares();
+                let extra = shares * (new_rate_or_price - old_price) / PRICE_SCALE;
+                if extra > 0 {
+                    self.fund(&vault.address, extra);
+                }
+                vault.set_price(&new_rate_or_price);
+            }
         }
-        venue.pool.set_rate(&new_rate);
     }
 }
 
 /// `RATE_SCALAR * (10_000 + bps) / 10_000`: the bToken rate after `bps` of yield.
 pub fn rate_with_yield_bps(bps: i128) -> i128 {
     RATE_SCALAR * (10_000 + bps) / 10_000
+}
+
+/// `PRICE_SCALE * (10_000 + bps) / 10_000`: the dfToken price after `bps` of yield.
+pub fn price_with_yield_bps(bps: i128) -> i128 {
+    PRICE_SCALE * (10_000 + bps) / 10_000
 }

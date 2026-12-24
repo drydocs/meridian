@@ -65,9 +65,9 @@ fn delegated_burn_and_subsequent_withdraw_count_each_burn_once() {
     assert_eq!(f.musdc_admin().total_supply(), 0);
     assert!(!f.vault.get_health().total_shares_mismatch);
     let next = f.new_venue();
-    f.authorize_admin("set_adapter", (next.adapter.address.clone(),));
-    f.vault.set_adapter(&next.adapter.address);
-    assert_eq!(f.vault.get_adapter(), next.adapter.address);
+    f.authorize_admin("set_adapter", (next.adapter_address().clone(),));
+    f.vault.set_adapter(next.adapter_address());
+    assert_eq!(f.vault.get_adapter(), *next.adapter_address());
 }
 
 #[test]
@@ -102,9 +102,9 @@ fn one_stroop_burn_keeps_residual_assets_safe_and_migration_available() {
     f.authorize_admin("sync_total_shares", ());
     assert_eq!(f.vault.sync_total_shares(), 0);
     let next = f.new_venue();
-    f.authorize_admin("set_adapter", (next.adapter.address.clone(),));
+    f.authorize_admin("set_adapter", (next.adapter_address().clone(),));
     assert_eq!(
-        f.vault.try_set_adapter(&next.adapter.address),
+        f.vault.try_set_adapter(next.adapter_address()),
         Err(Ok(ContractError::AdapterSwapUnsafe))
     );
     f.authorize_admin(
@@ -130,9 +130,9 @@ fn stale_cache_alone_does_not_block_an_empty_adapter_swap() {
         f.env.storage().instance().set(&TOTAL_SH, &1_i128);
     });
     let next = f.new_venue();
-    f.authorize_admin("set_adapter", (next.adapter.address.clone(),));
-    f.vault.set_adapter(&next.adapter.address);
-    assert_eq!(f.vault.get_adapter(), next.adapter.address);
+    f.authorize_admin("set_adapter", (next.adapter_address().clone(),));
+    f.vault.set_adapter(next.adapter_address());
+    assert_eq!(f.vault.get_adapter(), *next.adapter_address());
     assert_eq!(f.vault.get_total_shares(), 0);
 }
 
