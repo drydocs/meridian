@@ -2,7 +2,11 @@ import { createHash, timingSafeEqual } from "node:crypto";
 import { isIP } from "node:net";
 import { Buffer } from "node:buffer";
 import type { VercelRequest, VercelResponse } from "@vercel/node";
-import { MAX_BODY_BYTES, parseAllowedOrigins } from "@meridian/shared";
+import {
+  MAX_BODY_BYTES,
+  parseAllowedOrigins,
+  resolveUpstashConfig,
+} from "@meridian/shared";
 import {
   createRequestId,
   responseBody,
@@ -152,16 +156,11 @@ export async function readJsonBody(
 
 const REQUEST_ID_PROPERTY = "__meridianRequestId";
 
-// Vercel's Upstash integration provisions credentials under either store-prefixed or standard names
-const UPSTASH_URL =
-  process.env.UPSTASH_REDIS_REST_URL ??
-  process.env.UPSTASH_REDIS_REST_KV_REST_API_URL;
-const UPSTASH_TOKEN =
-  process.env.UPSTASH_REDIS_REST_TOKEN ??
-  process.env.UPSTASH_REDIS_REST_KV_REST_API_TOKEN;
+const UPSTASH_CONFIG = resolveUpstashConfig(process.env);
+const UPSTASH_URL = UPSTASH_CONFIG?.url;
+const UPSTASH_TOKEN = UPSTASH_CONFIG?.token;
 
-export const UPSTASH_CONFIGURED =
-  Boolean(UPSTASH_URL) && Boolean(UPSTASH_TOKEN);
+export const UPSTASH_CONFIGURED = UPSTASH_CONFIG !== null;
 
 /**
  * Checks if production distributed Redis rate-limiting credentials are configured.

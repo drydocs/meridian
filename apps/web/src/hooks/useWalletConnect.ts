@@ -92,9 +92,6 @@ export function useWalletConnect(options: UseWalletConnectOptions = {}) {
       if (typeof adapter.getNetwork === "function") {
         try {
           reportedNetwork = await adapter.getNetwork();
-          if (reportedNetwork === "mainnet" || reportedNetwork === "testnet") {
-            useWalletStore.setState({ network: reportedNetwork });
-          }
         } catch {
           // Ignore passive reporting errors
         }
