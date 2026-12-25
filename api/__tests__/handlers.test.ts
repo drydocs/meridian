@@ -1399,7 +1399,7 @@ describe("GET /api/v1/keepers/snapshot", () => {
     expect(runPositionSnapshotKeeper).toHaveBeenCalledOnce();
   });
 
-  it("returns 500 when a user's snapshot fails so the cron run is observable", async () => {
+  it("returns 200 with failures in body when a user's snapshot fails (transient RPC hiccup does not fail the run)", async () => {
     vi.mocked(runPositionSnapshotKeeper).mockResolvedValueOnce({
       network: "testnet",
       tracked: 1,
@@ -1420,7 +1420,9 @@ describe("GET /api/v1/keepers/snapshot", () => {
       }),
       res
     );
-    expect(res.statusCode).toBe(500);
+    expect(res.statusCode).toBe(200);
+    expect(res.body.failures).toHaveLength(1);
+    expect(res.body.failures[0].error).toBe("rpc down");
   });
 });
 

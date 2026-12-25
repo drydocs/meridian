@@ -10,7 +10,8 @@ name: Keepers Schedule
 # (github.event.schedule), so a tick where several crons coincide (every
 # hour, on the hour) still calls each matching endpoint exactly once, not
 # one call doing double duty.
-permissions: {}
+permissions:
+  actions: read
 
 on:
   schedule:
@@ -26,7 +27,8 @@ concurrency:
 
 jobs:
   trigger-keepers:
-    permissions: {}
+    permissions:
+      actions: read
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
@@ -35,7 +37,7 @@ jobs:
       - name: Trigger alert keeper
         if: github.event.schedule == '*/5 * * * *' || github.event_name == 'workflow_dispatch'
         run: |
-          curl -sf -X POST "${API_BASE_URL}/api/v1/keepers/alert" \
+          curl -sf --retry 1 --retry-delay 10 -X POST "${API_BASE_URL}/api/v1/keepers/alert" \
             -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}"
 
       - name: Trigger vault event indexer
@@ -47,19 +49,19 @@ jobs:
       - name: Trigger accrual keeper
         if: github.event.schedule == '*/15 * * * *' || github.event_name == 'workflow_dispatch'
         run: |
-          curl -sf -X POST "${API_BASE_URL}/api/v1/keepers/accrue" \
+          curl -sf --retry 1 --retry-delay 10 -X POST "${API_BASE_URL}/api/v1/keepers/accrue" \
             -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}"
 
       - name: Trigger migration keeper
         if: github.event.schedule == '0 * * * *' || github.event_name == 'workflow_dispatch'
         run: |
-          curl -sf -X POST "${API_BASE_URL}/api/v1/keepers/rebalance" \
+          curl -sf --retry 1 --retry-delay 10 -X POST "${API_BASE_URL}/api/v1/keepers/rebalance" \
             -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}"
 
       - name: Trigger position snapshot keeper
         if: github.event.schedule == '0 * * * *' || github.event_name == 'workflow_dispatch'
         run: |
-          curl -sf -X POST "${API_BASE_URL}/api/v1/keepers/snapshot" \
+          curl -sf --retry 1 --retry-delay 10 -X POST "${API_BASE_URL}/api/v1/keepers/snapshot" \
             -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}"
 
       - name: Trigger TTL keep-alive keeper
