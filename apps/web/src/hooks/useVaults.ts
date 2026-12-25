@@ -6,6 +6,7 @@ export interface VaultsResult {
   // Server-chosen best routable vault (highest APY among depositable, non-risky
   // pools), or null when nothing is routable.
   recommendedVaultId: string | null;
+  recommendedVaultIds?: Partial<Record<string, string>>;
 }
 
 export function useVaults() {
@@ -16,6 +17,7 @@ export function useVaults() {
       return {
         vaults: data.vaults,
         recommendedVaultId: data.recommendedVaultId,
+        recommendedVaultIds: data.recommendedVaultIds,
       };
     },
     staleTime: 5 * 60_000,
