@@ -1,5 +1,10 @@
 import { createHash } from "node:crypto";
-import { APP_NETWORK, withRaceTimeout } from "@meridian/shared";
+import {
+  APP_NETWORK,
+  isDeployedEnvironment,
+  resolveUpstashConfig,
+  withRaceTimeout,
+} from "@meridian/shared";
 import {
   checkPositionSnapshotStoreHealth,
   checkSorobanRpcHealth,
@@ -8,7 +13,10 @@ import {
   createUpstashPositionSnapshotStore,
   HEALTH_CHECK_TIMEOUT_MS,
 } from "@meridian/stellar-sdk-helpers";
-import type { PositionSnapshotStore } from "@meridian/stellar-sdk-helpers";
+import type {
+  PositionSnapshotStore,
+  SorobanRpcEndpointStatus,
+} from "@meridian/stellar-sdk-helpers";
 import type { RouteResult } from "./types";
 
 export const READINESS_TIMEOUT_MS = 1_900;
@@ -37,7 +45,10 @@ export interface ReadinessBody {
   version: string;
   build: HealthBuildMetadata;
   dependencies: {
-    sorobanRpc: HealthCheck<{ latestLedger: number }>;
+    sorobanRpc: HealthCheck<{
+      latestLedger: number;
+      endpoints?: SorobanRpcEndpointStatus[];
+    }>;
     upstashRedis: HealthCheck;
     positionSnapshots: HealthCheck<{
       mode: "persistent" | "in-memory";
@@ -49,7 +60,10 @@ export interface ReadinessBody {
 }
 
 interface ReadinessProbes {
-  sorobanRpc(): Promise<{ latestLedger: number }>;
+  sorobanRpc(): Promise<{
+    latestLedger: number;
+    endpoints?: SorobanRpcEndpointStatus[];
+  }>;
   upstashRedis(): Promise<void>;
   positionSnapshots(): Promise<{
     mode: "persistent" | "in-memory";
@@ -88,11 +102,7 @@ function getBuildMetadata(
 }
 
 function isDeployed(env: Record<string, string | undefined>): boolean {
-  return Boolean(
-    env.VERCEL_ENV?.trim() ||
-    env.DEPLOYMENT_ENV?.trim() ||
-    env.NODE_ENV === "production"
-  );
+  return isDeployedEnvironment(env);
 }
 
 function redisCredentials(env: Record<string, string | undefined>): {
@@ -101,17 +111,26 @@ function redisCredentials(env: Record<string, string | undefined>): {
   configured: boolean;
   partiallyConfigured: boolean;
 } {
-  const url = (
-    env.UPSTASH_REDIS_REST_URL ?? env.UPSTASH_REDIS_REST_KV_REST_API_URL
-  )?.trim();
-  const token = (
-    env.UPSTASH_REDIS_REST_TOKEN ?? env.UPSTASH_REDIS_REST_KV_REST_API_TOKEN
-  )?.trim();
+  const config = resolveUpstashConfig(env);
+  if (config) {
+    return {
+      url: config.url,
+      token: config.token,
+      configured: true,
+      partiallyConfigured: false,
+    };
+  }
+  const hasUrl = Boolean(
+    env.UPSTASH_REDIS_REST_URL?.trim() ||
+    env.UPSTASH_REDIS_REST_KV_REST_API_URL?.trim()
+  );
+  const hasToken = Boolean(
+    env.UPSTASH_REDIS_REST_TOKEN?.trim() ||
+    env.UPSTASH_REDIS_REST_KV_REST_API_TOKEN?.trim()
+  );
   return {
-    ...(url && { url }),
-    ...(token && { token }),
-    configured: Boolean(url && token),
-    partiallyConfigured: Boolean(url) !== Boolean(token),
+    configured: false,
+    partiallyConfigured: hasUrl !== hasToken,
   };
 }
 
@@ -120,7 +139,8 @@ function defaultProbes(
 ): ReadinessProbes {
   const redis = redisCredentials(env);
   return {
-    sorobanRpc: () => checkSorobanRpcHealth(APP_NETWORK.rpcUrl),
+    sorobanRpc: () =>
+      checkSorobanRpcHealth(APP_NETWORK.rpcUrls ?? APP_NETWORK.rpcUrl),
     upstashRedis: () => {
       if (!redis.configured) {
         if (!isDeployed(env) && !redis.partiallyConfigured) {
@@ -193,6 +213,7 @@ function cacheKey(
       JSON.stringify([
         APP_NETWORK.network,
         APP_NETWORK.rpcUrl,
+        APP_NETWORK.rpcUrls ?? [],
         redis.url ?? "",
         redis.token ?? "",
         redis.configured,

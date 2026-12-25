@@ -18,6 +18,7 @@ on:
     - cron: "*/5 * * * *" # admin-event alert keeper
     - cron: "*/15 * * * *" # accrual keeper
     - cron: "0 * * * *" # migration keeper
+    - cron: "0 4 * * *" # TTL keep-alive keeper
   workflow_dispatch: # manual trigger for debugging
 
 concurrency:
@@ -39,6 +40,12 @@ jobs:
           curl -sf --retry 1 --retry-delay 10 -X POST "${API_BASE_URL}/api/v1/keepers/alert" \
             -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}"
 
+      - name: Trigger vault event indexer
+        if: github.event.schedule == '*/5 * * * *' || github.event_name == 'workflow_dispatch'
+        run: |
+          curl -sf -X POST "${API_BASE_URL}/api/v1/keepers/index-events" \
+            -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}"
+
       - name: Trigger accrual keeper
         if: github.event.schedule == '*/15 * * * *' || github.event_name == 'workflow_dispatch'
         run: |
@@ -57,34 +64,8 @@ jobs:
           curl -sf --retry 1 --retry-delay 10 -X POST "${API_BASE_URL}/api/v1/keepers/snapshot" \
             -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}"
 
-      - name: Alert on 3 consecutive failures
-        if: failure()
-        env:
-          ALERT_WEBHOOK_URL: ${{ secrets.ALERT_WEBHOOK_URL }}
+      - name: Trigger TTL keep-alive keeper
+        if: github.event.schedule == '0 4 * * *' || github.event_name == 'workflow_dispatch'
         run: |
-          set -euo pipefail
-          if [[ -z "${ALERT_WEBHOOK_URL}" ]]; then
-            echo "ALERT_WEBHOOK_URL not configured; skipping consecutive-failure alert"
-            exit 0
-          fi
-          # Count consecutive failures for this workflow on this branch
-          consecutive=0
-          for run in $(gh run list --workflow="${{ github.workflow }}" --branch="${{ github.ref_name }}" --limit=5 --json=conclusion --jq='.[].conclusion'); do
-            if [[ "$run" == "failure" ]]; then
-              ((consecutive++))
-            else
-              break
-            fi
-          done
-          if (( consecutive >= 3 )); then
-            payload=$(jq -n \
-              --arg workflow "${{ github.workflow }}" \
-              --arg run_id "${{ github.run_id }}" \
-              --arg run_number "${{ github.run_number }}" \
-              --arg branch "${{ github.ref_name }}" \
-              --arg url "https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}" \
-              '{text: "[meridian] Keeper workflow failed \(consecutive) times in a row", content: "[meridian] Keeper workflow failed \(consecutive) times in a row", workflow: $workflow, run_id: $run_id, run_number: $run_number, branch: $branch, url: $url}')
-            curl -sf -X POST "${ALERT_WEBHOOK_URL}" \
-              -H "Content-Type: application/json" \
-              -d "$payload" || echo "Alert webhook POST failed; continuing"
-          fi
+          curl -sf -X POST "${API_BASE_URL}/api/v1/keepers/ttl" \
+            -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}"

@@ -18,9 +18,12 @@ vi.mock("./internal", () => ({
 
 describe("health checks", () => {
   it("returns the latest Soroban ledger", async () => {
-    await expect(checkSorobanRpcHealth("https://rpc.example")).resolves.toEqual(
-      { latestLedger: 123 }
-    );
+    await expect(
+      checkSorobanRpcHealth("https://rpc.example")
+    ).resolves.toMatchObject({
+      latestLedger: 123,
+      endpoints: [{ host: "rpc.example", healthy: true }],
+    });
   });
 
   it.each([
