@@ -86,12 +86,23 @@ export interface PositionSummary {
 /**
  * Derive the display position from an on-chain `PositionSummary` snapshot.
  * Returns an empty array when the address holds no shares.
+ *
+ * Throws when the summary read failed (`null`/`undefined`) or when a held
+ * position has no available valuation (`currentValue <= 0n`), so callers
+ * handle it through the same unreadable-position path as other failed reads
+ * rather than displaying a value of `0`.
  */
 export function computePositionFromSummary(
   vaultId: string,
-  summary: PositionSummary
+  summary: PositionSummary | null | undefined
 ): PositionInfo[] {
+  if (summary == null) {
+    throw new Error(`Position summary unavailable for vault ${vaultId}`);
+  }
   if (summary.shares <= 0n) return [];
+  if (summary.currentValue <= 0n) {
+    throw new Error(`Position valuation unavailable for vault ${vaultId}`);
+  }
 
   const hasBasis = summary.principal > 0n;
   const earned =

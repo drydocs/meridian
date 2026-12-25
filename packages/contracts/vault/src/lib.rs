@@ -1146,27 +1146,38 @@ impl MeridianVault {
     /// entry time, and current asset value) at a consistent ledger snapshot.
     ///
     /// If the address holds no shares, returns zeroed values without trapping.
-    pub fn get_position_summary(env: Env, address: Address) -> PositionSummary {
+    /// Fails with `AdapterReportedNoAssets` when the address holds shares but
+    /// the adapter reports no assets, or propagates any `convert_to_assets`
+    /// error.
+    pub fn get_position_summary(
+        env: Env,
+        address: Address,
+    ) -> Result<PositionSummary, ContractError> {
         let shares = Self::get_position(env.clone(), address.clone());
         if shares <= 0 {
-            return PositionSummary {
+            return Ok(PositionSummary {
                 shares: 0,
                 principal: 0,
                 entry_time: 0,
                 current_value: 0,
-            };
+            });
+        }
+
+        let (_, total_assets) = Self::pricing_state(&env)?;
+        if total_assets <= 0 {
+            return Err(ContractError::AdapterReportedNoAssets);
         }
 
         let principal = Self::get_principal(env.clone(), address.clone());
         let entry_time = Self::get_entry_time(env.clone(), address.clone());
-        let current_value = Self::convert_to_assets(env, shares).unwrap_or(0);
+        let current_value = Self::convert_to_assets(env, shares)?;
 
-        PositionSummary {
+        Ok(PositionSummary {
             shares,
             principal,
             entry_time,
             current_value,
-        }
+        })
     }
 
     /// Permissionless entry point that extends the TTL of instance storage
@@ -8095,6 +8106,34 @@ mod tests {
         let exited_summary = vault.get_position_summary(&user);
         assert_eq!(
             exited_summary,
+            PositionSummary {
+                shares: 0,
+                principal: 0,
+                entry_time: 0,
+                current_value: 0,
+            }
+        );
+    }
+
+    #[test]
+    fn position_summary_fails_when_adapter_reports_no_assets() {
+        let (env, _admin, user, usdc_id, _musdc, adapter_id, vault) = setup();
+        let amount = 100_0000000_i128;
+        vault.deposit(&user, &amount, &0);
+
+        // Drain adapter assets while shares remain outstanding
+        let sink = Address::generate(&env);
+        TokenClient::new(&env, &usdc_id).transfer(&adapter_id, &sink, &amount);
+
+        assert_eq!(
+            vault.try_get_position_summary(&user),
+            Err(Ok(ContractError::AdapterReportedNoAssets))
+        );
+
+        // An address with no shares still returns zeroed values without failing
+        let empty_user = Address::generate(&env);
+        assert_eq!(
+            vault.get_position_summary(&empty_user),
             PositionSummary {
                 shares: 0,
                 principal: 0,
