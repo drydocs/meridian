@@ -209,7 +209,8 @@ impl World {
                 let venue = fx.new_venue();
                 check(
                     "setup begin_migration",
-                    fx.vault.try_begin_migration(&venue.adapter.address),
+                    fx.vault
+                        .try_begin_migration(&fx.admin, &venue.adapter.address),
                 );
             }
         }
@@ -272,12 +273,16 @@ pub fn run(input: &Input, entry: Entry) {
         ),
         Entry::BeginMigration => check(
             "begin_migration",
-            fx.vault.try_begin_migration(&world.target(&input.target)),
+            fx.vault
+                .try_begin_migration(&fx.admin, &world.target(&input.target)),
         ),
         Entry::MigrateAdapter => check(
             "migrate_adapter",
-            fx.vault
-                .try_migrate_adapter(&world.target(&input.target), &input.slippage_bps),
+            fx.vault.try_migrate_adapter(
+                &fx.admin,
+                &world.target(&input.target),
+                &input.slippage_bps,
+            ),
         ),
     }
 }

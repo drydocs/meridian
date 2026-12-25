@@ -312,6 +312,11 @@ export const api = {
       method: "POST",
       body: JSON.stringify(body),
     }),
+  getTxStatus: (hash: string) =>
+    apiFetch<{
+      status: "SUCCESS" | "FAILED" | "NOT_FOUND";
+      hash: string;
+    }>(`/api/v1/tx/${encodeURIComponent(hash)}`),
   getKeeperHealth: () =>
     apiFetch<{ keepers: KeeperHealthEntry[]; checkedAt: string }>(
       "/api/v1/keepers/health"

@@ -158,6 +158,7 @@ const SERVER_MESSAGE_TO_KEY: Record<string, string> = {
   // translated `walletConnect.walletDisconnected` string (which differs per
   // locale and so would never match here in fr).
   [WALLET_DISCONNECTED_ERROR]: "errors.walletDisconnected",
+  "Wallet is not connected": "errors.walletDisconnected",
 
   // wallet.connect() / wallet.sign() — user closed the popup or rejected the
   // request. These strings come from the wallet adapters / SDKs, which do not

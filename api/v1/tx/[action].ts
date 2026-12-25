@@ -8,13 +8,10 @@ import {
   handleCancelMigrationRequest,
   handleAddTrustlineRequest,
   handleQuoteRequest,
+  handleTxStatusRequest,
 } from "@meridian/api-core";
-import {
-  applyCors,
-  checkRateLimit,
-  readJsonBody,
-  sendResponse,
-} from "../../_lib/middleware.js";
+import { defineHandler, sendResponse } from "../../_lib/handler.js";
+import { readJsonBody, checkRateLimit } from "../../_lib/middleware.js";
 import { logError } from "../../_lib/logger.js";
 
 // Consolidated from four separate files (deposit/withdraw/submit/add-trustline)
@@ -42,36 +39,66 @@ function isAction(value: unknown): value is Action {
   );
 }
 
-export default async function handler(req: VercelRequest, res: VercelResponse) {
-  if (applyCors(req, res)) return;
+async function handleTx(
+  req: VercelRequest,
+  res: VercelResponse
+): Promise<void> {
+  const action = req.query.action;
+  const isGet = req.method === "GET";
+
+  // On GET the dynamic segment carries a transaction hash, not an action.
+  if (isGet ? isAction(action) : req.method !== "POST") {
+    res.setHeader("Allow", isAction(action) ? "POST" : "GET");
+    sendResponse(req, res, 405, { error: "Method not allowed" });
+    return;
+  }
+  if (!isGet && !isAction(action)) {
+    sendResponse(req, res, 404, { error: "Unknown action" });
+    return;
+  }
+
+  const rateLimitRoute = isGet
+    ? "read"
+    : action === "submit"
+      ? "tx-submit"
+      : "tx-build";
+
+  // Rate limiting with dynamic route
   try {
-    const rateLimitRoute =
-      req.query.action === "submit" ? "tx-submit" : "tx-build";
     if (!(await checkRateLimit(req, res, { route: rateLimitRoute }))) return;
-  } catch (err) {
-    logError("tx.rate_limit_failed", req, err);
-    return sendResponse(req, res, 503, {
+  } catch (_err) {
+    logError("tx.rate_limit_failed", req, _err);
+    sendResponse(req, res, 503, {
       error: "Rate limiter unavailable; refusing to run",
     });
+    return;
   }
-  if (req.method !== "POST")
-    return sendResponse(req, res, 405, { error: "Method not allowed" });
 
-  const { action } = req.query;
-  if (!isAction(action)) {
-    return sendResponse(req, res, 404, { error: "Unknown action" });
+  if (isGet) {
+    const result = await handleTxStatusRequest(action);
+    if (result.error) {
+      logError("tx.status_failed", req, result.error);
+    }
+    sendResponse(req, res, result.status, result.body);
+    return;
   }
 
   const parsed = await readJsonBody(req, res);
   if (!parsed.ok) return;
 
   const rawKey = req.headers["idempotency-key"];
-  const result = await ACTIONS[action](
+  const result = await ACTIONS[action as Action](
     parsed.body,
     typeof rawKey === "string" ? { idempotencyKey: rawKey } : {}
   );
   if (result.error) {
     logError("tx.failed", req, result.error, { action });
   }
-  return sendResponse(req, res, result.status, result.body);
+  sendResponse(req, res, result.status, result.body);
 }
+
+export default defineHandler({
+  route: "/api/v1/tx/{action}",
+  rateLimit: false, // Handled manually inside handler for dynamic route
+  handler: handleTx,
+});

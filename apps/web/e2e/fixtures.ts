@@ -55,29 +55,46 @@ export interface MockWalletOptions {
   signBehavior?: "approve" | "decline";
 }
 
-export const FAKE_EURC_VAULT = {
-  id: "meridian-eurc",
-  protocol: "meridian",
-  asset: "EURC",
-  name: "Meridian",
-  label: "EURC Vault",
-  apy: 4.1,
-  tvl: 987654,
-  userBalance: 0,
-  riskLevel: "safe",
-};
+export const MOCK_WC_URI =
+  "wc:e2e-meridian-pairing@2?relay-protocol=irn&symKey=0000000000000000000000000000000000000000000000000000000000000000";
 
-export interface MockVaultsOptions {
-  assets?: ("USDC" | "EURC")[];
-  /** Override which trustlines are present on the stubbed Horizon account. */
-  trustlines?: ("USDC" | "EURC")[];
-  usdcBalance?: string;
-  eurcBalance?: string;
+export interface RecordedWalletConnectRequest {
+  topic: string;
+  chainId: string;
+  request: {
+    method: string;
+    params: Record<string, unknown>;
+  };
+}
+
+export interface RecordedWalletConnectDisconnect {
+  topic: string;
+  reason: {
+    code: number;
+    message: string;
+  };
+}
+
+export interface MockWalletConnectOptions {
+  uri?: string;
+  address?: string;
+  network?: "mainnet" | "testnet";
+  signBehavior?: "approve" | "decline";
+}
+
+export interface MockWalletConnectController {
+  uri: string;
+  approveSession: () => Promise<void>;
+  rejectSession: (message?: string) => Promise<void>;
+  getRequests: () => Promise<RecordedWalletConnectRequest[]>;
+  getDisconnects: () => Promise<RecordedWalletConnectDisconnect[]>;
 }
 
 type Fixtures = {
   mockWallet: (opts?: MockWalletOptions) => Promise<void>;
-  mockVaults: (opts?: MockVaultsOptions) => Promise<void>;
+  mockWalletConnect: (
+    opts?: MockWalletConnectOptions
+  ) => Promise<MockWalletConnectController>;
 };
 
 export const test = base.extend<Fixtures>({
@@ -121,74 +138,166 @@ export const test = base.extend<Fixtures>({
       );
     });
   },
-  mockVaults: async ({ page }, use) => {
+  mockWalletConnect: async ({ page }, use) => {
     await use(async (opts = {}) => {
-      const assets = opts.assets ?? ["USDC"];
-      const trustlines = opts.trustlines ?? assets;
-      const usdcBalance = opts.usdcBalance ?? "1000.0000000";
-      const eurcBalance = opts.eurcBalance ?? "500.0000000";
+      const uri = opts.uri ?? MOCK_WC_URI;
+      const address = opts.address ?? TEST_ADDRESS;
+      const network = opts.network ?? DEFAULT_E2E_NETWORK;
+      const signBehavior = opts.signBehavior ?? "decline";
+      const chainId =
+        network === "testnet" ? "stellar:testnet" : "stellar:pubnet";
 
-      const vaults: Array<(typeof FAKE_VAULTS.vaults)[number]> = [];
-      const recommendedVaultIds: Partial<Record<string, string>> = {};
-      if (assets.includes("USDC")) {
-        vaults.push(FAKE_VAULTS.vaults[0]);
-        recommendedVaultIds.USDC = FAKE_VAULTS.vaults[0].id;
-      }
-      if (assets.includes("EURC")) {
-        vaults.push(FAKE_EURC_VAULT);
-        recommendedVaultIds.EURC = FAKE_EURC_VAULT.id;
-      }
+      await page.addInitScript(
+        (init: {
+          uri: string;
+          address: string;
+          chainId: string;
+          signBehavior: "approve" | "decline";
+        }) => {
+          type Session = {
+            topic: string;
+            namespaces: {
+              stellar: {
+                accounts: string[];
+                methods: string[];
+                events: string[];
+              };
+            };
+          };
+          const w = window as unknown as {
+            __E2E_WALLETCONNECT__?: unknown;
+            __E2E_WC_STATE__?: {
+              requests: Array<{
+                topic: string;
+                chainId: string;
+                request: { method: string; params: Record<string, unknown> };
+              }>;
+              disconnects: Array<{
+                topic: string;
+                reason: { code: number; message: string };
+              }>;
+              approve?: () => void;
+              reject?: (message?: string) => void;
+              sessions: Session[];
+            };
+          };
 
-      await page.route("**/api/v1/vaults", (route) =>
-        route.fulfill({
-          json: {
-            vaults,
-            recommendedVaultId: vaults[0]?.id ?? null,
-            recommendedVaultIds,
-            updatedAt: new Date().toISOString(),
-            cached: false,
-          },
-        })
+          const state: NonNullable<typeof w.__E2E_WC_STATE__> = {
+            requests: [],
+            disconnects: [],
+            sessions: [],
+          };
+          w.__E2E_WC_STATE__ = state;
+
+          w.__E2E_WALLETCONNECT__ = {
+            connect: async () => {
+              const approval = () =>
+                new Promise<Session>((resolve, reject) => {
+                  state.approve = () => {
+                    const session: Session = {
+                      topic: "e2e-wc-topic",
+                      namespaces: {
+                        stellar: {
+                          accounts: [`${init.chainId}:${init.address}`],
+                          methods: ["stellar_signXDR"],
+                          events: [],
+                        },
+                      },
+                    };
+                    state.sessions.push(session);
+                    resolve(session);
+                  };
+                  state.reject = (message = "User rejected pairing") => {
+                    reject(new Error(message));
+                  };
+                });
+              return { uri: init.uri, approval };
+            },
+            ping: async () => undefined,
+            request: async (params: {
+              topic: string;
+              chainId: string;
+              request: { method: string; params: Record<string, unknown> };
+            }) => {
+              state.requests.push(params);
+              if (init.signBehavior === "decline") {
+                throw new Error("User declined access");
+              }
+              const xdr =
+                typeof params.request.params.xdr === "string"
+                  ? params.request.params.xdr
+                  : "";
+              return { signedXDR: `MOCK_WC_SIGNED:${xdr}` };
+            },
+            disconnect: async (params: {
+              topic: string;
+              reason: { code: number; message: string };
+            }) => {
+              state.disconnects.push(params);
+              state.sessions = state.sessions.filter(
+                (s) => s.topic !== params.topic
+              );
+            },
+          };
+        },
+        { uri, address, chainId, signBehavior }
       );
 
-      const balances: Array<{
-        asset_type: string;
-        asset_code: string;
-        asset_issuer: string;
-        balance: string;
-      }> = [];
-      const usdcIssuer = USDC_ISSUER[DEFAULT_E2E_NETWORK];
-      const musdcIssuer = MUSDC_ISSUER[DEFAULT_E2E_NETWORK];
-      const eurcIssuer = EURC_ISSUER[DEFAULT_E2E_NETWORK];
-
-      if (trustlines.includes("USDC") && usdcIssuer) {
-        balances.push({
-          asset_type: "credit_alphanum4",
-          asset_code: "USDC",
-          asset_issuer: usdcIssuer,
-          balance: usdcBalance,
-        });
-        if (musdcIssuer) {
-          balances.push({
-            asset_type: "credit_alphanum12",
-            asset_code: "MUSDC",
-            asset_issuer: musdcIssuer,
-            balance: "0.0000000",
+      return {
+        uri,
+        approveSession: async () => {
+          await page.evaluate(() => {
+            const state = (
+              window as unknown as {
+                __E2E_WC_STATE__?: { approve?: () => void };
+              }
+            ).__E2E_WC_STATE__;
+            if (!state?.approve) {
+              throw new Error(
+                "No pending WalletConnect session approval to approve"
+              );
+            }
+            state.approve();
           });
-        }
-      }
-      if (trustlines.includes("EURC") && eurcIssuer) {
-        balances.push({
-          asset_type: "credit_alphanum4",
-          asset_code: "EURC",
-          asset_issuer: eurcIssuer,
-          balance: eurcBalance,
-        });
-      }
-
-      await page.route(`**/accounts/${TEST_ADDRESS}`, (route) =>
-        route.fulfill({ json: { balances } })
-      );
+        },
+        rejectSession: async (message?: string) => {
+          await page.evaluate((msg) => {
+            const state = (
+              window as unknown as {
+                __E2E_WC_STATE__?: { reject?: (m?: string) => void };
+              }
+            ).__E2E_WC_STATE__;
+            if (!state?.reject) {
+              throw new Error(
+                "No pending WalletConnect session approval to reject"
+              );
+            }
+            state.reject(msg);
+          }, message);
+        },
+        getRequests: async () =>
+          page.evaluate(
+            () =>
+              (
+                window as unknown as {
+                  __E2E_WC_STATE__?: {
+                    requests: RecordedWalletConnectRequest[];
+                  };
+                }
+              ).__E2E_WC_STATE__?.requests ?? []
+          ),
+        getDisconnects: async () =>
+          page.evaluate(
+            () =>
+              (
+                window as unknown as {
+                  __E2E_WC_STATE__?: {
+                    disconnects: RecordedWalletConnectDisconnect[];
+                  };
+                }
+              ).__E2E_WC_STATE__?.disconnects ?? []
+          ),
+      };
     });
   },
 });

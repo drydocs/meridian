@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { EURC_ISSUER, USDC_ISSUER } from "@meridian/shared";
+import { APP_NETWORK, USDC_ISSUER } from "@meridian/shared";
 import { useWalletStore } from "../store/wallet";
 import { fetchBalances } from "../lib/horizonAccount";
 
@@ -82,8 +82,9 @@ async function fetchAssetAccountState(
  *   - `isError: true` when Horizon reading fails (for retryable UI).
  *   - `refetch()` to force a fresh Horizon read.
  */
-export function useUsdcBalance(asset: string = "USDC"): UseUsdcBalanceResult {
-  const { publicKey, network } = useWalletStore();
+export function useUsdcBalance(): UseUsdcBalanceResult {
+  const { publicKey } = useWalletStore();
+  const network = APP_NETWORK.network;
   const [balance, setBalance] = useState<number | undefined>(undefined);
   const [hasTrustline, setHasTrustline] = useState<boolean | undefined>(
     undefined
