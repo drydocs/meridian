@@ -37,29 +37,24 @@ webhook required):
   `stellar.expert/explorer/public/contract/CBRAD5MD7CCXNXRLRGTRKG4NNZKR3N643VUEBNJGWB2L6KLZDLFWMXHQ`.
   No code or RPC access needed, and this works even if every other tool on
   this page is unavailable.
-- To collect a full, timestamped evidence bundle for a specific ledger range
-  (combining RPC admin history via `getRpcAdminHistory`, vault events via
-  `getVaultEvents`, all vault view functions, `/api/v1/keepers/health`, the
-  `deployed-contracts.json` entry, and the names of any set `MERIDIAN_`
-  environment variables), run the read-only snapshot script:
-
-  ```sh
-  pnpm tsx scripts/incident-snapshot.ts \
-    --network <testnet|mainnet> \
-    --vault <contract id> \
-    --from-ledger <n> \
-    --to-ledger <n> \
-    --api-base-url <url>
-  ```
-
-  This writes two files to `incident-snapshots/<network>-<vault>-<UTC timestamp>/`
-  (git-ignored):
-  - `snapshot.json`: all collected sources, the names (never values) of set
-    `MERIDIAN_` environment variables, and an `errors` array recording any
-    source that failed or timed out (exits with code `1` when any source fails,
-    `2` on missing/invalid flags).
-  - `timeline.md`: admin actions and vault events merged in ascending ledger
-    order, one line per event with its transaction hash, plus any source errors.
+- `getRpcAdminHistory` (`packages/stellar-sdk-helpers/src/admin-history.ts`)
+  is the library function the alert keeper itself calls, filtering the
+  vault's events server-side by the RPC. There is no HTTP endpoint wrapping
+  it for ad-hoc queries yet, so using it directly means writing a small
+  script against `packages/stellar-sdk-helpers` rather than curling
+  anything. That is reasonable during an active incident if a block
+  explorer's UI isn't giving you what you need (raw event data, a specific
+  ledger range), but don't reach for it as step one when the explorer link
+  above already answers "did anything happen."
+- The admin dashboard's Governance panel shows a pending `begin_migration`
+  with its target, the ledger it becomes executable and the time left. A
+  target that is not one of the configured `MERIDIAN_ADAPTER_*` adapters is
+  flagged as unrecognised. If you did not start that migration, connect the
+  admin wallet and use the panel's **Cancel migration** button (type
+  `CANCEL MIGRATION` to confirm), which calls `cancel_migration` and clears
+  the snapshot so `migrate_adapter` rejects the target. It must happen
+  before the executable ledger; after that the migration can be executed at
+  any time.
 - `get_migration_snapshot()` is directly callable read-only against the
   vault (any Stellar client, no special authority) and is the fastest way to
   confirm whether a `begin_migration` is currently pending and what it
@@ -67,9 +62,11 @@ webhook required):
 
 ## Using `set_paused` to halt deposits
 
+Both the vault `ADMIN` and the designated `OPERATOR` (when configured via `set_operator`) can pause deposits (`--paused true`); only the `ADMIN` can unpause (`--paused false`) or revoke a compromised operator immediately via `clear_operator` / `set_operator`.
+
 ```sh
 stellar contract invoke --id CBRAD5MD7CCXNXRLRGTRKG4NNZKR3N643VUEBNJGWB2L6KLZDLFWMXHQ \
-  --source-account "$ADMIN_KEY" --network mainnet -- set_paused --paused true
+  --source-account "$ADMIN_KEY" --network mainnet -- set_paused --caller "$ADMIN_ADDRESS" --paused true
 ```
 
 **What this does and does not do**, per
