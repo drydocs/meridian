@@ -56,7 +56,8 @@
         "musdc": "CCU7RWT246CODH2455WTSGUYKXRL3J4F5C2QXIEVCN7QHCRC4BAWGKV7",
         "activeAdapter": "CCKOKEMM7X6NQ6C6XXRRH6BPKLINDZBNHHCHY4YDR3VZNOLOQJCSZCEA",
         "paused": false
-      }
+      },
+      "adapterHistory": []
     },
     "mainnet": {
       "vault": {
@@ -106,7 +107,8 @@
         "musdc": "CAEJJPN73VOEWUVCXCXMIXOHMFLUXAYVFMCTCJHQFI5R2NIB2S5YTOFL",
         "activeAdapter": "CBNKERYAG7VZNBH2V3TF5JBXLD3MXLVQW5GG4AO445EUDCPKP4D2DDP2",
         "paused": false
-      }
+      },
+      "adapterHistory": []
     }
   }
 }
