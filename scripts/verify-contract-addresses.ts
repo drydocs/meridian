@@ -408,22 +408,56 @@ async function verifyBlendPools(network: DeploymentNetwork): Promise<string[]> {
   return failures;
 }
 
+function resolveActiveAdapter(deployment: NetworkDeployment): {
+  label: string;
+  address: string;
+} {
+  const active = deployment.expectedState.activeAdapter;
+  if (deployment.blendAdapter.address === active) {
+    return { label: "Blend adapter", address: active };
+  }
+  if (deployment.defindexAdapter?.address === active) {
+    return { label: "DeFindex adapter", address: active };
+  }
+  throw new Error(
+    "Active adapter " + active + " is not recorded in this deployment"
+  );
+}
+
 async function verifyLiveState(manifest: DeploymentManifest): Promise<void> {
   let failed = false;
   for (const network of DEPLOYMENT_NETWORKS) {
-    const networkManifest = manifest.contracts[network];
-    for (const asset of DEPLOYMENT_ASSETS) {
-      const vaultDeployment = networkManifest.vaults[asset];
-      if (!vaultDeployment) {
-        continue;
+    const deployment = manifest.contracts[network];
+    const activeAdapter = resolveActiveAdapter(deployment);
+    console.log(
+      "Reading live " +
+        network +
+        " deployment (active adapter: " +
+        activeAdapter.label +
+        " " +
+        activeAdapter.address +
+        ")..."
+    );
+    const live = await fetchLiveDeployment(deployment, network);
+    const mismatches = deploymentStateMismatches(deployment, live);
+    const liveAdapter = live.vault.storage.ADAPTER;
+    if (liveAdapter !== activeAdapter.address) {
+      const activeMismatch =
+        "vault.activeAdapter (" +
+        activeAdapter.label +
+        "): expected " +
+        activeAdapter.address +
+        ", found " +
+        String(liveAdapter ?? null);
+      if (!mismatches.some((m) => m.startsWith("vault.activeAdapter:"))) {
+        mismatches.push(activeMismatch);
       }
-      const defindexAdapter =
-        asset === "USDC" ? networkManifest.defindexAdapter : null;
-      console.log(`Reading live ${network} ${asset} deployment...`);
-      const live = await fetchLiveVaultDeployment(
-        vaultDeployment,
-        defindexAdapter,
-        network
+    }
+    if (mismatches.length === 0) {
+      console.log(
+        "  OK: bytecode, wiring, admin, treasury, pause state, and active " +
+          activeAdapter.label +
+          " match."
       );
       const mismatches = deploymentStateMismatches(
         vaultDeployment,

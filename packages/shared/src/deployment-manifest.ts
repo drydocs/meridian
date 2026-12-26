@@ -6,8 +6,21 @@ import {
   type VaultRegistryEntry,
 } from "./constants";
 
+// Manifest-vocabulary networks: exactly the keys recorded in
+// deployed-contracts.json's `contracts` object and in CONTRACT_ADDRESSES.
+// Consumers iterate this list and index both maps by network, so it must not
+// grow values that exist in only one of them.
 export const DEPLOYMENT_NETWORKS = ["testnet", "mainnet"] as const;
 export const DEPLOYMENT_ASSETS = ["USDC", "EURC"] as const;
+
+// Deploy-script vocabulary (#1621): the networks a deployment script may
+// target. Adds "localnet" for the CI deploy rehearsal, which records its
+// result to MANIFEST_OUT instead of the checked-in manifest.
+export const DEPLOYMENT_SCRIPT_NETWORKS = [
+  "testnet",
+  "mainnet",
+  "localnet",
+] as const;
 
 const addressSchema = z.string().regex(/^[CG][A-Z2-7]{55}$/);
 const hashSchema = z.string().regex(/^[0-9a-f]{64}$/);
@@ -74,16 +87,16 @@ const musdcSchema = legacyMetadataSchema.extend({
     .strict(),
 });
 
-const toolchainSchema = z
+const adapterHistoryEntrySchema = z
   .object({
-    stellarCli: z.string().min(1),
-    rust: z.string().min(1),
-    sorobanSdk: z.string().min(1),
-    target: z.literal("wasm32v1-none"),
+    from: addressSchema,
+    to: addressSchema,
+    ledger: z.number().int().nonnegative(),
+    transaction: hashSchema,
   })
   .strict();
 
-const vaultDeploymentSchema = z
+const deploymentSchema = z
   .object({
     vault: vaultSchema,
     blendAdapter: blendAdapterSchema,
@@ -98,6 +111,7 @@ const vaultDeploymentSchema = z
         paused: z.boolean(),
       })
       .strict(),
+    adapterHistory: z.array(adapterHistoryEntrySchema).default([]),
   })
   .strict()
   .superRefine((deployment, context) => {
@@ -126,11 +140,32 @@ const vaultDeploymentSchema = z
         actual: deployment.vault.constructorArgs.treasury,
         expected: deployment.expectedState.treasury,
       },
-      {
-        path: ["vault", "constructorArgs", "adapter"],
-        actual: deployment.vault.constructorArgs.adapter,
-        expected: deployment.expectedState.activeAdapter,
-      },
+      ...(deployment.adapterHistory.length === 0
+        ? [
+            {
+              path: ["vault", "constructorArgs", "adapter"],
+              actual: deployment.vault.constructorArgs.adapter,
+              expected: deployment.expectedState.activeAdapter,
+            },
+          ]
+        : [
+            {
+              path: ["adapterHistory", 0, "from"],
+              actual: deployment.adapterHistory[0]!.from,
+              expected: deployment.vault.constructorArgs.adapter,
+            },
+            {
+              path: [
+                "adapterHistory",
+                deployment.adapterHistory.length - 1,
+                "to",
+              ],
+              actual:
+                deployment.adapterHistory[deployment.adapterHistory.length - 1]!
+                  .to,
+              expected: deployment.expectedState.activeAdapter,
+            },
+          ]),
       {
         path: ["blendAdapter", "constructorArgs", "vault"],
         actual: deployment.blendAdapter.constructorArgs.vault,
@@ -159,64 +194,29 @@ const vaultDeploymentSchema = z
     }
   });
 
-const networkDeploymentSchema = z
-  .object({
-    vaults: z
-      .object({
-        USDC: vaultDeploymentSchema,
-        EURC: vaultDeploymentSchema.optional(),
-      })
-      .strict(),
-    defindexAdapter: defindexAdapterSchema.nullable(),
-  })
-  .strict()
-  .superRefine((networkDeployment, context) => {
-    const usdcVault = networkDeployment.vaults.USDC;
-
-    if (networkDeployment.defindexAdapter) {
+    for (let i = 1; i < deployment.adapterHistory.length; i += 1) {
       if (
-        networkDeployment.defindexAdapter.constructorArgs.vault !==
-        usdcVault.vault.address
+        deployment.adapterHistory[i]!.from !==
+        deployment.adapterHistory[i - 1]!.to
       ) {
         context.addIssue({
           code: "custom",
-          path: ["defindexAdapter", "constructorArgs", "vault"],
-          message: "Deployment relationship does not match the recorded stack",
-        });
-      }
-      if (
-        networkDeployment.defindexAdapter.constructorArgs.usdc !==
-        usdcVault.expectedState.asset
-      ) {
-        context.addIssue({
-          code: "custom",
-          path: ["defindexAdapter", "constructorArgs", "usdc"],
-          message: "Deployment relationship does not match the recorded stack",
+          path: ["adapterHistory", i, "from"],
+          message: "Adapter history entries must form a continuous chain",
         });
       }
     }
 
-    for (const asset of DEPLOYMENT_ASSETS) {
-      const vaultDeployment = networkDeployment.vaults[asset];
-      if (!vaultDeployment) {
-        continue;
-      }
-      const adapterAddresses = [vaultDeployment.blendAdapter.address];
-      if (
-        asset === "USDC" &&
-        networkDeployment.defindexAdapter
-      ) {
-        adapterAddresses.push(networkDeployment.defindexAdapter.address);
-      }
-      if (
-        !adapterAddresses.includes(vaultDeployment.expectedState.activeAdapter)
-      ) {
-        context.addIssue({
-          code: "custom",
-          path: ["vaults", asset, "expectedState", "activeAdapter"],
-          message: "Active adapter is not recorded in this deployment",
-        });
-      }
+    const adapterAddresses = [
+      deployment.blendAdapter.address,
+      deployment.defindexAdapter?.address,
+    ];
+    if (!adapterAddresses.includes(deployment.expectedState.activeAdapter)) {
+      context.addIssue({
+        code: "custom",
+        path: ["expectedState", "activeAdapter"],
+        message: "Active adapter is not recorded in this deployment",
+      });
     }
   });
 
@@ -273,55 +273,11 @@ export type DeploymentNetwork = (typeof DEPLOYMENT_NETWORKS)[number];
 export type DeploymentAsset = SupportedStablecoin;
 export type NetworkDeployment =
   DeploymentManifest["contracts"][DeploymentNetwork];
-export type VaultDeployment = z.infer<typeof vaultDeploymentSchema>;
-export type DefindexAdapterDeployment = z.infer<typeof defindexAdapterSchema>;
-
-function migrateNetworkV2ToV3(
-  v2: DeploymentManifestV2["contracts"][DeploymentNetwork]
-): NetworkDeployment {
-  const { usdc, ...restExpectedState } = v2.expectedState;
-  return {
-    vaults: {
-      USDC: {
-        vault: v2.vault,
-        blendAdapter: v2.blendAdapter,
-        musdc: v2.musdc,
-        expectedState: {
-          ...restExpectedState,
-          asset: usdc,
-        },
-      },
-    },
-    defindexAdapter: v2.defindexAdapter,
-  };
-}
-
-export function migrateManifestV2ToV3(
-  v2: DeploymentManifestV2
-): DeploymentManifest {
-  return deploymentManifestSchema.parse({
-    version: 3,
-    note: v2.note,
-    toolchain: v2.toolchain,
-    contracts: {
-      testnet: migrateNetworkV2ToV3(v2.contracts.testnet),
-      mainnet: migrateNetworkV2ToV3(v2.contracts.mainnet),
-    },
-  });
-}
-
-export function parseDeploymentManifest(input: unknown): DeploymentManifest {
-  if (
-    typeof input === "object" &&
-    input !== null &&
-    "version" in input &&
-    (input as { version: unknown }).version === 2
-  ) {
-    const v2 = deploymentManifestV2Schema.parse(input);
-    return migrateManifestV2ToV3(v2);
-  }
-  return deploymentManifestSchema.parse(input);
-}
+export type BlendAdapterRecord = NetworkDeployment["blendAdapter"];
+export type DefindexAdapterRecord = NonNullable<
+  NetworkDeployment["defindexAdapter"]
+>;
+export type AdapterHistoryEntry = z.infer<typeof adapterHistoryEntrySchema>;
 
 export interface LiveContractSnapshot {
   wasmHash: string;
@@ -486,90 +442,51 @@ export function replaceNetworkDeployment(
   });
 }
 
-export function replaceVaultDeployment(
+export function recordNetworkAdapter(
   manifest: DeploymentManifest,
   network: DeploymentNetwork,
-  asset: DeploymentAsset,
-  deployment: VaultDeployment,
-  defindexAdapter?: DefindexAdapterDeployment | null
+  adapter:
+    | { kind: "blend"; record: BlendAdapterRecord }
+    | { kind: "defindex"; record: DefindexAdapterRecord }
 ): DeploymentManifest {
-  const existingNetwork = manifest.contracts[network];
-  return deploymentManifestSchema.parse({
-    ...manifest,
-    contracts: {
-      ...manifest.contracts,
-      [network]: {
-        ...existingNetwork,
-        vaults: {
-          ...existingNetwork.vaults,
-          [asset]: deployment,
-        },
-        defindexAdapter:
-          defindexAdapter !== undefined
-            ? defindexAdapter
-            : existingNetwork.defindexAdapter,
-      },
-    },
-  });
+  const current = manifest.contracts[network];
+  const updated: NetworkDeployment =
+    adapter.kind === "blend"
+      ? { ...current, blendAdapter: adapter.record }
+      : { ...current, defindexAdapter: adapter.record };
+  return replaceNetworkDeployment(manifest, network, updated);
 }
 
-export function manifestVsConstantsMismatches(
+export function setActiveAdapter(
   manifest: DeploymentManifest,
-  vaultRegistry: Record<
-    DeploymentNetwork,
-    Partial<Record<DeploymentAsset, VaultRegistryEntry>>
-  > = VAULT_REGISTRY,
-  contractAddresses: typeof CONTRACT_ADDRESSES = CONTRACT_ADDRESSES
-): string[] {
-  const mismatches: string[] = [];
-  for (const network of DEPLOYMENT_NETWORKS) {
-    const networkManifest = manifest.contracts[network];
-    const constants = contractAddresses[network];
-    const networkRegistry = vaultRegistry[network];
-
-    for (const asset of DEPLOYMENT_ASSETS) {
-      const deployment = networkManifest.vaults[asset];
-      const registryEntry = networkRegistry[asset];
-
-      if (deployment && !registryEntry) {
-        mismatches.push(
-          `${network} ${asset}: manifest has deployment (${deployment.vault.address}), but VAULT_REGISTRY.${network}.${asset} is missing`
-        );
-        continue;
-      }
-      if (!deployment && registryEntry) {
-        mismatches.push(
-          `${network} ${asset}: VAULT_REGISTRY.${network}.${asset} has vault (${registryEntry.vault}), but manifest has no deployment`
-        );
-        continue;
-      }
-      if (!deployment || !registryEntry) {
-        continue;
-      }
-
-      const configuredAsset =
-        asset === "USDC" ? constants.assets.usdc : constants.assets.eurc;
-      const comparisons: Array<[string, string, string]> = [
-        ["vault", deployment.vault.address, registryEntry.vault],
-        ["asset", deployment.expectedState.asset, configuredAsset],
-        ["shareToken", deployment.expectedState.musdc, registryEntry.shareToken],
-      ];
-      if (asset === "USDC") {
-        comparisons.push([
-          "Blend pool",
-          deployment.blendAdapter.constructorArgs.pool,
-          constants.blend.pool,
-        ]);
-      }
-
-      for (const [label, recorded, configured] of comparisons) {
-        if (recorded !== configured) {
-          mismatches.push(
-            `${network} ${asset} ${label}: manifest has ${recorded}, constants have ${configured}`
-          );
-        }
-      }
-    }
+  network: DeploymentNetwork,
+  update: {
+    activeAdapter: string;
+    ledger: number;
+    transaction: string;
   }
-  return mismatches;
+): DeploymentManifest {
+  const current = manifest.contracts[network];
+  if (current.expectedState.activeAdapter === update.activeAdapter) {
+    throw new Error(
+      `Active adapter for ${network} is already ${update.activeAdapter}`
+    );
+  }
+  const updated: NetworkDeployment = {
+    ...current,
+    expectedState: {
+      ...current.expectedState,
+      activeAdapter: update.activeAdapter,
+    },
+    adapterHistory: [
+      ...current.adapterHistory,
+      {
+        from: current.expectedState.activeAdapter,
+        to: update.activeAdapter,
+        ledger: update.ledger,
+        transaction: update.transaction,
+      },
+    ],
+  };
+  return replaceNetworkDeployment(manifest, network, updated);
 }

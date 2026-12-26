@@ -9,7 +9,8 @@ import {
 import { simulateView, prepareSorobanTx } from "./tx";
 import type { StellarNetwork } from "./types";
 import type { PositionInfo } from "./positions";
-import { toBigInt, STROOPS_PER_UNIT, getRpcServer } from "./internal";
+import { toBigInt, STROOPS_PER_UNIT } from "./internal";
+import { readServer } from "./rpc-pool";
 
 // Converts a stroop-denominated bigint to a floating-point unit value without
 // precision loss: the whole-unit part stays in bigint space until it fits
@@ -114,12 +115,16 @@ export async function buildDefindexWithdrawTx(
   if (shares <= 0n) throw new Error("shares must be positive");
 
   // Quote the expected payout so we can compute a real floor.
-  const server = getRpcServer(config.network.rpcUrl, 12_000);
-  const expectedAmount = await getDefindexAssetAmountPerShares(
-    server,
-    config.vaultId,
-    config.network.passphrase,
-    shares
+  const expectedAmount = await readServer(
+    config.network,
+    (server) =>
+      getDefindexAssetAmountPerShares(
+        server,
+        config.vaultId,
+        config.network.passphrase,
+        shares
+      ),
+    { timeoutMs: 12_000 }
   );
   // A missing or zero quote would collapse the floor to 0, so refuse to build
   // a withdrawal that cannot revert on a bad rate.
@@ -159,20 +164,30 @@ export async function fetchDefindexPosition(
   reportVaultId: string,
   publicKey: string
 ): Promise<PositionInfo[]> {
-  const server = getRpcServer(network.rpcUrl, 12_000);
   const caller = Address.fromString(publicKey).toScVal();
+  const readOpts = { timeoutMs: 12_000 };
 
   const shares = toBigInt(
-    await simulateView(server, vaultId, network.passphrase, "balance", caller)
+    await readServer(
+      network,
+      (server) =>
+        simulateView(server, vaultId, network.passphrase, "balance", caller),
+      readOpts
+    )
   );
   if (shares <= 0n) return [];
 
   const underlying =
-    (await getDefindexAssetAmountPerShares(
-      server,
-      vaultId,
-      network.passphrase,
-      shares
+    (await readServer(
+      network,
+      (server) =>
+        getDefindexAssetAmountPerShares(
+          server,
+          vaultId,
+          network.passphrase,
+          shares
+        ),
+      readOpts
     )) ?? 0n;
 
   return [

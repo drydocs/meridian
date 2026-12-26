@@ -11,6 +11,7 @@ import {
   valueAtRisk,
 } from "@meridian/strategies";
 import type { BacktestSnapshot, RiskMetrics } from "@meridian/strategies";
+import type { ScenarioRun } from "./scenario-run";
 
 /**
  * Matches the engine's metrics scale, so a derived return is not rounded
@@ -304,5 +305,158 @@ function downsideSummary(
     calmarRatio: maxDrawdown(drawdown).isZero()
       ? insufficient("zero-drawdown")
       : ok(calmarRatio(returns, drawdown, periods)),
+  };
+}
+
+/** The risk summary of one run, with the step its ratios are annualized by. */
+export interface RunRiskMetrics {
+  readonly step: string;
+  readonly summary: RiskMetricsSummary;
+}
+
+/** The one place a run's risk metrics come from, so every view agrees. */
+export function runRiskMetrics(
+  run: Pick<ScenarioRun, "scenario" | "result">
+): RunRiskMetrics {
+  const { step } = run.scenario.window;
+  return {
+    step,
+    summary: summarizeRiskMetrics({ snapshots: run.result.snapshots, step }),
+  };
+}
+
+const METRIC_KEYS = [
+  "maxDrawdown",
+  "annualizedSharpe",
+  "valueAtRisk",
+  "conditionalValueAtRisk",
+  "annualizedSortino",
+  "calmarRatio",
+] as const;
+
+const INSUFFICIENT_REASONS: readonly unknown[] = [
+  "too-few-returns",
+  "zero-variance",
+  "empty-drawdown",
+  "zero-downside-deviation",
+  "zero-drawdown",
+] satisfies readonly InsufficientDataReason[];
+
+const INVALID_REASONS: readonly unknown[] = [
+  "invalid-step",
+  "invalid-confidence",
+  "non-positive-value",
+] satisfies readonly InvalidInputReason[];
+
+const STORED_DECIMAL_PATTERN = /^-?\d+(?:\.(\d{1,18}))?$/;
+
+/** The stored form: the same shape with every `Decimal` written as a string. */
+export function serializeRunRiskMetrics(metrics: RunRiskMetrics): unknown {
+  const { step, summary } = metrics;
+  if (summary.kind === "invalid") return { step, summary };
+  return {
+    step,
+    summary: {
+      kind: summary.kind,
+      returnCount: summary.returnCount,
+      periodsPerYear: summary.periodsPerYear.toString(),
+      confidenceLevel: summary.confidenceLevel.toString(),
+      ...Object.fromEntries(
+        METRIC_KEYS.map((key) => {
+          const result = summary[key];
+          return [
+            key,
+            result.status === "ok"
+              ? { status: result.status, value: result.value.toString() }
+              : result,
+          ];
+        })
+      ),
+    },
+  };
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function parseStoredDecimal(value: unknown): Decimal | null {
+  if (typeof value !== "string") return null;
+  const match = STORED_DECIMAL_PATTERN.exec(value);
+  return match ? Decimal.fromString(value, match[1]?.length ?? 0) : null;
+}
+
+function parseStoredMetric(value: unknown): MetricResult | null {
+  if (!isRecord(value)) return null;
+  if (value.status === "ok") {
+    const decimal = parseStoredDecimal(value.value);
+    return decimal && ok(decimal);
+  }
+  return value.status === "insufficient" &&
+    INSUFFICIENT_REASONS.includes(value.reason)
+    ? insufficient(value.reason as InsufficientDataReason)
+    : null;
+}
+
+/** Reads {@link serializeRunRiskMetrics} output, or `null` if it is malformed. */
+export function parseRunRiskMetrics(value: unknown): RunRiskMetrics | null {
+  if (
+    !isRecord(value) ||
+    typeof value.step !== "string" ||
+    !isRecord(value.summary)
+  ) {
+    return null;
+  }
+  const { step, summary } = value;
+  if (summary.kind === "invalid") {
+    return INVALID_REASONS.includes(summary.reason)
+      ? {
+          step,
+          summary: {
+            kind: "invalid",
+            reason: summary.reason as InvalidInputReason,
+          },
+        }
+      : null;
+  }
+
+  const periods = parseStoredDecimal(summary.periodsPerYear);
+  const confidence = parseStoredDecimal(summary.confidenceLevel);
+  const maxDrawdownResult = parseStoredMetric(summary.maxDrawdown);
+  const sharpe = parseStoredMetric(summary.annualizedSharpe);
+  const valueAtRiskResult = parseStoredMetric(summary.valueAtRisk);
+  const conditional = parseStoredMetric(summary.conditionalValueAtRisk);
+  const sortino = parseStoredMetric(summary.annualizedSortino);
+  const calmar = parseStoredMetric(summary.calmarRatio);
+  if (
+    summary.kind !== "computed" ||
+    typeof summary.returnCount !== "number" ||
+    !Number.isSafeInteger(summary.returnCount) ||
+    summary.returnCount < 0 ||
+    !periods ||
+    !confidence ||
+    !maxDrawdownResult ||
+    !sharpe ||
+    !valueAtRiskResult ||
+    !conditional ||
+    !sortino ||
+    !calmar
+  ) {
+    return null;
+  }
+  return {
+    step,
+    summary: {
+      kind: "computed",
+      returnCount: summary.returnCount,
+      periodsPerYear: periods,
+      confidenceLevel: confidence,
+      maxDrawdown: maxDrawdownResult,
+      annualizedSharpe: sharpe,
+      valueAtRisk: valueAtRiskResult,
+      conditionalValueAtRisk: conditional,
+      annualizedSortino: sortino,
+      calmarRatio: calmar,
+    },
   };
 }

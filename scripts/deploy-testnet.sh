@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# shellcheck disable=SC2034,SC2153,SC1091
 set -euo pipefail
 
 # Deploy a full, freshly-wired Meridian coordinator vault stack to Stellar

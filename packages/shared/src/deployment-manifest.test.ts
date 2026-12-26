@@ -6,11 +6,9 @@ import { describe, expect, it } from "vitest";
 import {
   deploymentManifestSchema,
   deploymentStateMismatches,
-  manifestVsConstantsMismatches,
-  parseDeploymentManifest,
+  recordNetworkAdapter,
   replaceNetworkDeployment,
-  replaceVaultDeployment,
-  type DefindexAdapterDeployment,
+  setActiveAdapter,
   type DeploymentManifest,
   type LiveDeploymentSnapshot,
   type VaultDeployment,
@@ -79,59 +77,7 @@ const usdcVaultDeployment: VaultDeployment = {
     activeAdapter: blendAdapter,
     paused: false,
   },
-};
-
-const eurcVaultDeployment: VaultDeployment = {
-  vault: {
-    address: eurcVault,
-    wasmHash: hash,
-    salt: null,
-    deploymentTransaction: null,
-    sourceCommit: null,
-    constructorArgs: {
-      admin,
-      usdc: eurc,
-      musdc: meurc,
-      adapter: eurcBlendAdapter,
-      treasury: null,
-    },
-  },
-  blendAdapter: {
-    address: eurcBlendAdapter,
-    wasmHash: hash,
-    salt: null,
-    deploymentTransaction: null,
-    sourceCommit: null,
-    constructorArgs: { vault: eurcVault, pool, usdc: eurc },
-  },
-  musdc: {
-    address: meurc,
-    wasmHash: hash,
-    salt: null,
-    deploymentTransaction: null,
-    sourceCommit: null,
-    constructorArgs: {
-      admin: eurcVault,
-      decimals: 7,
-      name: "Meridian EURC",
-      symbol: "mEURC",
-    },
-  },
-  expectedState: {
-    admin,
-    treasury: null,
-    asset: eurc,
-    musdc: meurc,
-    activeAdapter: eurcBlendAdapter,
-    paused: false,
-  },
-};
-
-const networkDeployment = {
-  vaults: {
-    USDC: usdcVaultDeployment,
-  },
-  defindexAdapter: null,
+  adapterHistory: [],
 } satisfies DeploymentManifest["contracts"]["testnet"];
 
 const manifest = {
@@ -522,5 +468,100 @@ describe("write-deployment-manifest.ts", () => {
     } finally {
       rmSync(tempDir, { recursive: true, force: true });
     }
+  });
+});
+
+describe("adapterHistory and adapter lifecycle helpers", () => {
+  const txHash = "b".repeat(64);
+  const salt = "c".repeat(64);
+  const commit = "d".repeat(40);
+
+  it("defaults omitted adapterHistory to an empty array", () => {
+    const legacy = structuredClone(manifest) as Record<string, unknown>;
+    const contracts = legacy.contracts as Record<
+      string,
+      Record<string, unknown>
+    >;
+    delete contracts.testnet!.adapterHistory;
+    delete contracts.mainnet!.adapterHistory;
+
+    const parsed = deploymentManifestSchema.parse(legacy);
+    expect(parsed.contracts.testnet.adapterHistory).toEqual([]);
+    expect(parsed.contracts.mainnet.adapterHistory).toEqual([]);
+  });
+
+  it("records a DeFindex adapter and activates it with adapterHistory", () => {
+    const withDefindex = recordNetworkAdapter(manifest, "testnet", {
+      kind: "defindex",
+      record: {
+        address: defindexAdapter,
+        wasmHash: hash,
+        salt,
+        deploymentTransaction: txHash,
+        sourceCommit: commit,
+        constructorArgs: { vault, defindexVault, usdc },
+      },
+    });
+
+    expect(withDefindex.contracts.testnet.vault).toEqual(deployment.vault);
+    expect(withDefindex.contracts.testnet.musdc).toEqual(deployment.musdc);
+    expect(withDefindex.contracts.testnet.expectedState.activeAdapter).toBe(
+      blendAdapter
+    );
+
+    const activated = setActiveAdapter(withDefindex, "testnet", {
+      activeAdapter: defindexAdapter,
+      ledger: 123456,
+      transaction: txHash,
+    });
+
+    expect(activated.contracts.testnet.expectedState.activeAdapter).toBe(
+      defindexAdapter
+    );
+    expect(activated.contracts.testnet.vault.constructorArgs.adapter).toBe(
+      blendAdapter
+    );
+    expect(activated.contracts.testnet.adapterHistory).toEqual([
+      {
+        from: blendAdapter,
+        to: defindexAdapter,
+        ledger: 123456,
+        transaction: txHash,
+      },
+    ]);
+    expect(
+      deploymentStateMismatches(activated.contracts.testnet, liveWithDefindex())
+    ).toEqual([]);
+  });
+
+  it("rejects non-continuous adapterHistory chains", () => {
+    const invalid: DeploymentManifest = structuredClone(manifest);
+    invalid.contracts.testnet.defindexAdapter = {
+      address: defindexAdapter,
+      wasmHash: hash,
+      salt: null,
+      deploymentTransaction: null,
+      sourceCommit: null,
+      constructorArgs: { vault, defindexVault, usdc },
+    };
+    invalid.contracts.testnet.expectedState.activeAdapter = defindexAdapter;
+    invalid.contracts.testnet.adapterHistory = [
+      {
+        from: blendAdapter,
+        to: address("C", "H"),
+        ledger: 100,
+        transaction: txHash,
+      },
+      {
+        from: blendAdapter,
+        to: defindexAdapter,
+        ledger: 200,
+        transaction: txHash,
+      },
+    ];
+
+    expect(() => deploymentManifestSchema.parse(invalid)).toThrow(
+      "Adapter history entries must form a continuous chain"
+    );
   });
 });

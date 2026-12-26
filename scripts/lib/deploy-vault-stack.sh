@@ -1,4 +1,5 @@
-# Shared vault + BlendAdapter + share token deployment orchestration for
+# shellcheck shell=bash disable=SC2034,SC2153
+# Shared vault + BlendAdapter + mUSDC deployment orchestration for
 # scripts/deploy-testnet.sh and scripts/deploy-mainnet.sh (#717).
 #
 # Extracted because the constructor-argument wiring below has changed three
@@ -108,6 +109,16 @@ deploy() {
       cat "$stderr_file"
     } | sed -nE 's#.*\/tx\/([0-9a-fA-F]{64}).*#\1#p' | tail -n 1 | tr '[:upper:]' '[:lower:]'
   )
+  # A localnet has no explorer, so the CLI prints no /tx/ link. Fall back to
+  # the hash it reports when signing the deployment transaction.
+  if [ -z "$transaction_hash" ]; then
+    transaction_hash=$(
+      {
+        printf '%s\n' "$output"
+        cat "$stderr_file"
+      } | sed -nE 's#.*Signing transaction: ([0-9a-fA-F]{64}).*#\1#p' | tail -n 1 | tr '[:upper:]' '[:lower:]'
+    )
+  fi
   rm -f "$stderr_file"
   if [ -z "$contract_id" ] || [ -z "$transaction_hash" ]; then
     echo "ERROR: stellar-cli did not return a contract ID and deployment transaction hash." >&2
@@ -119,9 +130,9 @@ deploy() {
 deploy_vault_stack() {
   local repo_root
   repo_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
-  : "${DEPLOYMENT_NETWORK:?DEPLOYMENT_NETWORK must be testnet or mainnet}"
-  if [ "$DEPLOYMENT_NETWORK" != "testnet" ] && [ "$DEPLOYMENT_NETWORK" != "mainnet" ]; then
-    echo "ERROR: DEPLOYMENT_NETWORK must be testnet or mainnet." >&2
+  : "${DEPLOYMENT_NETWORK:?DEPLOYMENT_NETWORK must be testnet, mainnet, or localnet}"
+  if [ "$DEPLOYMENT_NETWORK" != "testnet" ] && [ "$DEPLOYMENT_NETWORK" != "mainnet" ] && [ "$DEPLOYMENT_NETWORK" != "localnet" ]; then
+    echo "ERROR: DEPLOYMENT_NETWORK must be testnet, mainnet, or localnet." >&2
     return 1
   fi
 
@@ -152,25 +163,30 @@ deploy_vault_stack() {
   : "${ASSET_ID:?ASSET_ID (or deprecated USDC_ID) must be set}"
 
   local expected_stellar_cli_version
-  expected_stellar_cli_version=$(node -e '
-    const fs = require("node:fs");
-    const manifest = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
-    process.stdout.write(manifest.toolchain.stellarCli);
-  ' "$repo_root/packages/shared/deployed-contracts.json")
-  local stellar_version_output
-  if ! stellar_version_output=$(stellar --version 2>&1); then
-    echo "ERROR: unable to read the installed Stellar CLI version." >&2
-    printf '%s\n' "$stellar_version_output" >&2
-    return 1
-  fi
-  local actual_stellar_cli_version
-  actual_stellar_cli_version=$(printf '%s\n' "$stellar_version_output" | sed -nE 's/^[^0-9]*([0-9]+\.[0-9]+\.[0-9]+).*/\1/p')
-  if [ "$actual_stellar_cli_version" != "$expected_stellar_cli_version" ]; then
-    echo "ERROR: deployment manifest requires Stellar CLI $expected_stellar_cli_version, but found: $stellar_version_output" >&2
-    return 1
+  # For localnet deployments the checked-in manifest's toolchain.stellarCli
+  # requirement is skipped: the rehearsal uses whatever CLI is available on
+  # the runner (installed by the deploy-rehearsal workflow).
+  if [ "$DEPLOYMENT_NETWORK" != "localnet" ]; then
+    expected_stellar_cli_version=$(node -e '
+      const fs = require("node:fs");
+      const manifest = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+      process.stdout.write(manifest.toolchain.stellarCli);
+    ' "$repo_root/packages/shared/deployed-contracts.json")
+    local stellar_version_output
+    if ! stellar_version_output=$(stellar --version 2>&1); then
+      echo "ERROR: unable to read the installed Stellar CLI version." >&2
+      printf '%s\n' "$stellar_version_output" >&2
+      return 1
+    fi
+    local actual_stellar_cli_version
+    actual_stellar_cli_version=$(printf '%s\n' "$stellar_version_output" | sed -nE 's/^[^0-9]*([0-9]+\.[0-9]+\.[0-9]+).*/\1/p')
+    if [ "$actual_stellar_cli_version" != "$expected_stellar_cli_version" ]; then
+      echo "ERROR: deployment manifest requires Stellar CLI $expected_stellar_cli_version, but found: $stellar_version_output" >&2
+      return 1
+    fi
   fi
 
-  if [ -z "${DRY_RUN:-}" ] && [ -n "$(git -C "$repo_root" status --porcelain --untracked-files=all -- packages/contracts)" ]; then
+  if [ "$DEPLOYMENT_NETWORK" != "localnet" ] && [ -n "$(git -C "$repo_root" status --porcelain --untracked-files=all -- packages/contracts)" ]; then
     echo "ERROR: packages/contracts has uncommitted changes; commit them before deployment." >&2
     return 1
   fi
@@ -205,25 +221,7 @@ deploy_vault_stack() {
     echo "ERROR: unable to read reserve list for Blend pool $BLEND_POOL_ID (checking $ASSET $ASSET_ID): $reserve_list" >&2
     return 1
   fi
-  if [[ "$reserve_list" != *"$ASSET_ID"* ]]; then
-    echo "ERROR: Blend pool $BLEND_POOL_ID does not include $ASSET ($ASSET_ID) in its reserve list: $reserve_list" >&2
-    return 1
-  fi
-
-  if [ -n "${DRY_RUN:-}" ]; then
-    echo "DRY_RUN: asset=$ASSET asset_id=$ASSET_ID share_name=\"$share_name\" share_symbol=$share_symbol"
-    echo "DRY_RUN: stellar contract deploy ${STELLAR_NETWORK_FLAGS[*]} --source $DEPLOYER --wasm-hash <blend_adapter_hash> --salt $blend_adapter_salt -- --vault $VAULT_ID --pool $BLEND_POOL_ID --usdc $ASSET_ID"
-    echo "DRY_RUN: stellar contract deploy ${STELLAR_NETWORK_FLAGS[*]} --source $DEPLOYER --wasm-hash <share_token_hash> --salt $musdc_salt -- --admin $VAULT_ID --decimals 7 --name \"$share_name\" --symbol $share_symbol"
-    if [ -n "$ADMIN_KEY" ]; then
-      echo "DRY_RUN: stellar contract deploy ${STELLAR_NETWORK_FLAGS[*]} --source $ADMIN_KEY --wasm-hash <vault_hash> --salt $vault_salt -- --admin $ADMIN_ADDRESS --usdc $ASSET_ID --musdc $MUSDC_ID --adapter $BLEND_ADAPTER_ID --treasury $TREASURY_ADDRESS"
-      VAULT_INITIALIZED=1
-    else
-      VAULT_INITIALIZED=0
-    fi
-    return 0
-  fi
-
-  cd "$repo_root/packages/contracts"
+  cd "$repo_root/packages/contracts" || return 1
   # #1421: a normal run builds every contract twice in clean target
   # directories, refuses to continue unless both builds are byte-identical, and
   # stages the verified artifacts for upload. SKIP_BUILD keeps a caller's

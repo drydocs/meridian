@@ -60,7 +60,41 @@
           }
         }
       },
-      "defindexAdapter": null
+      "blendAdapter": {
+        "address": "CCKOKEMM7X6NQ6C6XXRRH6BPKLINDZBNHHCHY4YDR3VZNOLOQJCSZCEA",
+        "wasmHash": "01ace3aab3f4d6c3e3fff59ac943e274ea4502a711106988b6e625adffc34369",
+        "salt": null,
+        "deploymentTransaction": null,
+        "sourceCommit": null,
+        "constructorArgs": {
+          "vault": "CAIQBVLBIUWQGE6DQUHDMZ2QWI7QP6KTCN7GP2BIZ6JZC4ES47JO4SSM",
+          "pool": "CCEBVDYM32YNYCVNRXQKDFFPISJJCV557CDZEIRBEE4NCV4KHPQ44HGF",
+          "usdc": "CAQCFVLOBK5GIULPNZRGATJJMIZL5BSP7X5YJVMGCPTUEPFM4AVSRCJU"
+        }
+      },
+      "defindexAdapter": null,
+      "musdc": {
+        "address": "CCU7RWT246CODH2455WTSGUYKXRL3J4F5C2QXIEVCN7QHCRC4BAWGKV7",
+        "wasmHash": "48c5b2d5b72be2fdbc5c406b6867c69b5630125685ffc321569bd2cf8d3267a3",
+        "salt": null,
+        "deploymentTransaction": null,
+        "sourceCommit": null,
+        "constructorArgs": {
+          "admin": "CAIQBVLBIUWQGE6DQUHDMZ2QWI7QP6KTCN7GP2BIZ6JZC4ES47JO4SSM",
+          "decimals": 7,
+          "name": "Meridian USDC",
+          "symbol": "mUSDC"
+        }
+      },
+      "expectedState": {
+        "admin": "GDZX7DOZMVEZJSWPDIZCTSCAKW4LBB3UGNWYAG5YTCBL4JPMUPAWWEUD",
+        "treasury": null,
+        "usdc": "CAQCFVLOBK5GIULPNZRGATJJMIZL5BSP7X5YJVMGCPTUEPFM4AVSRCJU",
+        "musdc": "CCU7RWT246CODH2455WTSGUYKXRL3J4F5C2QXIEVCN7QHCRC4BAWGKV7",
+        "activeAdapter": "CCKOKEMM7X6NQ6C6XXRRH6BPKLINDZBNHHCHY4YDR3VZNOLOQJCSZCEA",
+        "paused": false
+      },
+      "adapterHistory": []
     },
     "mainnet": {
       "vaults": {
@@ -114,7 +148,15 @@
           }
         }
       },
-      "defindexAdapter": null
+      "expectedState": {
+        "admin": "GBO6FBVTHGNDT33T4MCW3FAVIRP3H2LAHURRK6B4B23274V6RMFHOWMW",
+        "treasury": null,
+        "usdc": "CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75",
+        "musdc": "CAEJJPN73VOEWUVCXCXMIXOHMFLUXAYVFMCTCJHQFI5R2NIB2S5YTOFL",
+        "activeAdapter": "CBNKERYAG7VZNBH2V3TF5JBXLD3MXLVQW5GG4AO445EUDCPKP4D2DDP2",
+        "paused": false
+      },
+      "adapterHistory": []
     }
   }
 }
