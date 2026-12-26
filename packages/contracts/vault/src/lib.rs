@@ -9,15 +9,15 @@ pub mod storage;
 
 pub use errors::ContractError;
 pub use storage::{
-    clear_position_records, DataKey, MigrationSnapshot, PositionSummary, ADAPTER, ADMIN, ADPT_SH,
-    DEPOSIT_VALUE_TOLERANCE_BPS, DEPOSIT_VALUE_TOLERANCE_STROOPS, DEP_CAP, LOCKED,
-    MAX_ADMIN_SLIPPAGE_BPS, MIG_ACTIVE, MIG_SNAP, MIN_LEDGER_GAP, MUSDC, OFFSET, PAUSED, PEND_ADM,
-    TOTAL_SH, TREASURY, USDC,
+    clear_position_records, DataKey, MigrationSnapshot, MigrationStatus, PositionSummary, ADAPTER,
+    ADMIN, ADPT_SH, APPROVED_ADPT, DEPOSIT_VALUE_TOLERANCE_BPS, DEPOSIT_VALUE_TOLERANCE_STROOPS,
+    DEP_CAP, LOCKED, MAX_ADMIN_SLIPPAGE_BPS, MIG_ACTIVE, MIG_SNAP, MIN_LEDGER_GAP, MUSDC, OFFSET,
+    OPERATOR, PAUSED, PEND_ADM, TOTAL_SH, TREASURY, USDC,
 };
 
 use soroban_sdk::{
     contract, contractclient, contractimpl, contracttype, symbol_short, token::TokenClient,
-    Address, Env, String, Symbol,
+    Address, Env, Map, String, Symbol,
 };
 
 // ---------------------------------------------------------------------------
@@ -50,6 +50,18 @@ const MIGRATE_EVT: (Symbol, Symbol, u32) =
 const RESCUE_EVT: (Symbol, Symbol, u32) =
     (ADMIN_EVT, symbol_short!("rescue"), EVENT_SCHEMA_VERSION);
 const CAP_EVT: (Symbol, Symbol, u32) = (ADMIN_EVT, symbol_short!("cap"), EVENT_SCHEMA_VERSION);
+const OP_SET_EVT: (Symbol, Symbol, u32) =
+    (ADMIN_EVT, symbol_short!("op_set"), EVENT_SCHEMA_VERSION);
+const ADPT_APPR_EVT: (Symbol, Symbol, u32) =
+    (ADMIN_EVT, symbol_short!("adpt_appr"), EVENT_SCHEMA_VERSION);
+const ADPT_REV_EVT: (Symbol, Symbol, u32) =
+    (ADMIN_EVT, symbol_short!("adpt_rev"), EVENT_SCHEMA_VERSION);
+
+#[derive(Copy, Clone, Debug, Eq, PartialEq)]
+enum CallerRole {
+    Admin,
+    Operator,
+}
 
 // ---------------------------------------------------------------------------
 // TTL constants
@@ -1237,7 +1249,7 @@ impl MeridianVault {
         let migration_earliest_ledger = if migration_active {
             let snapshot: Option<MigrationSnapshot> = env.storage().instance().get(&MIG_SNAP);
             snapshot
-                .map(|snapshot| snapshot.ledger_seq.saturating_add(MIN_LEDGER_GAP))
+                .map(|snapshot| Self::migration_executable_ledger(&snapshot))
                 .unwrap_or(0)
         } else {
             0
@@ -1494,10 +1506,15 @@ impl MeridianVault {
     // Admin / safety rails
     // -----------------------------------------------------------------------
 
-    /// Admin-only emergency switch. While paused, new deposits are rejected.
-    /// Withdrawals are deliberately left open so a pause can never trap funds.
-    pub fn set_paused(env: Env, paused: bool) -> Result<(), ContractError> {
-        Self::require_admin(&env)?;
+    /// Emergency deposit switch. The admin may both pause and unpause; the
+    /// operator may only pause (`paused == true`). While paused, new deposits
+    /// are rejected. Withdrawals are deliberately left open so a pause can
+    /// never trap funds.
+    pub fn set_paused(env: Env, caller: Address, paused: bool) -> Result<(), ContractError> {
+        let role = Self::require_admin_or_operator(&env, &caller)?;
+        if role == CallerRole::Operator && !paused {
+            Self::require_admin(&env)?;
+        }
         Self::extend_instance(&env);
         env.storage().instance().set(&PAUSED, &paused);
         env.events().publish(PAUSED_EVT, paused);
@@ -1582,6 +1599,76 @@ impl MeridianVault {
             .instance()
             .get(&ADMIN)
             .ok_or(ContractError::NotInitialized)
+    }
+
+    /// Admin-only: designate an operator address that may run the migration
+    /// cycle against admin-approved adapters, cancel pending migrations, and
+    /// pause deposits. Replaces any previously set operator immediately.
+    pub fn set_operator(env: Env, operator: Address) -> Result<(), ContractError> {
+        Self::require_admin(&env)?;
+        Self::extend_instance(&env);
+        env.storage().instance().set(&OPERATOR, &operator);
+        env.events().publish(OP_SET_EVT, Some(operator));
+        Ok(())
+    }
+
+    /// Admin-only: revoke the current operator immediately. Fails with
+    /// `OperatorNotSet` when no operator is currently configured.
+    pub fn clear_operator(env: Env) -> Result<(), ContractError> {
+        Self::require_admin(&env)?;
+        if !env.storage().instance().has(&OPERATOR) {
+            return Err(ContractError::OperatorNotSet);
+        }
+        Self::extend_instance(&env);
+        env.storage().instance().remove(&OPERATOR);
+        env.events().publish(OP_SET_EVT, Option::<Address>::None);
+        Ok(())
+    }
+
+    /// Returns the currently configured operator address, if any.
+    pub fn get_operator(env: Env) -> Option<Address> {
+        env.storage().instance().get(&OPERATOR)
+    }
+
+    /// Admin-only: allowlist `adapter` as a migration target that the operator
+    /// is permitted to migrate the vault into.
+    pub fn approve_adapter(env: Env, adapter: Address) -> Result<(), ContractError> {
+        Self::require_admin(&env)?;
+        Self::extend_instance(&env);
+        let mut approved: Map<Address, bool> = env
+            .storage()
+            .instance()
+            .get(&APPROVED_ADPT)
+            .unwrap_or_else(|| Map::new(&env));
+        approved.set(adapter.clone(), true);
+        env.storage().instance().set(&APPROVED_ADPT, &approved);
+        env.events().publish(ADPT_APPR_EVT, adapter);
+        Ok(())
+    }
+
+    /// Admin-only: remove `adapter` from the operator-approved adapter list.
+    pub fn revoke_adapter(env: Env, adapter: Address) -> Result<(), ContractError> {
+        Self::require_admin(&env)?;
+        Self::extend_instance(&env);
+        let mut approved: Map<Address, bool> = env
+            .storage()
+            .instance()
+            .get(&APPROVED_ADPT)
+            .unwrap_or_else(|| Map::new(&env));
+        approved.remove(adapter.clone());
+        env.storage().instance().set(&APPROVED_ADPT, &approved);
+        env.events().publish(ADPT_REV_EVT, adapter);
+        Ok(())
+    }
+
+    /// Returns whether `adapter` is currently approved for operator migrations.
+    pub fn is_adapter_approved(env: Env, adapter: Address) -> bool {
+        let approved: Map<Address, bool> = env
+            .storage()
+            .instance()
+            .get(&APPROVED_ADPT)
+            .unwrap_or_else(|| Map::new(&env));
+        approved.get(adapter).unwrap_or(false)
     }
 
     /// Admin-only: rescue unrelated tokens mistakenly sent to the vault address.
@@ -1741,14 +1828,27 @@ impl MeridianVault {
     ///
     /// Guarded against reentrancy: it calls out to the target adapter before
     /// writing the snapshot.
-    pub fn begin_migration(env: Env, new_adapter: Address) -> Result<(), ContractError> {
+    pub fn begin_migration(
+        env: Env,
+        caller: Address,
+        new_adapter: Address,
+    ) -> Result<(), ContractError> {
         Self::with_lock(&env, || {
-            Self::begin_migration_unlocked(env.clone(), new_adapter)
+            Self::begin_migration_unlocked(env.clone(), caller, new_adapter)
         })
     }
 
-    fn begin_migration_unlocked(env: Env, new_adapter: Address) -> Result<(), ContractError> {
-        Self::require_admin(&env)?;
+    fn begin_migration_unlocked(
+        env: Env,
+        caller: Address,
+        new_adapter: Address,
+    ) -> Result<(), ContractError> {
+        let role = Self::require_admin_or_operator(&env, &caller)?;
+        if role == CallerRole::Operator
+            && !Self::is_adapter_approved(env.clone(), new_adapter.clone())
+        {
+            return Err(ContractError::AdapterNotApproved);
+        }
         Self::extend_instance(&env);
 
         let old_adapter_addr = Self::get_adapter(env.clone())?;
@@ -1788,8 +1888,8 @@ impl MeridianVault {
     /// cooldown for a later migration is unchanged. Returns
     /// `NoPendingMigration` when no migration is pending. Publishes an
     /// admin `mig_canc` event carrying the cancelled target adapter.
-    pub fn cancel_migration(env: Env) -> Result<(), ContractError> {
-        Self::require_admin(&env)?;
+    pub fn cancel_migration(env: Env, caller: Address) -> Result<(), ContractError> {
+        Self::require_admin_or_operator(&env, &caller)?;
         Self::extend_instance(&env);
 
         let active: i128 = env.storage().instance().get(&MIG_ACTIVE).unwrap_or(0);
@@ -1811,6 +1911,19 @@ impl MeridianVault {
     /// cooldown is progressing.
     pub fn get_migration_snapshot(env: Env) -> Result<MigrationSnapshot, ContractError> {
         Self::require_migration_snapshot(&env)
+    }
+
+    /// The pending migration, its earliest executable ledger and the ledgers
+    /// remaining (0 = ready). `None` when nothing is pending.
+    pub fn get_migration_status(env: Env) -> Option<MigrationStatus> {
+        let snapshot = Self::require_migration_snapshot(&env).ok()?;
+        let executable_ledger = Self::migration_executable_ledger(&snapshot);
+        let remaining_ledgers = executable_ledger.saturating_sub(env.ledger().sequence());
+        Some(MigrationStatus {
+            snapshot,
+            executable_ledger,
+            remaining_ledgers,
+        })
     }
 
     /// Phase 2 of a two-phase migration. Must be preceded by
@@ -1878,20 +1991,27 @@ impl MeridianVault {
     /// values those calls return, so they cannot be moved ahead of them.
     pub fn migrate_adapter(
         env: Env,
+        caller: Address,
         new_adapter: Address,
         max_slippage_bps: u32,
     ) -> Result<(), ContractError> {
         Self::with_lock(&env, || {
-            Self::migrate_adapter_unlocked(env.clone(), new_adapter, max_slippage_bps)
+            Self::migrate_adapter_unlocked(env.clone(), caller, new_adapter, max_slippage_bps)
         })
     }
 
     fn migrate_adapter_unlocked(
         env: Env,
+        caller: Address,
         new_adapter: Address,
         max_slippage_bps: u32,
     ) -> Result<(), ContractError> {
-        Self::require_admin(&env)?;
+        let role = Self::require_admin_or_operator(&env, &caller)?;
+        if role == CallerRole::Operator
+            && !Self::is_adapter_approved(env.clone(), new_adapter.clone())
+        {
+            return Err(ContractError::AdapterNotApproved);
+        }
         Self::extend_instance(&env);
 
         if max_slippage_bps > MAX_ADMIN_SLIPPAGE_BPS {
@@ -1915,7 +2035,7 @@ impl MeridianVault {
             return Err(ContractError::MigrationNotInitialized);
         }
         let current_ledger = env.ledger().sequence();
-        if current_ledger < snapshot.ledger_seq + MIN_LEDGER_GAP {
+        if current_ledger < Self::migration_executable_ledger(&snapshot) {
             return Err(ContractError::MigrationCooldownNotMet);
         }
 
@@ -2131,6 +2251,29 @@ impl MeridianVault {
         Ok(())
     }
 
+    fn require_admin_or_operator(env: &Env, caller: &Address) -> Result<CallerRole, ContractError> {
+        let admin: Address = env
+            .storage()
+            .instance()
+            .get(&ADMIN)
+            .ok_or(ContractError::NotInitialized)?;
+        if *caller == admin {
+            admin.require_auth();
+            return Ok(CallerRole::Admin);
+        }
+        let operator: Address = env
+            .storage()
+            .instance()
+            .get(&OPERATOR)
+            .ok_or(ContractError::OperatorNotSet)?;
+        if *caller == operator {
+            operator.require_auth();
+            return Ok(CallerRole::Operator);
+        }
+        admin.require_auth();
+        Ok(CallerRole::Admin)
+    }
+
     /// Returns the active migration snapshot recorded by `begin_migration`,
     /// or `MigrationNotInitialized` if none is active. Shared by
     /// `get_migration_snapshot` and `migrate_adapter`'s precondition check
@@ -2144,6 +2287,13 @@ impl MeridianVault {
             .instance()
             .get(&MIG_SNAP)
             .ok_or(ContractError::MigrationNotInitialized)
+    }
+
+    /// The earliest ledger at which `migrate_adapter` accepts `snapshot`. The
+    /// one place the cooldown is applied, so `migrate_adapter`,
+    /// `get_migration_status` and `get_health` can't disagree.
+    fn migration_executable_ledger(snapshot: &MigrationSnapshot) -> u32 {
+        snapshot.ledger_seq.saturating_add(MIN_LEDGER_GAP)
     }
 
     fn usdc(env: &Env) -> Result<Address, ContractError> {
@@ -3309,7 +3459,7 @@ mod tests {
         env.set_auths(&[]);
 
         assert_eq!(
-            vault.try_set_paused(&true),
+            vault.try_set_paused(&vault.get_admin(), &true),
             Err(Err(soroban_sdk::InvokeError::Abort))
         );
         assert!(!vault.is_paused());
@@ -3364,7 +3514,7 @@ mod tests {
         env.set_auths(&[]);
 
         assert_eq!(
-            vault.try_begin_migration(&new_adapter),
+            vault.try_begin_migration(&vault.get_admin(), &new_adapter),
             Err(Err(soroban_sdk::InvokeError::Abort))
         );
         assert_eq!(vault.get_adapter(), adapter);
@@ -3381,14 +3531,14 @@ mod tests {
         vault.deposit(&user, &amount, &0);
         let new_adapter = env.register(MockAdapter, ());
         MockAdapterClient::new(&env, &new_adapter).initialize(&usdc);
-        vault.begin_migration(&new_adapter);
+        vault.begin_migration(&vault.get_admin(), &new_adapter);
         let snapshot = vault.get_migration_snapshot();
         env.ledger()
             .with_mut(|li| li.sequence_number += MIN_LEDGER_GAP);
         env.set_auths(&[]);
 
         assert_eq!(
-            vault.try_migrate_adapter(&new_adapter, &0),
+            vault.try_migrate_adapter(&vault.get_admin(), &new_adapter, &0),
             Err(Err(soroban_sdk::InvokeError::Abort))
         );
         assert_eq!(vault.get_adapter(), adapter);
@@ -3695,7 +3845,7 @@ mod tests {
     #[test]
     fn paused_blocks_deposit() {
         let (_env, _admin, user, _usdc, _musdc, _adapter, vault) = setup();
-        vault.set_paused(&true);
+        vault.set_paused(&vault.get_admin(), &true);
         let result = vault.try_deposit(&user, &100_0000000_i128, &0_i128);
         assert_eq!(result, Err(Ok(ContractError::DepositsPaused)));
     }
@@ -3706,7 +3856,7 @@ mod tests {
         let amount = 100_0000000_i128;
         vault.deposit(&user, &amount, &0_i128);
 
-        vault.set_paused(&true);
+        vault.set_paused(&vault.get_admin(), &true);
         let shares = vault.get_position(&user);
         let out = vault.withdraw(&user, &shares, &0_i128);
         assert_eq!(out, amount);
@@ -3715,8 +3865,8 @@ mod tests {
     #[test]
     fn unpause_re_enables_deposits() {
         let (_env, _admin, user, _usdc, _musdc, _adapter, vault) = setup();
-        vault.set_paused(&true);
-        vault.set_paused(&false);
+        vault.set_paused(&vault.get_admin(), &true);
+        vault.set_paused(&vault.get_admin(), &false);
         assert!(!vault.is_paused());
 
         let shares = vault.deposit(&user, &100_0000000_i128, &0_i128);
@@ -4258,13 +4408,13 @@ mod tests {
         let position_before = vault.get_position(&user);
 
         // Phase 1: snapshot the target adapter's valuation.
-        vault.begin_migration(&new_adapter_id);
+        vault.begin_migration(&vault.get_admin(), &new_adapter_id);
 
         // Advance past the ledger-gap cooldown.
         env.ledger()
             .with_mut(|li| li.sequence_number += MIN_LEDGER_GAP);
 
-        let result = vault.try_migrate_adapter(&new_adapter_id, &0);
+        let result = vault.try_migrate_adapter(&vault.get_admin(), &new_adapter_id, &0);
         assert_eq!(result, Ok(Ok(())));
 
         assert_eq!(vault.get_adapter(), new_adapter_id);
@@ -4281,7 +4431,7 @@ mod tests {
         let new_adapter_id = env.register(MockAdapter, ());
         MockAdapterClient::new(&env, &new_adapter_id).initialize(&usdc);
 
-        let result = vault.try_migrate_adapter(&new_adapter_id, &0);
+        let result = vault.try_migrate_adapter(&vault.get_admin(), &new_adapter_id, &0);
         assert_eq!(result, Err(Ok(ContractError::NoAdapterPosition)));
     }
 
@@ -4293,7 +4443,11 @@ mod tests {
         let new_adapter_id = env.register(MockAdapter, ());
         MockAdapterClient::new(&env, &new_adapter_id).initialize(&usdc);
 
-        let result = vault.try_migrate_adapter(&new_adapter_id, &(MAX_ADMIN_SLIPPAGE_BPS + 1));
+        let result = vault.try_migrate_adapter(
+            &vault.get_admin(),
+            &new_adapter_id,
+            &(MAX_ADMIN_SLIPPAGE_BPS + 1),
+        );
         assert_eq!(result, Err(Ok(ContractError::InvalidSlippageBps)));
     }
 
@@ -4310,7 +4464,7 @@ mod tests {
         let new_adapter_id = env.register(MockAdapter, ());
         MockAdapterClient::new(&env, &new_adapter_id).initialize(&usdc);
 
-        let result = vault.try_migrate_adapter(&new_adapter_id, &10_000);
+        let result = vault.try_migrate_adapter(&vault.get_admin(), &new_adapter_id, &10_000);
         assert_eq!(result, Err(Ok(ContractError::InvalidSlippageBps)));
     }
 
@@ -4326,11 +4480,11 @@ mod tests {
         ZeroShareMockAdapterClient::new(&env, &zero_share_adapter_id).initialize(&usdc);
 
         // Phase 1: snapshot the target adapter's valuation.
-        vault.begin_migration(&zero_share_adapter_id);
+        vault.begin_migration(&vault.get_admin(), &zero_share_adapter_id);
         env.ledger()
             .with_mut(|li| li.sequence_number += MIN_LEDGER_GAP);
 
-        let result = vault.try_migrate_adapter(&zero_share_adapter_id, &0);
+        let result = vault.try_migrate_adapter(&vault.get_admin(), &zero_share_adapter_id, &0);
         assert_eq!(result, Err(Ok(ContractError::DepositTooSmall)));
 
         // Nothing moved: the old adapter still holds the full position, and
@@ -4387,7 +4541,7 @@ mod tests {
         let (_env, _admin, user, _usdc, _musdc, adapter, vault) = setup();
         vault.deposit(&user, &100_0000000_i128, &0_i128);
 
-        let result = vault.try_migrate_adapter(&adapter, &0);
+        let result = vault.try_migrate_adapter(&vault.get_admin(), &adapter, &0);
         assert_eq!(result, Err(Ok(ContractError::SameAdapter)));
     }
 
@@ -4430,13 +4584,13 @@ mod tests {
         LossyMockAdapterClient::new(&env, &lossy_adapter_id).initialize(&usdc);
 
         // Phase 1: snapshot the target adapter's valuation.
-        vault.begin_migration(&lossy_adapter_id);
+        vault.begin_migration(&vault.get_admin(), &lossy_adapter_id);
         env.ledger()
             .with_mut(|li| li.sequence_number += MIN_LEDGER_GAP);
 
         // The lossy adapter loses half of whatever it's deposited, well
         // outside a 1% (100 bps) slippage tolerance.
-        let result = vault.try_migrate_adapter(&lossy_adapter_id, &100);
+        let result = vault.try_migrate_adapter(&vault.get_admin(), &lossy_adapter_id, &100);
         assert_eq!(result, Err(Ok(ContractError::MigrationValueDrift)));
 
         // Nothing moved: the old adapter still holds the full position.
@@ -4457,7 +4611,7 @@ mod tests {
         MockAdapterClient::new(&env, &new_adapter_id).initialize(&usdc);
 
         // Calling migrate_adapter without begin_migration must fail.
-        let result = vault.try_migrate_adapter(&new_adapter_id, &0);
+        let result = vault.try_migrate_adapter(&vault.get_admin(), &new_adapter_id, &0);
         assert_eq!(result, Err(Ok(ContractError::MigrationNotInitialized)));
     }
 
@@ -4469,13 +4623,13 @@ mod tests {
         let new_adapter_id = env.register(MockAdapter, ());
         MockAdapterClient::new(&env, &new_adapter_id).initialize(&usdc);
 
-        vault.begin_migration(&new_adapter_id);
+        vault.begin_migration(&vault.get_admin(), &new_adapter_id);
 
         // Advance only half the required cooldown.
         env.ledger()
             .with_mut(|li| li.sequence_number += MIN_LEDGER_GAP / 2);
 
-        let result = vault.try_migrate_adapter(&new_adapter_id, &0);
+        let result = vault.try_migrate_adapter(&vault.get_admin(), &new_adapter_id, &0);
         assert_eq!(result, Err(Ok(ContractError::MigrationCooldownNotMet)));
 
         // Nothing moved.
@@ -4487,7 +4641,7 @@ mod tests {
         let (_env, _admin, user, _usdc, _musdc, adapter, vault) = setup();
         vault.deposit(&user, &100_0000000_i128, &0);
 
-        let result = vault.try_begin_migration(&adapter);
+        let result = vault.try_begin_migration(&vault.get_admin(), &adapter);
         assert_eq!(result, Err(Ok(ContractError::SameAdapter)));
     }
 
@@ -4552,7 +4706,7 @@ mod tests {
         let other_usdc = Address::generate(&env);
         let target = register_compat_adapter(&env, &other_usdc, &vault.address, 0, 0);
 
-        let result = vault.try_begin_migration(&target);
+        let result = vault.try_begin_migration(&vault.get_admin(), &target);
         assert_eq!(result, Err(Ok(ContractError::AdapterUsdcMismatch)));
         // A rejected target must not leave a snapshot behind.
         assert_eq!(
@@ -4567,7 +4721,7 @@ mod tests {
         let other_vault = Address::generate(&env);
         let target = register_compat_adapter(&env, &usdc, &other_vault, 0, 0);
 
-        let result = vault.try_begin_migration(&target);
+        let result = vault.try_begin_migration(&vault.get_admin(), &target);
         assert_eq!(result, Err(Ok(ContractError::AdapterVaultMismatch)));
         assert_eq!(
             vault.try_get_migration_snapshot(),
@@ -4580,7 +4734,10 @@ mod tests {
         let (env, _admin, _user, usdc, _musdc, _original, vault) = setup();
         let target = register_compat_adapter(&env, &usdc, &vault.address, 0, 0);
 
-        assert_eq!(vault.try_begin_migration(&target), Ok(Ok(())));
+        assert_eq!(
+            vault.try_begin_migration(&vault.get_admin(), &target),
+            Ok(Ok(()))
+        );
         assert_eq!(vault.get_migration_snapshot().adapter, target);
     }
 
@@ -4625,7 +4782,7 @@ mod tests {
         let (env, _admin, _user, _usdc, _musdc, _original, vault) = setup();
         let target = env.register(MockMusdc, ());
 
-        let result = vault.try_begin_migration(&target);
+        let result = vault.try_begin_migration(&vault.get_admin(), &target);
         assert_eq!(result, Err(Ok(ContractError::AdapterUsdcMismatch)));
         assert_eq!(
             vault.try_get_migration_snapshot(),
@@ -4648,7 +4805,7 @@ mod tests {
         let (env, _admin, _user, _usdc, _musdc, _original, vault) = setup();
         let target = env.register(TrappingViewsAdapter, ());
 
-        let result = vault.try_begin_migration(&target);
+        let result = vault.try_begin_migration(&vault.get_admin(), &target);
         assert_eq!(result, Err(Ok(ContractError::AdapterUsdcMismatch)));
         assert_eq!(
             vault.try_get_migration_snapshot(),
@@ -4671,7 +4828,7 @@ mod tests {
         let (env, _admin, _user, _usdc, _musdc, _original, vault) = setup();
         let not_a_contract = Address::generate(&env);
 
-        let result = vault.try_begin_migration(&not_a_contract);
+        let result = vault.try_begin_migration(&vault.get_admin(), &not_a_contract);
         assert_eq!(result, Err(Ok(ContractError::AdapterUsdcMismatch)));
     }
 
@@ -4680,7 +4837,7 @@ mod tests {
         let (env, _admin, _user, _usdc, _musdc, _original, vault) = setup();
         let target = env.register(TypedFailingViewsAdapter, ());
 
-        let result = vault.try_begin_migration(&target);
+        let result = vault.try_begin_migration(&vault.get_admin(), &target);
         assert_eq!(result, Err(Ok(ContractError::AdapterUsdcMismatch)));
         assert_eq!(
             vault.try_get_migration_snapshot(),
@@ -4694,7 +4851,7 @@ mod tests {
         let target = env.register(UsdcOkVaultFailsAdapter, ());
         UsdcOkVaultFailsAdapterClient::new(&env, &target).initialize(&usdc);
 
-        let result = vault.try_begin_migration(&target);
+        let result = vault.try_begin_migration(&vault.get_admin(), &target);
         assert_eq!(result, Err(Ok(ContractError::AdapterVaultMismatch)));
         assert_eq!(
             vault.try_get_migration_snapshot(),
@@ -4711,7 +4868,7 @@ mod tests {
         ManipulableMockAdapterClient::new(&env, &manip_id).initialize(&usdc);
         ManipulableMockAdapterClient::new(&env, &manip_id).set_total_assets(&-1);
 
-        let result = vault.try_begin_migration(&manip_id);
+        let result = vault.try_begin_migration(&vault.get_admin(), &manip_id);
         assert_eq!(
             result,
             Err(Ok(ContractError::MigrationSnapshotAssetsInvalid))
@@ -4756,13 +4913,13 @@ mod tests {
 
         let new_id = env.register(MockAdapter, ());
         MockAdapterClient::new(&env, &new_id).initialize(&usdc);
-        vault.begin_migration(&new_id);
+        vault.begin_migration(&vault.get_admin(), &new_id);
         env.ledger()
             .with_mut(|li| li.sequence_number += MIN_LEDGER_GAP);
 
         for bad in [0_i128, -1] {
             ManipulableMockAdapterClient::new(&env, &old_id).set_total_assets(&bad);
-            let result = vault.try_migrate_adapter(&new_id, &0);
+            let result = vault.try_migrate_adapter(&vault.get_admin(), &new_id, &0);
             assert_eq!(result, Err(Ok(ContractError::MigrationBaselineInvalid)));
         }
 
@@ -4777,6 +4934,138 @@ mod tests {
         assert_eq!(result, Err(Ok(ContractError::MigrationNotInitialized)));
     }
 
+    // -----------------------------------------------------------------------
+    // get_migration_status: the snapshot plus when it can execute
+    // -----------------------------------------------------------------------
+
+    #[test]
+    fn get_migration_status_is_none_when_nothing_is_pending() {
+        let (_env, _admin, _user, _usdc, _musdc, _adapter, vault) = setup();
+        assert_eq!(vault.get_migration_status(), None);
+        // The existing getter keeps its error for the same state.
+        assert_eq!(
+            vault.try_get_migration_snapshot(),
+            Err(Ok(ContractError::MigrationNotInitialized))
+        );
+    }
+
+    #[test]
+    fn get_migration_status_reports_a_pending_migration() {
+        let (env, _admin, user, usdc, _musdc, _adapter, vault) = setup();
+        vault.deposit(&user, &100_0000000_i128, &0);
+        let new_adapter_id = env.register(MockAdapter, ());
+        MockAdapterClient::new(&env, &new_adapter_id).initialize(&usdc);
+
+        vault.begin_migration(&vault.get_admin(), &new_adapter_id);
+        let snapshot = vault.get_migration_snapshot();
+
+        // Right after begin_migration the whole cooldown is still ahead.
+        let status = vault
+            .get_migration_status()
+            .expect("a migration is pending");
+        assert_eq!(status.snapshot, snapshot);
+        assert_eq!(
+            status.executable_ledger,
+            snapshot.ledger_seq + MIN_LEDGER_GAP
+        );
+        assert_eq!(status.remaining_ledgers, MIN_LEDGER_GAP);
+
+        // Part-way through, the remaining count falls and the target does not move.
+        env.ledger()
+            .with_mut(|li| li.sequence_number += MIN_LEDGER_GAP / 2);
+        let halfway = vault
+            .get_migration_status()
+            .expect("a migration is pending");
+        assert_eq!(halfway.snapshot, snapshot);
+        assert_eq!(halfway.executable_ledger, status.executable_ledger);
+        assert_eq!(
+            halfway.remaining_ledgers,
+            MIN_LEDGER_GAP - MIN_LEDGER_GAP / 2
+        );
+        assert_eq!(
+            vault.try_migrate_adapter(&vault.get_admin(), &new_adapter_id, &0),
+            Err(Ok(ContractError::MigrationCooldownNotMet))
+        );
+    }
+
+    #[test]
+    fn get_migration_status_is_ready_exactly_when_migrate_adapter_accepts_it() {
+        let (env, _admin, user, usdc, _musdc, _adapter, vault) = setup();
+        vault.deposit(&user, &100_0000000_i128, &0);
+        let new_adapter_id = env.register(MockAdapter, ());
+        MockAdapterClient::new(&env, &new_adapter_id).initialize(&usdc);
+        vault.begin_migration(&vault.get_admin(), &new_adapter_id);
+        let executable = vault
+            .get_migration_status()
+            .expect("a migration is pending")
+            .executable_ledger;
+
+        // One ledger early: one ledger left, and migrate_adapter refuses.
+        env.ledger()
+            .with_mut(|li| li.sequence_number = executable - 1);
+        let early = vault
+            .get_migration_status()
+            .expect("a migration is pending");
+        assert_eq!(early.remaining_ledgers, 1);
+        assert_eq!(
+            vault.try_migrate_adapter(&vault.get_admin(), &new_adapter_id, &0),
+            Err(Ok(ContractError::MigrationCooldownNotMet))
+        );
+
+        // At the executable ledger: nothing left, and migrate_adapter accepts.
+        env.ledger().with_mut(|li| li.sequence_number = executable);
+        let ready = vault
+            .get_migration_status()
+            .expect("a migration is pending");
+        assert_eq!(ready.remaining_ledgers, 0);
+        assert_eq!(ready.executable_ledger, executable);
+
+        // Waiting longer does not change the threshold, and the count stays at 0.
+        env.ledger().with_mut(|li| li.sequence_number += 1_000);
+        let late = vault
+            .get_migration_status()
+            .expect("a migration is pending");
+        assert_eq!(late.remaining_ledgers, 0);
+        assert_eq!(late.executable_ledger, executable);
+
+        assert_eq!(
+            vault.try_migrate_adapter(&vault.get_admin(), &new_adapter_id, &0),
+            Ok(Ok(()))
+        );
+        // Completing the migration clears it.
+        assert_eq!(vault.get_migration_status(), None);
+    }
+
+    #[test]
+    fn get_migration_status_is_none_after_cancel_migration() {
+        let (env, _admin, user, usdc, _musdc, _adapter, vault) = setup();
+        vault.deposit(&user, &100_0000000_i128, &0);
+        let new_adapter_id = env.register(MockAdapter, ());
+        MockAdapterClient::new(&env, &new_adapter_id).initialize(&usdc);
+
+        vault.begin_migration(&vault.get_admin(), &new_adapter_id);
+        assert!(vault.get_migration_status().is_some());
+        vault.cancel_migration(&vault.get_admin());
+        assert_eq!(vault.get_migration_status(), None);
+    }
+
+    #[test]
+    fn get_migration_status_agrees_with_get_health() {
+        let (env, _admin, user, usdc, _musdc, _adapter, vault) = setup();
+        vault.deposit(&user, &100_0000000_i128, &0);
+        let new_adapter_id = env.register(MockAdapter, ());
+        MockAdapterClient::new(&env, &new_adapter_id).initialize(&usdc);
+        vault.begin_migration(&vault.get_admin(), &new_adapter_id);
+
+        let status = vault
+            .get_migration_status()
+            .expect("a migration is pending");
+        assert_eq!(
+            status.executable_ledger,
+            vault.get_health().migration_earliest_ledger
+        );
+    }
+
     #[test]
     fn cancel_migration_clears_the_pending_migration() {
         let (env, _admin, user, usdc, _musdc, _adapter, vault) = setup();
@@ -4784,8 +5073,8 @@ mod tests {
         let new_adapter_id = env.register(MockAdapter, ());
         MockAdapterClient::new(&env, &new_adapter_id).initialize(&usdc);
 
-        vault.begin_migration(&new_adapter_id);
-        assert_eq!(vault.try_cancel_migration(), Ok(Ok(())));
+        vault.begin_migration(&vault.get_admin(), &new_adapter_id);
+        assert_eq!(vault.try_cancel_migration(&vault.get_admin()), Ok(Ok(())));
 
         let event = find_admin_event(&env, &vault.address, symbol_short!("mig_canc"))
             .expect("mig_canc event not found");
@@ -4802,11 +5091,11 @@ mod tests {
         let (env, _admin, _user, usdc, _musdc, _adapter, vault) = setup();
         let new_adapter_id = env.register(MockAdapter, ());
         MockAdapterClient::new(&env, &new_adapter_id).initialize(&usdc);
-        vault.begin_migration(&new_adapter_id);
+        vault.begin_migration(&vault.get_admin(), &new_adapter_id);
         env.set_auths(&[]);
 
         assert_eq!(
-            vault.try_cancel_migration(),
+            vault.try_cancel_migration(&vault.get_admin()),
             Err(Err(soroban_sdk::InvokeError::Abort))
         );
         assert_eq!(vault.get_migration_snapshot().adapter, new_adapter_id);
@@ -4817,7 +5106,7 @@ mod tests {
         let (_env, _admin, _user, _usdc, _musdc, _adapter, vault) = setup();
 
         assert_eq!(
-            vault.try_cancel_migration(),
+            vault.try_cancel_migration(&vault.get_admin()),
             Err(Ok(ContractError::NoPendingMigration))
         );
     }
@@ -4827,11 +5116,11 @@ mod tests {
         let (env, _admin, _user, usdc, _musdc, _adapter, vault) = setup();
         let new_adapter_id = env.register(MockAdapter, ());
         MockAdapterClient::new(&env, &new_adapter_id).initialize(&usdc);
-        vault.begin_migration(&new_adapter_id);
-        vault.cancel_migration();
+        vault.begin_migration(&vault.get_admin(), &new_adapter_id);
+        vault.cancel_migration(&vault.get_admin());
 
         assert_eq!(
-            vault.try_cancel_migration(),
+            vault.try_cancel_migration(&vault.get_admin()),
             Err(Ok(ContractError::NoPendingMigration))
         );
     }
@@ -4842,13 +5131,13 @@ mod tests {
         vault.deposit(&user, &100_0000000_i128, &0);
         let new_adapter_id = env.register(MockAdapter, ());
         MockAdapterClient::new(&env, &new_adapter_id).initialize(&usdc);
-        vault.begin_migration(&new_adapter_id);
+        vault.begin_migration(&vault.get_admin(), &new_adapter_id);
         env.ledger()
             .with_mut(|li| li.sequence_number += MIN_LEDGER_GAP);
-        vault.cancel_migration();
+        vault.cancel_migration(&vault.get_admin());
 
         assert_eq!(
-            vault.try_migrate_adapter(&new_adapter_id, &0),
+            vault.try_migrate_adapter(&vault.get_admin(), &new_adapter_id, &0),
             Err(Ok(ContractError::MigrationNotInitialized))
         );
         assert_eq!(vault.get_total_assets(), 100_0000000_i128);
@@ -4860,13 +5149,16 @@ mod tests {
         vault.deposit(&user, &100_0000000_i128, &0);
         let new_adapter_id = env.register(MockAdapter, ());
         MockAdapterClient::new(&env, &new_adapter_id).initialize(&usdc);
-        vault.begin_migration(&new_adapter_id);
-        vault.cancel_migration();
+        vault.begin_migration(&vault.get_admin(), &new_adapter_id);
+        vault.cancel_migration(&vault.get_admin());
 
-        vault.begin_migration(&new_adapter_id);
+        vault.begin_migration(&vault.get_admin(), &new_adapter_id);
         env.ledger()
             .with_mut(|li| li.sequence_number += MIN_LEDGER_GAP);
-        assert_eq!(vault.try_migrate_adapter(&new_adapter_id, &0), Ok(Ok(())));
+        assert_eq!(
+            vault.try_migrate_adapter(&vault.get_admin(), &new_adapter_id, &0),
+            Ok(Ok(()))
+        );
         assert_eq!(vault.get_adapter(), new_adapter_id);
     }
 
@@ -4879,7 +5171,7 @@ mod tests {
         MockAdapterClient::new(&env, &new_adapter_id).initialize(&usdc);
 
         env.ledger().with_mut(|li| li.sequence_number = 100);
-        let result = vault.try_begin_migration(&new_adapter_id);
+        let result = vault.try_begin_migration(&vault.get_admin(), &new_adapter_id);
         assert_eq!(result, Ok(Ok(())));
 
         let snapshot = vault.get_migration_snapshot();
@@ -4900,17 +5192,17 @@ mod tests {
         MockAdapterClient::new(&env, &adapter_b).initialize(&usdc);
 
         env.ledger().with_mut(|li| li.sequence_number = 10);
-        vault.begin_migration(&adapter_a);
+        vault.begin_migration(&vault.get_admin(), &adapter_a);
 
         env.ledger().with_mut(|li| li.sequence_number = 20);
-        vault.begin_migration(&adapter_b);
+        vault.begin_migration(&vault.get_admin(), &adapter_b);
 
         let snapshot = vault.get_migration_snapshot();
         assert_eq!(snapshot.adapter, adapter_b);
         assert_eq!(snapshot.ledger_seq, 20);
 
         // Migrating to adapter_a should now fail (snapshot is for adapter_b).
-        let result = vault.try_migrate_adapter(&adapter_a, &0);
+        let result = vault.try_migrate_adapter(&vault.get_admin(), &adapter_a, &0);
         assert_eq!(result, Err(Ok(ContractError::MigrationNotInitialized)));
     }
 
@@ -4925,7 +5217,7 @@ mod tests {
         let lossy_adapter_id = env.register(LossyMockAdapter, ());
         LossyMockAdapterClient::new(&env, &lossy_adapter_id).initialize(&usdc);
 
-        vault.begin_migration(&lossy_adapter_id);
+        vault.begin_migration(&vault.get_admin(), &lossy_adapter_id);
 
         // Advance past the cooldown.
         env.ledger()
@@ -4939,7 +5231,7 @@ mod tests {
         // Inflate: adapter reports 200 USDC but holds nothing.
         ManipulableMockAdapterClient::new(&env, &manip_id).set_total_assets(&(amount * 2));
 
-        vault.begin_migration(&manip_id);
+        vault.begin_migration(&vault.get_admin(), &manip_id);
         env.ledger()
             .with_mut(|li| li.sequence_number += MIN_LEDGER_GAP);
 
@@ -4949,7 +5241,7 @@ mod tests {
         // triggers.
         ManipulableMockAdapterClient::new(&env, &manip_id).set_total_assets(&amount);
 
-        let result = vault.try_migrate_adapter(&manip_id, &100);
+        let result = vault.try_migrate_adapter(&vault.get_admin(), &manip_id, &100);
         assert_eq!(result, Err(Ok(ContractError::MigrationStabilityDrift)));
 
         // Nothing moved.
@@ -4972,13 +5264,13 @@ mod tests {
 
         // Inflate the snapshot.
         ManipulableMockAdapterClient::new(&env, &manip_id).set_total_assets(&(amount * 2));
-        vault.begin_migration(&manip_id);
+        vault.begin_migration(&vault.get_admin(), &manip_id);
         env.ledger()
             .with_mut(|li| li.sequence_number += MIN_LEDGER_GAP);
 
         // Deflate so the stability check fails.
         ManipulableMockAdapterClient::new(&env, &manip_id).set_total_assets(&amount);
-        let migration_result = vault.try_migrate_adapter(&manip_id, &100);
+        let migration_result = vault.try_migrate_adapter(&vault.get_admin(), &manip_id, &100);
         assert_eq!(
             migration_result,
             Err(Ok(ContractError::MigrationStabilityDrift))
@@ -4999,11 +5291,11 @@ mod tests {
         let new_adapter_id = env.register(MockAdapter, ());
         MockAdapterClient::new(&env, &new_adapter_id).initialize(&usdc);
 
-        vault.begin_migration(&new_adapter_id);
+        vault.begin_migration(&vault.get_admin(), &new_adapter_id);
         env.ledger()
             .with_mut(|li| li.sequence_number += MIN_LEDGER_GAP);
 
-        let result = vault.try_migrate_adapter(&new_adapter_id, &0);
+        let result = vault.try_migrate_adapter(&vault.get_admin(), &new_adapter_id, &0);
         assert_eq!(result, Ok(Ok(())));
 
         // Snapshot must be cleared after successful migration.
@@ -5030,7 +5322,7 @@ mod tests {
         let residue = 60_0000000_i128;
         StellarAssetClient::new(&env, &usdc).mint(&lossy_adapter_id, &residue);
 
-        vault.begin_migration(&lossy_adapter_id);
+        vault.begin_migration(&vault.get_admin(), &lossy_adapter_id);
         env.ledger()
             .with_mut(|li| li.sequence_number += MIN_LEDGER_GAP);
 
@@ -5039,7 +5331,7 @@ mod tests {
         // alone (50 of the 100 migrated), not the residue-inflated total
         // (60 residue + 50 delivered = 110, which would incorrectly clear
         // the 100 baseline).
-        let result = vault.try_migrate_adapter(&lossy_adapter_id, &0);
+        let result = vault.try_migrate_adapter(&vault.get_admin(), &lossy_adapter_id, &0);
         assert_eq!(result, Err(Ok(ContractError::MigrationValueDrift)));
 
         // Nothing moved: the old adapter still holds the full position, and
@@ -5160,9 +5452,9 @@ mod tests {
         let (_env, _admin, _user, _usdc, _musdc, _adapter, vault) = setup();
 
         assert!(!vault.get_config().paused);
-        vault.set_paused(&true);
+        vault.set_paused(&vault.get_admin(), &true);
         assert!(vault.get_config().paused);
-        vault.set_paused(&false);
+        vault.set_paused(&vault.get_admin(), &false);
         assert!(!vault.get_config().paused);
     }
 
@@ -5191,7 +5483,7 @@ mod tests {
         env.mock_all_auths();
         let vault_id = register_uninitialized_vault(&env);
         let vault = MeridianVaultClient::new(&env, &vault_id);
-        let result = vault.try_set_paused(&true);
+        let result = vault.try_set_paused(&Address::generate(&env), &true);
         assert_eq!(result, Err(Ok(ContractError::NotInitialized)));
     }
 
@@ -5459,7 +5751,7 @@ mod tests {
         let (env, _admin, _user, usdc, _musdc, _adapter, vault) = setup();
         let new_adapter = env.register(MockAdapter, ());
         MockAdapterClient::new(&env, &new_adapter).initialize(&usdc);
-        vault.begin_migration(&new_adapter);
+        vault.begin_migration(&vault.get_admin(), &new_adapter);
         report_benchmark(&env, "vault.begin_migration");
     }
 
@@ -5470,17 +5762,17 @@ mod tests {
         vault.deposit(&user, &amount, &0_i128);
         let new_adapter = env.register(MockAdapter, ());
         MockAdapterClient::new(&env, &new_adapter).initialize(&usdc);
-        vault.begin_migration(&new_adapter);
+        vault.begin_migration(&vault.get_admin(), &new_adapter);
         env.ledger()
             .with_mut(|li| li.sequence_number += MIN_LEDGER_GAP);
-        vault.migrate_adapter(&new_adapter, &0);
+        vault.migrate_adapter(&vault.get_admin(), &new_adapter, &0);
         report_benchmark(&env, "vault.migrate_adapter");
     }
 
     #[test]
     fn benchmark_vault_set_paused() {
         let (env, _admin, _user, _usdc, _musdc, _adapter, vault) = setup();
-        vault.set_paused(&true);
+        vault.set_paused(&vault.get_admin(), &true);
         report_benchmark(&env, "vault.set_paused");
     }
 
@@ -5716,12 +6008,12 @@ mod tests {
         vault.extend_position_ttl(&user);
         env.ledger()
             .with_mut(|li| li.sequence_number += 25 * DAY_IN_LEDGERS);
-        vault.set_paused(&true);
-        vault.set_paused(&false);
+        vault.set_paused(&vault.get_admin(), &true);
+        vault.set_paused(&vault.get_admin(), &false);
         env.ledger()
             .with_mut(|li| li.sequence_number += 25 * DAY_IN_LEDGERS);
-        vault.set_paused(&true);
-        vault.set_paused(&false);
+        vault.set_paused(&vault.get_admin(), &true);
+        vault.set_paused(&vault.get_admin(), &false);
         env.as_contract(&vault.address, || {
             assert!(env
                 .storage()
@@ -5746,8 +6038,8 @@ mod tests {
             env.ledger().with_mut(|li| li.sequence_number += step);
             // Keep the vault instance entry alive while the table-driven
             // persistent-key audit advances through the longer position TTL.
-            vault.set_paused(&true);
-            vault.set_paused(&false);
+            vault.set_paused(&vault.get_admin(), &true);
+            vault.set_paused(&vault.get_admin(), &false);
             remaining -= step;
         }
 
@@ -5764,10 +6056,10 @@ mod tests {
     #[test]
     fn admin_state_calls_extend_instance_ttl() {
         let (env, _admin, _user, _usdc, _musdc, _adapter, vault) = setup();
-        vault.set_paused(&true);
+        vault.set_paused(&vault.get_admin(), &true);
         env.ledger()
             .with_mut(|li| li.sequence_number += INSTANCE_THRESHOLD - 1);
-        vault.set_paused(&false);
+        vault.set_paused(&vault.get_admin(), &false);
         assert!(!vault.is_paused());
     }
 
@@ -5873,7 +6165,7 @@ mod tests {
     fn paused_publishes_event_with_pause_state() {
         let (env, _admin, _user, _usdc, _musdc, _adapter, vault) = setup();
 
-        vault.set_paused(&true);
+        vault.set_paused(&vault.get_admin(), &true);
 
         let event = find_admin_event(&env, &vault.address, symbol_short!("paused"))
             .expect("paused event not found");
@@ -5929,7 +6221,7 @@ mod tests {
         MockAdapterClient::new(&env, &new_adapter_id).initialize(&usdc);
 
         let current_ledger = env.ledger().sequence();
-        vault.begin_migration(&new_adapter_id);
+        vault.begin_migration(&vault.get_admin(), &new_adapter_id);
 
         let event = find_admin_event(&env, &vault.address, symbol_short!("mig_begin"))
             .expect("mig_begin event not found");
@@ -5948,11 +6240,11 @@ mod tests {
 
         let new_adapter = env.register(MockAdapter, ());
         MockAdapterClient::new(&env, &new_adapter).initialize(&usdc);
-        vault.begin_migration(&new_adapter);
+        vault.begin_migration(&vault.get_admin(), &new_adapter);
         env.ledger()
             .with_mut(|li| li.sequence_number += MIN_LEDGER_GAP);
 
-        vault.migrate_adapter(&new_adapter, &0);
+        vault.migrate_adapter(&vault.get_admin(), &new_adapter, &0);
 
         let event = find_admin_event(&env, &vault.address, symbol_short!("migrate"))
             .expect("migrate event not found");
@@ -6580,7 +6872,7 @@ mod tests {
             vault.try_preview_deposit(&1),
             Err(Ok(ContractError::DepositTooSmall))
         );
-        vault.set_paused(&true);
+        vault.set_paused(&vault.get_admin(), &true);
         assert_eq!(
             vault.try_preview_deposit(&1_0000000),
             Err(Ok(ContractError::DepositsPaused))
@@ -6644,7 +6936,7 @@ mod tests {
 
         let target = env.register(MockAdapter, ());
         MockAdapterClient::new(&env, &target).initialize(&usdc);
-        vault.begin_migration(&target);
+        vault.begin_migration(&vault.get_admin(), &target);
         let migrating = vault.get_health();
         assert!(migrating.migration_active);
         assert_eq!(
@@ -6901,8 +7193,8 @@ mod tests {
             let outcome = match attack {
                 ATK_DEPOSIT => code(v.try_deposit(&me, &1_0000000_i128, &0)),
                 ATK_WITHDRAW => code(v.try_withdraw(&me, &1_i128, &0)),
-                ATK_BEGIN_MIGRATION => code(v.try_begin_migration(&other)),
-                ATK_MIGRATE => code(v.try_migrate_adapter(&other, &0)),
+                ATK_BEGIN_MIGRATION => code(v.try_begin_migration(&me, &other)),
+                ATK_MIGRATE => code(v.try_migrate_adapter(&me, &other, &0)),
                 ATK_ON_TRANSFER => code(v.try_on_transfer(&me, &other, &1_i128, &1_i128, &0_i128)),
                 _ => panic!("unknown attack"),
             };
@@ -7225,11 +7517,13 @@ mod tests {
             Err(Ok(ContractError::ReentrancyDetected))
         );
         assert_eq!(
-            r.vault.try_begin_migration(&new_adapter),
+            r.vault
+                .try_begin_migration(&r.vault.get_admin(), &new_adapter),
             Err(Ok(ContractError::ReentrancyDetected))
         );
         assert_eq!(
-            r.vault.try_migrate_adapter(&new_adapter, &0),
+            r.vault
+                .try_migrate_adapter(&r.vault.get_admin(), &new_adapter, &0),
             Err(Ok(ContractError::ReentrancyDetected))
         );
         assert_eq!(
@@ -7268,11 +7562,12 @@ mod tests {
         assert!(!is_locked(&r), "withdraw left the lock held");
 
         let new_adapter = new_mock_adapter(&r);
-        r.vault.begin_migration(&new_adapter);
+        r.vault.begin_migration(&r.vault.get_admin(), &new_adapter);
         assert!(!is_locked(&r), "begin_migration left the lock held");
 
         pass_migration_cooldown(&r);
-        r.vault.migrate_adapter(&new_adapter, &0);
+        r.vault
+            .migrate_adapter(&r.vault.get_admin(), &new_adapter, &0);
         assert!(!is_locked(&r), "migrate_adapter left the lock held");
 
         // And the vault is still usable.
@@ -7297,15 +7592,19 @@ mod tests {
         assert!(!is_locked(&r), "failed withdraw left the lock held");
 
         assert_eq!(
-            r.vault.try_begin_migration(&r.adapter),
+            r.vault
+                .try_begin_migration(&r.vault.get_admin(), &r.adapter),
             Err(Ok(ContractError::SameAdapter))
         );
         assert!(!is_locked(&r), "failed begin_migration left the lock held");
 
         let new_adapter = new_mock_adapter(&r);
         assert_eq!(
-            r.vault
-                .try_migrate_adapter(&new_adapter, &(MAX_ADMIN_SLIPPAGE_BPS + 1)),
+            r.vault.try_migrate_adapter(
+                &r.vault.get_admin(),
+                &new_adapter,
+                &(MAX_ADMIN_SLIPPAGE_BPS + 1)
+            ),
             Err(Ok(ContractError::InvalidSlippageBps))
         );
         assert!(!is_locked(&r), "failed migrate_adapter left the lock held");
@@ -7505,7 +7804,7 @@ mod tests {
             ReentrantAdapterClient::new(&r.env, &target).initialize(&r.usdc);
             arm_at(&r, &target, HOOK_REFRESH, attack);
 
-            r.vault.begin_migration(&target);
+            r.vault.begin_migration(&r.vault.get_admin(), &target);
 
             assert_every_reentry_rejected(&r, &target, "begin_migration/adapter", attack);
             assert_eq!(r.vault.get_migration_snapshot().adapter, target);
@@ -7554,11 +7853,12 @@ mod tests {
                 let r = rig(true, false, false);
                 r.vault.deposit(&r.user, &REENTRY_AMOUNT, &0);
                 let new_adapter = new_mock_adapter(&r);
-                r.vault.begin_migration(&new_adapter);
+                r.vault.begin_migration(&r.vault.get_admin(), &new_adapter);
                 pass_migration_cooldown(&r);
                 arm_at(&r, &r.adapter, hook, attack);
 
-                r.vault.migrate_adapter(&new_adapter, &0);
+                r.vault
+                    .migrate_adapter(&r.vault.get_admin(), &new_adapter, &0);
 
                 assert_every_reentry_rejected(&r, &r.adapter, "migrate/old adapter", attack);
                 assert_migrated(&r, &new_adapter);
@@ -7574,11 +7874,12 @@ mod tests {
                 r.vault.deposit(&r.user, &REENTRY_AMOUNT, &0);
                 let new_adapter = r.env.register(ReentrantAdapter, ());
                 ReentrantAdapterClient::new(&r.env, &new_adapter).initialize(&r.usdc);
-                r.vault.begin_migration(&new_adapter);
+                r.vault.begin_migration(&r.vault.get_admin(), &new_adapter);
                 pass_migration_cooldown(&r);
                 arm_at(&r, &new_adapter, hook, attack);
 
-                r.vault.migrate_adapter(&new_adapter, &0);
+                r.vault
+                    .migrate_adapter(&r.vault.get_admin(), &new_adapter, &0);
 
                 assert_every_reentry_rejected(&r, &new_adapter, "migrate/new adapter", attack);
                 assert_migrated(&r, &new_adapter);
@@ -7592,11 +7893,12 @@ mod tests {
             let r = rig(false, true, false);
             r.vault.deposit(&r.user, &REENTRY_AMOUNT, &0);
             let new_adapter = new_mock_adapter(&r);
-            r.vault.begin_migration(&new_adapter);
+            r.vault.begin_migration(&r.vault.get_admin(), &new_adapter);
             pass_migration_cooldown(&r);
             arm_at(&r, &r.usdc, HOOK_TRANSFER, attack);
 
-            r.vault.migrate_adapter(&new_adapter, &0);
+            r.vault
+                .migrate_adapter(&r.vault.get_admin(), &new_adapter, &0);
 
             assert_every_reentry_rejected(&r, &r.usdc, "migrate/usdc", attack);
             assert_migrated(&r, &new_adapter);
@@ -8081,5 +8383,219 @@ mod tests {
         );
         // Holder's shares remain untouched after the failed preflight.
         assert_eq!(vault.get_position(&user), shares);
+    }
+
+    // -----------------------------------------------------------------------
+    // Operator role & approved adapters (#1642)
+    // -----------------------------------------------------------------------
+
+    #[test]
+    fn operator_can_run_full_migration_cycle_on_approved_adapter() {
+        let (env, _treasury, user, usdc_id, _musdc_id, _adapter_id, vault) = setup();
+        vault.deposit(&user, &100_0000000_i128, &0);
+
+        let operator = Address::generate(&env);
+        vault.set_operator(&operator);
+        assert_eq!(vault.get_operator(), Some(operator.clone()));
+
+        let new_adapter = env.register(MockAdapter, ());
+        MockAdapterClient::new(&env, &new_adapter).initialize(&usdc_id);
+        vault.approve_adapter(&new_adapter);
+        assert!(vault.is_adapter_approved(&new_adapter));
+
+        vault.begin_migration(&operator, &new_adapter);
+        env.ledger()
+            .with_mut(|l| l.sequence_number += MIN_LEDGER_GAP);
+        vault.migrate_adapter(&operator, &new_adapter, &50);
+
+        assert_eq!(vault.get_adapter(), new_adapter);
+        assert_eq!(vault.get_total_assets(), 100_0000000_i128);
+    }
+
+    #[test]
+    fn operator_rejected_on_unapproved_adapter_for_begin_and_migrate() {
+        let (env, _treasury, user, usdc_id, _musdc_id, _adapter_id, vault) = setup();
+        vault.deposit(&user, &100_0000000_i128, &0);
+
+        let operator = Address::generate(&env);
+        vault.set_operator(&operator);
+
+        let unapproved = env.register(MockAdapter, ());
+        MockAdapterClient::new(&env, &unapproved).initialize(&usdc_id);
+        assert!(!vault.is_adapter_approved(&unapproved));
+
+        assert_eq!(
+            vault.try_begin_migration(&operator, &unapproved),
+            Err(Ok(ContractError::AdapterNotApproved))
+        );
+
+        // Approve for begin_migration, then revoke before migrate_adapter.
+        vault.approve_adapter(&unapproved);
+        vault.begin_migration(&operator, &unapproved);
+        vault.revoke_adapter(&unapproved);
+        assert!(!vault.is_adapter_approved(&unapproved));
+
+        env.ledger()
+            .with_mut(|l| l.sequence_number += MIN_LEDGER_GAP);
+        assert_eq!(
+            vault.try_migrate_adapter(&operator, &unapproved, &50),
+            Err(Ok(ContractError::AdapterNotApproved))
+        );
+    }
+
+    #[test]
+    fn operator_can_cancel_migration_and_pause_but_cannot_unpause() {
+        use soroban_sdk::{
+            testutils::{MockAuth, MockAuthInvoke},
+            IntoVal,
+        };
+        let (env, _treasury, user, usdc_id, _musdc_id, _adapter_id, vault) = setup();
+        vault.deposit(&user, &100_0000000_i128, &0);
+
+        let operator = Address::generate(&env);
+        vault.set_operator(&operator);
+
+        let new_adapter = env.register(MockAdapter, ());
+        MockAdapterClient::new(&env, &new_adapter).initialize(&usdc_id);
+        vault.approve_adapter(&new_adapter);
+
+        vault.begin_migration(&operator, &new_adapter);
+        vault.cancel_migration(&operator);
+        assert_eq!(
+            vault.try_get_migration_snapshot(),
+            Err(Ok(ContractError::MigrationNotInitialized))
+        );
+
+        // With strict auth enforcement: operator can pause, but cannot unpause.
+        env.set_auths(&[]);
+        env.mock_auths(&[MockAuth {
+            address: &operator,
+            invoke: &MockAuthInvoke {
+                contract: &vault.address,
+                fn_name: "set_paused",
+                args: (operator.clone(), true).into_val(&env),
+                sub_invokes: &[],
+            },
+        }]);
+        vault.set_paused(&operator, &true);
+        assert!(vault.is_paused());
+
+        env.set_auths(&[]);
+        env.mock_auths(&[MockAuth {
+            address: &operator,
+            invoke: &MockAuthInvoke {
+                contract: &vault.address,
+                fn_name: "set_paused",
+                args: (operator.clone(), false).into_val(&env),
+                sub_invokes: &[],
+            },
+        }]);
+        assert!(vault.try_set_paused(&operator, &false).is_err());
+        assert!(vault.is_paused());
+    }
+
+    #[test]
+    fn operator_rejected_on_admin_only_entry_points() {
+        use soroban_sdk::{
+            testutils::{MockAuth, MockAuthInvoke},
+            IntoVal,
+        };
+        let (env, _treasury, _user, usdc_id, _musdc_id, _adapter_id, vault) = setup();
+        let operator = Address::generate(&env);
+        vault.set_operator(&operator);
+
+        let other = Address::generate(&env);
+        let new_adapter = env.register(MockAdapter, ());
+        MockAdapterClient::new(&env, &new_adapter).initialize(&usdc_id);
+
+        env.set_auths(&[]);
+        env.mock_auths(&[MockAuth {
+            address: &operator,
+            invoke: &MockAuthInvoke {
+                contract: &vault.address,
+                fn_name: "set_adapter",
+                args: (new_adapter.clone(),).into_val(&env),
+                sub_invokes: &[],
+            },
+        }]);
+        assert!(vault.try_set_adapter(&new_adapter).is_err());
+
+        env.set_auths(&[]);
+        env.mock_auths(&[MockAuth {
+            address: &operator,
+            invoke: &MockAuthInvoke {
+                contract: &vault.address,
+                fn_name: "transfer_admin",
+                args: (other.clone(),).into_val(&env),
+                sub_invokes: &[],
+            },
+        }]);
+        assert!(vault.try_transfer_admin(&other).is_err());
+
+        env.set_auths(&[]);
+        env.mock_auths(&[MockAuth {
+            address: &operator,
+            invoke: &MockAuthInvoke {
+                contract: &vault.address,
+                fn_name: "rescue_token",
+                args: (other.clone(), other.clone(), 1_i128).into_val(&env),
+                sub_invokes: &[],
+            },
+        }]);
+        assert!(vault.try_rescue_token(&other, &other, &1).is_err());
+
+        env.set_auths(&[]);
+        env.mock_auths(&[MockAuth {
+            address: &operator,
+            invoke: &MockAuthInvoke {
+                contract: &vault.address,
+                fn_name: "set_operator",
+                args: (other.clone(),).into_val(&env),
+                sub_invokes: &[],
+            },
+        }]);
+        assert!(vault.try_set_operator(&other).is_err());
+    }
+
+    #[test]
+    fn admin_can_rotate_or_clear_operator_and_keeps_unrestricted_access() {
+        let (env, _treasury, user, usdc_id, _musdc_id, _adapter_id, vault) = setup();
+        let admin = vault.get_admin();
+        vault.deposit(&user, &100_0000000_i128, &0);
+
+        // Clearing when unset returns OperatorNotSet.
+        assert_eq!(
+            vault.try_clear_operator(),
+            Err(Ok(ContractError::OperatorNotSet))
+        );
+
+        let op1 = Address::generate(&env);
+        let op2 = Address::generate(&env);
+        vault.set_operator(&op1);
+        assert_eq!(vault.get_operator(), Some(op1.clone()));
+
+        // Rotate immediately to op2.
+        vault.set_operator(&op2);
+        assert_eq!(vault.get_operator(), Some(op2.clone()));
+
+        // Clear immediately.
+        vault.clear_operator();
+        assert_eq!(vault.get_operator(), None);
+
+        // Non-admin rejected with OperatorNotSet once cleared.
+        assert_eq!(
+            vault.try_set_paused(&op2, &true),
+            Err(Ok(ContractError::OperatorNotSet))
+        );
+
+        // Admin keeps unrestricted access to unapproved adapters.
+        let unapproved = env.register(MockAdapter, ());
+        MockAdapterClient::new(&env, &unapproved).initialize(&usdc_id);
+        assert!(!vault.is_adapter_approved(&unapproved));
+        vault.begin_migration(&admin, &unapproved);
+        env.ledger()
+            .with_mut(|l| l.sequence_number += MIN_LEDGER_GAP);
+        vault.migrate_adapter(&admin, &unapproved, &50);
+        assert_eq!(vault.get_adapter(), unapproved);
     }
 }

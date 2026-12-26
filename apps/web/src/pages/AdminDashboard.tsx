@@ -1,5 +1,6 @@
 import { useTranslation } from "react-i18next";
 import { APP_NETWORK } from "@meridian/shared";
+import { GovernancePanel } from "../components/admin/GovernancePanel";
 import { KeeperHealthPanel } from "../components/admin/KeeperHealthPanel";
 import { TreasuryPanel } from "../components/admin/TreasuryPanel";
 import { VaultStatePanel } from "../components/admin/VaultStatePanel";
@@ -32,6 +33,9 @@ export function AdminDashboard() {
         </ErrorBoundary>
       </div>
 
+      <ErrorBoundary>
+        <GovernancePanel />
+      </ErrorBoundary>
       <ErrorBoundary>
         <TreasuryPanel />
       </ErrorBoundary>

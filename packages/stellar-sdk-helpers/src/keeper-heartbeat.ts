@@ -15,16 +15,25 @@
 // Reuses the same UPSTASH_REDIS_REST_URL/TOKEN pair as keeper-state.ts and
 // api/_lib/middleware.ts rather than adding a new store dependency.
 
-import { withRaceTimeout } from "@meridian/shared";
+import {
+  isDeployedEnvironment,
+  resolveUpstashConfig,
+  upstashCommand,
+} from "@meridian/shared";
 import { errorMessage, type KeeperLogger } from "./keeper-retry";
+
+export type KeeperId = "accrual" | "migration" | "alert" | "snapshot" | "ttl";
 
 // Matches .github/workflows/keepers.yml's cron schedule. Used by the health
 // endpoint to decide how overdue a keeper's last success is; kept alongside
 // the store (rather than only in the workflow) since both need to agree on
 // what "on schedule" means for the same keeper.
-export const KEEPER_SCHEDULE_MS: Record<"accrual" | "migration", number> = {
+export const KEEPER_SCHEDULE_MS: Record<KeeperId, number> = {
   accrual: 15 * 60_000,
   migration: 60 * 60_000,
+  alert: 5 * 60_000,
+  snapshot: 60 * 60_000,
+  ttl: 24 * 60 * 60_000,
 };
 
 // A keeper isn't "stalled" the instant it's one tick late — a single slow or
@@ -42,10 +51,7 @@ export interface KeeperHeartbeatStore {
   set(key: string, atMs: number): Promise<void>;
 }
 
-export function heartbeatKey(
-  keeper: "accrual" | "migration",
-  network: string
-): string {
+export function heartbeatKey(keeper: KeeperId, network: string): string {
   return ["meridian", "keeper", "heartbeat", keeper, network].join(":");
 }
 
@@ -57,7 +63,7 @@ export function heartbeatKey(
  */
 export async function recordKeeperHeartbeat(
   store: KeeperHeartbeatStore,
-  keeper: "accrual" | "migration",
+  keeper: KeeperId,
   network: string,
   logger: KeeperLogger,
   now = Date.now()
@@ -79,7 +85,7 @@ export async function recordKeeperHeartbeat(
  */
 export async function getKeeperHeartbeat(
   store: KeeperHeartbeatStore,
-  keeper: "accrual" | "migration",
+  keeper: KeeperId,
   network: string,
   logger: KeeperLogger
 ): Promise<number | null> {
@@ -95,7 +101,7 @@ export async function getKeeperHeartbeat(
 
 /** Whether a keeper counts as healthy given its last success time and `now`. */
 export function isKeeperHealthy(
-  keeper: "accrual" | "migration",
+  keeper: KeeperId,
   lastSuccessMs: number | null,
   now = Date.now()
 ): boolean {
@@ -138,36 +144,14 @@ export function createUpstashKeeperHeartbeatStore(options: {
   fetchImpl?: typeof fetch;
   timeoutMs?: number;
 }): KeeperHeartbeatStore {
-  const url = options.url.replace(/\/+$/, "");
-  const fetchImpl = options.fetchImpl ?? fetch;
-  const timeoutMs = options.timeoutMs ?? DEFAULT_STORE_TIMEOUT_MS;
+  const config = { url: options.url, token: options.token };
+  const commandOptions = {
+    timeoutMs: options.timeoutMs ?? DEFAULT_STORE_TIMEOUT_MS,
+    ...(options.fetchImpl && { fetchImpl: options.fetchImpl }),
+  };
 
   async function command(args: (string | number)[]): Promise<unknown> {
-    const response = await withRaceTimeout(
-      () =>
-        fetchImpl(url, {
-          method: "POST",
-          headers: {
-            Authorization: `Bearer ${options.token}`,
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify(args),
-          signal: AbortSignal.timeout(timeoutMs),
-        }),
-      timeoutMs,
-      "Upstash Redis"
-    );
-    if (!response.ok) {
-      throw new Error(
-        `Upstash Redis request failed with HTTP ${response.status}`
-      );
-    }
-    const body = (await response.json()) as {
-      result?: unknown;
-      error?: string;
-    };
-    if (body.error) throw new Error(`Upstash Redis error: ${body.error}`);
-    return body.result ?? null;
+    return (await upstashCommand(config, args, commandOptions)) ?? null;
   }
 
   return {
@@ -197,22 +181,16 @@ export function loadKeeperHeartbeatStore(
     timeoutMs?: number;
   }
 ): KeeperHeartbeatStore {
-  // Match keeper-state's support for Vercel's store-prefixed Upstash names.
-  const url = (
-    env.UPSTASH_REDIS_REST_URL ?? env.UPSTASH_REDIS_REST_KV_REST_API_URL
-  )?.trim();
-  const token = (
-    env.UPSTASH_REDIS_REST_TOKEN ?? env.UPSTASH_REDIS_REST_KV_REST_API_TOKEN
-  )?.trim();
-  if (url && token) {
+  const creds = resolveUpstashConfig(env);
+  if (creds) {
     return createUpstashKeeperHeartbeatStore({
-      url,
-      token,
+      url: creds.url,
+      token: creds.token,
       ...(options.fetchImpl && { fetchImpl: options.fetchImpl }),
       ...(options.timeoutMs !== undefined && { timeoutMs: options.timeoutMs }),
     });
   }
-  const deployed = Boolean(env.VERCEL_ENV);
+  const deployed = isDeployedEnvironment(env);
   const message =
     "[keeper-heartbeat] no shared heartbeat store configured; the admin dashboard's Keeper Health card will not see this run's success across invocations";
   if (deployed) {
