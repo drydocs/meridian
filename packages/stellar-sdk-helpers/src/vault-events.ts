@@ -47,6 +47,20 @@ export type VaultEvent =
       newAdapter: string;
     })
   | (VaultEventBase & {
+      type: "rescue";
+      token: string;
+      to: string;
+      amount: string;
+    })
+  | (VaultEventBase & {
+      type: "cap_changed";
+      cap: string;
+    })
+  | (VaultEventBase & {
+      type: "migration_cancelled";
+      cancelledAdapter: string;
+    })
+  | (VaultEventBase & {
       type: "unknown";
       raw: rpc.Api.EventResponse;
     });
@@ -291,6 +305,44 @@ function parseVaultEvent(event: rpc.Api.EventResponse): VaultEvent {
           type: "migration_completed",
           oldAdapter,
           newAdapter,
+        };
+      }
+      break;
+    }
+    case "mig_canc": {
+      const cancelledAdapter = parseAddress(value);
+      if (cancelledAdapter) {
+        return {
+          ...base,
+          type: "migration_cancelled",
+          cancelledAdapter,
+        };
+      }
+      break;
+    }
+    case "cap": {
+      const cap = parseInteger(value);
+      if (cap) {
+        return {
+          ...base,
+          type: "cap_changed",
+          cap,
+        };
+      }
+      break;
+    }
+    case "rescue": {
+      const [tokenVal, toVal, amountVal] = values ?? [];
+      const token = tokenVal && parseAddress(tokenVal);
+      const to = toVal && parseAddress(toVal);
+      const amount = amountVal && parseInteger(amountVal);
+      if (token && to && amount) {
+        return {
+          ...base,
+          type: "rescue",
+          token,
+          to,
+          amount,
         };
       }
       break;

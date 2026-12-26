@@ -1,6 +1,7 @@
 import { Address } from "@stellar/stellar-sdk";
-import { CONTRACT_ADDRESSES } from "@meridian/shared";
-import { getRpcServer, passphraseFor, toBigInt } from "./internal";
+import { VAULT_REGISTRY } from "@meridian/shared";
+import { passphraseFor, toBigInt } from "./internal";
+import { createPooledRpcServer } from "./rpc-pool";
 import { simulateView } from "./tx";
 import type { StellarNetwork } from "./types";
 import {
@@ -127,12 +128,16 @@ async function readTreasuryPage(
     options.shareTokenId ??
     (network.network === "futurenet"
       ? undefined
-      : CONTRACT_ADDRESSES[network.network].musdc);
+      : Object.values(VAULT_REGISTRY[network.network]).find(
+          (entry) => entry?.vault === contractId
+        )?.shareToken);
   if (!shareTokenId) {
-    throw new Error(`No mUSDC contract is configured for ${network.network}`);
+    throw new Error(
+      `No mUSDC contract is configured for vault ${contractId} on ${network.network}`
+    );
   }
 
-  const server = getRpcServer(network.rpcUrl, 12_000);
+  const server = createPooledRpcServer(network, 12_000);
   const passphrase = passphraseFor(network);
   const treasury = String(
     await simulateView(server, contractId, passphrase, "get_treasury").catch(
