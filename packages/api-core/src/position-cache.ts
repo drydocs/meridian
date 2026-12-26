@@ -1,4 +1,7 @@
-import { withRaceTimeout } from "@meridian/shared";
+import {
+  resolveUpstashConfig,
+  upstashCommand as runUpstashCommand,
+} from "@meridian/shared";
 import type { PositionInfo } from "@meridian/stellar-sdk-helpers";
 
 export const POSITION_CACHE_TTL_SECONDS = 15;
@@ -44,50 +47,18 @@ function walletCacheKey(network: string, publicKey: string): string {
   return `position-cache:${network}:${publicKey}`;
 }
 
-function resolveUpstashCreds(
-  env: Record<string, string | undefined>
-): { url: string; token: string } | null {
-  const url = (
-    env.UPSTASH_REDIS_REST_URL ?? env.UPSTASH_REDIS_REST_KV_REST_API_URL
-  )?.trim();
-  const token = (
-    env.UPSTASH_REDIS_REST_TOKEN ?? env.UPSTASH_REDIS_REST_KV_REST_API_TOKEN
-  )?.trim();
-  if (!url || !token) return null;
-  return { url: url.replace(/\/+$/, ""), token };
-}
-
 async function upstashCommand(
   args: (string | number)[],
   options: PositionCacheOptions
 ): Promise<unknown | null> {
-  const creds = resolveUpstashCreds(options.env ?? process.env);
+  const creds = resolveUpstashConfig(options.env ?? process.env);
   if (!creds) return null;
 
-  const timeoutMs = options.timeoutMs ?? DEFAULT_STORE_TIMEOUT_MS;
-  const response = await withRaceTimeout(
-    () =>
-      (options.fetchImpl ?? fetch)(creds.url, {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${creds.token}`,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify(args),
-        signal: AbortSignal.timeout(timeoutMs),
-      }),
-    timeoutMs,
-    "Upstash Redis"
-  );
-  if (!response.ok) {
-    throw new Error(
-      `Upstash Redis request failed with HTTP ${response.status}`
-    );
-  }
-
-  const body = (await response.json()) as { result?: unknown; error?: string };
-  if (body.error) throw new Error(`Upstash Redis error: ${body.error}`);
-  return body.result ?? null;
+  const result = await runUpstashCommand(creds, args, {
+    timeoutMs: options.timeoutMs ?? DEFAULT_STORE_TIMEOUT_MS,
+    ...(options.fetchImpl ? { fetchImpl: options.fetchImpl } : {}),
+  });
+  return result ?? null;
 }
 
 function isPositionInfo(value: unknown): value is PositionInfo {

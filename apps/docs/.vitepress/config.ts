@@ -96,6 +96,10 @@ export default defineConfig({
         items: [
           { text: "Monorepo Structure", link: "/architecture/monorepo" },
           { text: "Frontend", link: "/architecture/frontend" },
+          {
+            text: "Wallet Capability Matrix",
+            link: "/architecture/wallet-capabilities",
+          },
           { text: "API Layer", link: "/architecture/api" },
           { text: "API Error Reference", link: "/architecture/api-errors" },
           { text: "Vault Contract", link: "/architecture/vault-contract" },
@@ -169,6 +173,10 @@ export default defineConfig({
           {
             text: "Admin-Event Alert Keeper",
             link: "/operations/alert-keeper",
+          },
+          {
+            text: "Keeper Health & Doctor",
+            link: "/operations/keeper-health",
           },
           {
             text: "Incident Response",

@@ -14,8 +14,10 @@ import {
   toScenarioRun,
 } from "./lib/run-history";
 import type { RunRecord } from "./lib/run-history";
+import { OpportunityScannerView } from "./views/OpportunityScannerView";
 
-export type StrategyView = "single-run" | "history" | "comparison";
+export type StrategyView =
+  "single-run" | "history" | "comparison" | "opportunity-scanner";
 
 interface NavItem {
   readonly id: StrategyView;
@@ -26,6 +28,7 @@ const NAV_ITEMS: readonly NavItem[] = [
   { id: "single-run", label: "Single Run" },
   { id: "history", label: "Run History" },
   { id: "comparison", label: "Comparison" },
+  { id: "opportunity-scanner", label: "Opportunity Scanner" },
 ];
 
 export default function App() {
@@ -63,6 +66,10 @@ export default function App() {
     clearRunHistory();
     setHistory({ ...history, records: [] });
     setSelectedRunIds(new Set());
+  };
+
+  const handleImportRuns = (records: readonly RunRecord[]) => {
+    setHistory((current) => ({ ...current, records }));
   };
 
   const handleOpenRun = (record: RunRecord) => {
@@ -164,6 +171,7 @@ export default function App() {
             onOpenRun={handleOpenRun}
             onDeleteRun={handleDeleteRun}
             onClearHistory={handleClearHistory}
+            onImportRuns={handleImportRuns}
             onToggleComparison={(id) =>
               setSelectedRunIds((current) => {
                 const next = new Set(current);
@@ -181,6 +189,7 @@ export default function App() {
             )}
           />
         )}
+        {activeView === "opportunity-scanner" && <OpportunityScannerView />}
       </main>
     </div>
   );

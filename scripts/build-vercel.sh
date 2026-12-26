@@ -9,6 +9,9 @@ mkdir -p "$ROOT/packages/shared/dist" "$ROOT/packages/stellar-sdk-helpers/dist" 
 esbuild "$ROOT/packages/shared/src/index.ts" \
   --bundle --platform=node --format=esm --packages=external \
   --outfile="$ROOT/packages/shared/dist/index.js"
+esbuild "$ROOT/packages/shared/src/logger.ts" \
+  --bundle --platform=node --format=esm --packages=external \
+  --outfile="$ROOT/packages/shared/dist/logger.js"
 esbuild "$ROOT/packages/stellar-sdk-helpers/src/index.ts" \
   --bundle --platform=node --format=esm --packages=external \
   --outfile="$ROOT/packages/stellar-sdk-helpers/dist/index.js"
