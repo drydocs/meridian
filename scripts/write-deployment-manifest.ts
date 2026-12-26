@@ -11,11 +11,11 @@ import {
   setActiveAdapter,
   type DeploymentManifest,
   type DeploymentNetwork,
-  type NetworkDeployment,
+  type VaultDeployment,
 } from "../packages/shared/src/deployment-manifest";
 
 const REPO_ROOT = join(__dirname, "..");
-const MANIFEST_PATH = join(
+const DEFAULT_MANIFEST_PATH = join(
   REPO_ROOT,
   "packages",
   "shared",
@@ -269,7 +269,10 @@ export function runWriteDeploymentManifest(
   const musdcAddress = required("musdc-address");
   const admin = required("admin");
   const treasury = required("treasury");
-  const usdc = required("usdc");
+  const assetId = values["asset-id"]?.trim() || values.usdc?.trim();
+  if (!assetId) {
+    throw new Error("Missing required --asset-id (or --usdc) value");
+  }
 
   const defindexNames = [
     "defindex-address",
@@ -310,7 +313,7 @@ export function runWriteDeploymentManifest(
       sourceCommit,
       constructorArgs: {
         admin,
-        usdc,
+        usdc: assetId,
         musdc: musdcAddress,
         adapter: blendAddress,
         treasury,
@@ -325,7 +328,7 @@ export function runWriteDeploymentManifest(
       constructorArgs: {
         vault: vaultAddress,
         pool: required("blend-pool"),
-        usdc,
+        usdc: assetId,
       },
     },
     defindexAdapter,
@@ -338,14 +341,14 @@ export function runWriteDeploymentManifest(
       constructorArgs: {
         admin: vaultAddress,
         decimals: 7,
-        name: "Meridian USDC",
-        symbol: "mUSDC",
+        name: tokenMeta.name,
+        symbol: tokenMeta.symbol,
       },
     },
     expectedState: {
       admin,
       treasury,
-      usdc,
+      asset: assetId,
       musdc: musdcAddress,
       activeAdapter: blendAddress,
       paused: false,

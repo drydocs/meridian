@@ -1,10 +1,17 @@
 import { z } from "zod";
+import {
+  CONTRACT_ADDRESSES,
+  VAULT_REGISTRY,
+  type SupportedStablecoin,
+  type VaultRegistryEntry,
+} from "./constants";
 
 // Manifest-vocabulary networks: exactly the keys recorded in
 // deployed-contracts.json's `contracts` object and in CONTRACT_ADDRESSES.
 // Consumers iterate this list and index both maps by network, so it must not
 // grow values that exist in only one of them.
 export const DEPLOYMENT_NETWORKS = ["testnet", "mainnet"] as const;
+export const DEPLOYMENT_ASSETS = ["USDC", "EURC"] as const;
 
 // Deploy-script vocabulary (#1621): the networks a deployment script may
 // target. Adds "localnet" for the CI deploy rehearsal, which records its
@@ -93,13 +100,12 @@ const deploymentSchema = z
   .object({
     vault: vaultSchema,
     blendAdapter: blendAdapterSchema,
-    defindexAdapter: defindexAdapterSchema.nullable(),
     musdc: musdcSchema,
     expectedState: z
       .object({
         admin: addressSchema,
         treasury: addressSchema.nullable(),
-        usdc: addressSchema,
+        asset: addressSchema,
         musdc: addressSchema,
         activeAdapter: addressSchema,
         paused: z.boolean(),
@@ -122,7 +128,7 @@ const deploymentSchema = z
       {
         path: ["vault", "constructorArgs", "usdc"],
         actual: deployment.vault.constructorArgs.usdc,
-        expected: deployment.expectedState.usdc,
+        expected: deployment.expectedState.asset,
       },
       {
         path: ["vault", "constructorArgs", "musdc"],
@@ -168,7 +174,7 @@ const deploymentSchema = z
       {
         path: ["blendAdapter", "constructorArgs", "usdc"],
         actual: deployment.blendAdapter.constructorArgs.usdc,
-        expected: deployment.expectedState.usdc,
+        expected: deployment.expectedState.asset,
       },
       {
         path: ["musdc", "constructorArgs", "admin"],
@@ -176,20 +182,6 @@ const deploymentSchema = z
         expected: deployment.vault.address,
       },
     ];
-    if (deployment.defindexAdapter) {
-      relationships.push(
-        {
-          path: ["defindexAdapter", "constructorArgs", "vault"],
-          actual: deployment.defindexAdapter.constructorArgs.vault,
-          expected: deployment.vault.address,
-        },
-        {
-          path: ["defindexAdapter", "constructorArgs", "usdc"],
-          actual: deployment.defindexAdapter.constructorArgs.usdc,
-          expected: deployment.expectedState.usdc,
-        }
-      );
-    }
 
     for (const relationship of relationships) {
       if (relationship.actual !== relationship.expected) {
@@ -200,6 +192,7 @@ const deploymentSchema = z
         });
       }
     }
+  });
 
     for (let i = 1; i < deployment.adapterHistory.length; i += 1) {
       if (
@@ -229,27 +222,55 @@ const deploymentSchema = z
 
 export const deploymentManifestSchema = z
   .object({
-    version: z.literal(2),
+    version: z.literal(3),
     note: z.string().min(1),
-    toolchain: z
-      .object({
-        stellarCli: z.string().min(1),
-        rust: z.string().min(1),
-        sorobanSdk: z.string().min(1),
-        target: z.literal("wasm32v1-none"),
-      })
-      .strict(),
+    toolchain: toolchainSchema,
     contracts: z
       .object({
-        testnet: deploymentSchema,
-        mainnet: deploymentSchema,
+        testnet: networkDeploymentSchema,
+        mainnet: networkDeploymentSchema,
+      })
+      .strict(),
+  })
+  .strict();
+
+const deploymentV2Schema = z
+  .object({
+    vault: vaultSchema,
+    blendAdapter: blendAdapterSchema,
+    defindexAdapter: defindexAdapterSchema.nullable(),
+    musdc: musdcSchema,
+    expectedState: z
+      .object({
+        admin: addressSchema,
+        treasury: addressSchema.nullable(),
+        usdc: addressSchema,
+        musdc: addressSchema,
+        activeAdapter: addressSchema,
+        paused: z.boolean(),
+      })
+      .strict(),
+  })
+  .strict();
+
+export const deploymentManifestV2Schema = z
+  .object({
+    version: z.literal(2),
+    note: z.string().min(1),
+    toolchain: toolchainSchema,
+    contracts: z
+      .object({
+        testnet: deploymentV2Schema,
+        mainnet: deploymentV2Schema,
       })
       .strict(),
   })
   .strict();
 
 export type DeploymentManifest = z.infer<typeof deploymentManifestSchema>;
+export type DeploymentManifestV2 = z.infer<typeof deploymentManifestV2Schema>;
 export type DeploymentNetwork = (typeof DEPLOYMENT_NETWORKS)[number];
+export type DeploymentAsset = SupportedStablecoin;
 export type NetworkDeployment =
   DeploymentManifest["contracts"][DeploymentNetwork];
 export type BlendAdapterRecord = NetworkDeployment["blendAdapter"];
@@ -294,8 +315,9 @@ function compareContract(
 }
 
 export function deploymentStateMismatches(
-  deployment: NetworkDeployment,
-  live: LiveDeploymentSnapshot
+  deployment: VaultDeployment,
+  live: LiveDeploymentSnapshot,
+  defindexAdapter: DefindexAdapterDeployment | null = null
 ): string[] {
   const mismatches: string[] = [];
 
@@ -314,9 +336,9 @@ export function deploymentStateMismatches(
   );
   compare(
     mismatches,
-    "vault.usdc",
+    "vault.asset",
     live.vault.storage.USDC,
-    deployment.expectedState.usdc
+    deployment.expectedState.asset
   );
   compare(
     mismatches,
@@ -351,9 +373,9 @@ export function deploymentStateMismatches(
   );
   compare(
     mismatches,
-    "blendAdapter.usdc",
+    "blendAdapter.asset",
     live.blendAdapter.storage.USDC,
-    deployment.expectedState.usdc
+    deployment.expectedState.asset
   );
   compare(
     mismatches,
@@ -362,7 +384,7 @@ export function deploymentStateMismatches(
     deployment.blendAdapter.constructorArgs.pool
   );
 
-  if (deployment.defindexAdapter === null) {
+  if (defindexAdapter === null) {
     if (live.defindexAdapter !== null) {
       mismatches.push("defindexAdapter: expected no deployment, found one");
     }
@@ -373,7 +395,7 @@ export function deploymentStateMismatches(
       mismatches,
       "defindexAdapter",
       live.defindexAdapter,
-      deployment.defindexAdapter.wasmHash
+      defindexAdapter.wasmHash
     );
     compare(
       mismatches,
@@ -383,15 +405,15 @@ export function deploymentStateMismatches(
     );
     compare(
       mismatches,
-      "defindexAdapter.usdc",
+      "defindexAdapter.asset",
       live.defindexAdapter.storage.USDC,
-      deployment.expectedState.usdc
+      deployment.expectedState.asset
     );
     compare(
       mismatches,
       "defindexAdapter.defindexVault",
       live.defindexAdapter.storage.DFXVAULT,
-      deployment.defindexAdapter.constructorArgs.defindexVault
+      defindexAdapter.constructorArgs.defindexVault
     );
   }
 

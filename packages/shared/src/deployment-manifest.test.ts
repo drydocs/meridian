@@ -1,3 +1,7 @@
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   deploymentManifestSchema,
@@ -7,7 +11,9 @@ import {
   setActiveAdapter,
   type DeploymentManifest,
   type LiveDeploymentSnapshot,
+  type VaultDeployment,
 } from "./deployment-manifest";
+import { CONTRACT_ADDRESSES } from "./constants";
 
 const address = (prefix: "C" | "G", fill: string) =>
   `${prefix}${fill.repeat(55)}`;
@@ -22,7 +28,12 @@ const defindexVault = address("C", "G");
 const admin = address("G", "A");
 const hash = "a".repeat(64);
 
-const deployment = {
+const eurcVault = address("C", "K");
+const eurcBlendAdapter = address("C", "L");
+const meurc = address("C", "M");
+const eurc = address("C", "N");
+
+const usdcVaultDeployment: VaultDeployment = {
   vault: {
     address: vault,
     wasmHash: hash,
@@ -45,7 +56,6 @@ const deployment = {
     sourceCommit: null,
     constructorArgs: { vault, pool, usdc },
   },
-  defindexAdapter: null,
   musdc: {
     address: musdc,
     wasmHash: hash,
@@ -62,7 +72,7 @@ const deployment = {
   expectedState: {
     admin,
     treasury: null,
-    usdc,
+    asset: usdc,
     musdc,
     activeAdapter: blendAdapter,
     paused: false,
@@ -71,7 +81,7 @@ const deployment = {
 } satisfies DeploymentManifest["contracts"]["testnet"];
 
 const manifest = {
-  version: 2,
+  version: 3,
   note: "Deployment manifest",
   toolchain: {
     stellarCli: "28.0.0",
@@ -79,7 +89,7 @@ const manifest = {
     sorobanSdk: "22.0.11",
     target: "wasm32v1-none",
   },
-  contracts: { testnet: deployment, mainnet: deployment },
+  contracts: { testnet: networkDeployment, mainnet: networkDeployment },
 } satisfies DeploymentManifest;
 
 const live = {
@@ -100,28 +110,34 @@ const live = {
   musdc: { wasmHash: hash, storage: { ADMIN: vault } },
 } satisfies LiveDeploymentSnapshot;
 
+const defindexAdapterObj: DefindexAdapterDeployment = {
+  address: defindexAdapter,
+  wasmHash: hash,
+  salt: null,
+  deploymentTransaction: null,
+  sourceCommit: null,
+  constructorArgs: { vault, defindexVault, usdc },
+};
+
 const deploymentWithDefindex =
   (): DeploymentManifest["contracts"]["testnet"] => ({
-    ...structuredClone(deployment),
-    vault: {
-      ...structuredClone(deployment.vault),
-      constructorArgs: {
-        ...deployment.vault.constructorArgs,
-        adapter: defindexAdapter,
+    vaults: {
+      USDC: {
+        ...structuredClone(usdcVaultDeployment),
+        vault: {
+          ...structuredClone(usdcVaultDeployment.vault),
+          constructorArgs: {
+            ...usdcVaultDeployment.vault.constructorArgs,
+            adapter: defindexAdapter,
+          },
+        },
+        expectedState: {
+          ...usdcVaultDeployment.expectedState,
+          activeAdapter: defindexAdapter,
+        },
       },
     },
-    defindexAdapter: {
-      address: defindexAdapter,
-      wasmHash: hash,
-      salt: null,
-      deploymentTransaction: null,
-      sourceCommit: null,
-      constructorArgs: { vault, defindexVault, usdc },
-    },
-    expectedState: {
-      ...deployment.expectedState,
-      activeAdapter: defindexAdapter,
-    },
+    defindexAdapter: structuredClone(defindexAdapterObj),
   });
 
 const liveWithDefindex = (): LiveDeploymentSnapshot => ({
@@ -145,7 +161,9 @@ describe("deploymentManifestSchema", () => {
     const withSecret = structuredClone(manifest) as Record<string, unknown>;
     const contracts = withSecret.contracts as Record<string, unknown>;
     const testnet = contracts.testnet as Record<string, unknown>;
-    const testnetVault = testnet.vault as Record<string, unknown>;
+    const vaults = testnet.vaults as Record<string, unknown>;
+    const testnetUsdc = vaults.USDC as Record<string, unknown>;
+    const testnetVault = testnetUsdc.vault as Record<string, unknown>;
     testnetVault.secretKey = "S...";
 
     expect(() => deploymentManifestSchema.parse(withSecret)).toThrow();
@@ -153,10 +171,8 @@ describe("deploymentManifestSchema", () => {
 
   it("rejects contract bindings outside the recorded stack", () => {
     const inconsistent = structuredClone(manifest);
-    inconsistent.contracts.testnet.blendAdapter.constructorArgs.vault = address(
-      "C",
-      "G"
-    );
+    inconsistent.contracts.testnet.vaults.USDC.blendAdapter.constructorArgs.vault =
+      address("C", "G");
 
     expect(() => deploymentManifestSchema.parse(inconsistent)).toThrow(
       "Deployment relationship does not match the recorded stack"
@@ -178,9 +194,10 @@ describe("deploymentManifestSchema", () => {
   it("rejects an active adapter that is not recorded in the deployment", () => {
     const inconsistent = structuredClone(manifest);
     const unknownAdapter = address("C", "H");
-    inconsistent.contracts.testnet.vault.constructorArgs.adapter =
+    inconsistent.contracts.testnet.vaults.USDC.vault.constructorArgs.adapter =
       unknownAdapter;
-    inconsistent.contracts.testnet.expectedState.activeAdapter = unknownAdapter;
+    inconsistent.contracts.testnet.vaults.USDC.expectedState.activeAdapter =
+      unknownAdapter;
 
     expect(() => deploymentManifestSchema.parse(inconsistent)).toThrow(
       "Active adapter is not recorded in this deployment"
@@ -194,7 +211,8 @@ describe("deploymentManifestSchema", () => {
     "rejects a vault constructor %s that differs from expected live state",
     (field, value) => {
       const inconsistent = structuredClone(manifest);
-      inconsistent.contracts.testnet.vault.constructorArgs[field] = value;
+      inconsistent.contracts.testnet.vaults.USDC.vault.constructorArgs[field] =
+        value;
 
       expect(() => deploymentManifestSchema.parse(inconsistent)).toThrow(
         "Deployment relationship does not match the recorded stack"
@@ -203,9 +221,40 @@ describe("deploymentManifestSchema", () => {
   );
 });
 
+describe("parseDeploymentManifest (v2 -> v3 migration)", () => {
+  it("loads a version 2 manifest and migrates it in memory to version 3", () => {
+    const v2Network = {
+      vault: usdcVaultDeployment.vault,
+      blendAdapter: usdcVaultDeployment.blendAdapter,
+      defindexAdapter: null,
+      musdc: usdcVaultDeployment.musdc,
+      expectedState: {
+        admin,
+        treasury: null,
+        usdc,
+        musdc,
+        activeAdapter: blendAdapter,
+        paused: false,
+      },
+    };
+    const v2Manifest = {
+      version: 2,
+      note: "Deployment manifest",
+      toolchain: manifest.toolchain,
+      contracts: {
+        testnet: v2Network,
+        mainnet: v2Network,
+      },
+    };
+
+    const migrated = parseDeploymentManifest(v2Manifest);
+    expect(migrated).toEqual(manifest);
+  });
+});
+
 describe("deploymentStateMismatches", () => {
   it("accepts matching live wiring and treats an absent PAUSED key as false", () => {
-    expect(deploymentStateMismatches(deployment, live)).toEqual([]);
+    expect(deploymentStateMismatches(usdcVaultDeployment, live)).toEqual([]);
   });
 
   it("reports bytecode and relationship drift", () => {
@@ -214,40 +263,211 @@ describe("deploymentStateMismatches", () => {
     drifted.blendAdapter.storage.USDC = address("C", "H");
     drifted.musdc.wasmHash = "b".repeat(64);
 
-    expect(deploymentStateMismatches(deployment, drifted)).toEqual([
+    expect(deploymentStateMismatches(usdcVaultDeployment, drifted)).toEqual([
       `vault.activeAdapter: expected ${blendAdapter}, found ${address("C", "G")}`,
-      `blendAdapter.usdc: expected ${usdc}, found ${address("C", "H")}`,
+      `blendAdapter.asset: expected ${usdc}, found ${address("C", "H")}`,
       `musdc.wasmHash: expected ${hash}, found ${"b".repeat(64)}`,
     ]);
   });
 
   it("reports an unexpected live DeFindex deployment", () => {
-    expect(deploymentStateMismatches(deployment, liveWithDefindex())).toContain(
-      "defindexAdapter: expected no deployment, found one"
-    );
+    expect(
+      deploymentStateMismatches(usdcVaultDeployment, liveWithDefindex(), null)
+    ).toContain("defindexAdapter: expected no deployment, found one");
   });
 
   it("reports a missing live DeFindex deployment", () => {
-    expect(deploymentStateMismatches(deploymentWithDefindex(), live)).toContain(
-      "defindexAdapter: expected a deployment, found none"
-    );
+    const withDefindex = deploymentWithDefindex();
+    expect(
+      deploymentStateMismatches(
+        withDefindex.vaults.USDC,
+        live,
+        withDefindex.defindexAdapter
+      )
+    ).toContain("defindexAdapter: expected a deployment, found none");
   });
 
   it("accepts matching live DeFindex state", () => {
+    const withDefindex = deploymentWithDefindex();
     expect(
-      deploymentStateMismatches(deploymentWithDefindex(), liveWithDefindex())
+      deploymentStateMismatches(
+        withDefindex.vaults.USDC,
+        liveWithDefindex(),
+        withDefindex.defindexAdapter
+      )
     ).toEqual([]);
   });
 });
 
-describe("replaceNetworkDeployment", () => {
+describe("replaceNetworkDeployment and replaceVaultDeployment", () => {
   it("replaces only the requested network and validates the result", () => {
     const replacement = deploymentWithDefindex();
 
     expect(replaceNetworkDeployment(manifest, "testnet", replacement)).toEqual({
       ...manifest,
-      contracts: { testnet: replacement, mainnet: deployment },
+      contracts: { testnet: replacement, mainnet: networkDeployment },
     });
+  });
+
+  it("adds a EURC vault deployment without touching USDC", () => {
+    const updated = replaceVaultDeployment(
+      manifest,
+      "testnet",
+      "EURC",
+      eurcVaultDeployment
+    );
+
+    expect(updated.contracts.testnet.vaults.USDC).toEqual(usdcVaultDeployment);
+    expect(updated.contracts.testnet.vaults.EURC).toEqual(eurcVaultDeployment);
+    expect(updated.contracts.mainnet.vaults.EURC).toBeUndefined();
+  });
+});
+
+describe("manifestVsConstantsMismatches", () => {
+  const checkedInManifest = parseDeploymentManifest(
+    JSON.parse(
+      readFileSync(
+        join(__dirname, "..", "deployed-contracts.json"),
+        "utf8"
+      )
+    )
+  );
+
+  it("passes when VAULT_REGISTRY and manifest agree", () => {
+    expect(manifestVsConstantsMismatches(checkedInManifest)).toEqual([]);
+  });
+
+  it("fails when VAULT_REGISTRY has a vault missing from the manifest", () => {
+    const registryWithExtraEurc = {
+      testnet: {
+        USDC: {
+          vault: checkedInManifest.contracts.testnet.vaults.USDC.vault.address,
+          shareToken:
+            checkedInManifest.contracts.testnet.vaults.USDC.musdc.address,
+        },
+        EURC: {
+          vault: eurcVault,
+          shareToken: meurc,
+        },
+      },
+      mainnet: {
+        USDC: {
+          vault: checkedInManifest.contracts.mainnet.vaults.USDC.vault.address,
+          shareToken:
+            checkedInManifest.contracts.mainnet.vaults.USDC.musdc.address,
+        },
+      },
+    };
+
+    const mismatches = manifestVsConstantsMismatches(
+      checkedInManifest,
+      registryWithExtraEurc,
+      CONTRACT_ADDRESSES
+    );
+    expect(mismatches).toHaveLength(1);
+    expect(mismatches[0]).toContain("testnet EURC");
+    expect(mismatches[0]).toContain("manifest has no deployment");
+  });
+
+  it("fails when the manifest has a vault missing from VAULT_REGISTRY", () => {
+    const manifestWithExtraEurc = replaceVaultDeployment(
+      checkedInManifest,
+      "testnet",
+      "EURC",
+      eurcVaultDeployment
+    );
+
+    const mismatches = manifestVsConstantsMismatches(manifestWithExtraEurc);
+    expect(mismatches).toHaveLength(1);
+    expect(mismatches[0]).toContain("testnet EURC");
+    expect(mismatches[0]).toContain("VAULT_REGISTRY.testnet.EURC is missing");
+  });
+});
+
+describe("write-deployment-manifest.ts", () => {
+  it("writes a EURC deployment without touching USDC", () => {
+    const tempDir = mkdtempSync(join(tmpdir(), "meridian-manifest-test-"));
+    const tempManifestPath = join(tempDir, "deployed-contracts.json");
+    try {
+      writeFileSync(tempManifestPath, JSON.stringify(manifest, null, 2) + "\n");
+      const repoRoot = join(__dirname, "..", "..", "..");
+      const tsxBin = join(
+        repoRoot,
+        "node_modules",
+        ".bin",
+        process.platform === "win32" ? "tsx.cmd" : "tsx"
+      );
+      execFileSync(
+        tsxBin,
+        [
+          join(repoRoot, "scripts", "write-deployment-manifest.ts"),
+          "--manifest",
+          tempManifestPath,
+          "--network",
+          "testnet",
+          "--asset",
+          "EURC",
+          "--vault-address",
+          eurcVault,
+          "--vault-hash",
+          hash,
+          "--vault-salt",
+          hash,
+          "--vault-tx",
+          hash,
+          "--blend-address",
+          eurcBlendAdapter,
+          "--blend-hash",
+          hash,
+          "--blend-salt",
+          hash,
+          "--blend-tx",
+          hash,
+          "--musdc-address",
+          meurc,
+          "--musdc-hash",
+          hash,
+          "--musdc-salt",
+          hash,
+          "--musdc-tx",
+          hash,
+          "--admin",
+          admin,
+          "--treasury",
+          admin,
+          "--asset-id",
+          eurc,
+          "--blend-pool",
+          pool,
+        ],
+        {
+          cwd: repoRoot,
+          shell: process.platform === "win32",
+        }
+      );
+
+      const written = parseDeploymentManifest(
+        JSON.parse(readFileSync(tempManifestPath, "utf8"))
+      );
+      expect(written.version).toBe(3);
+      expect(written.contracts.testnet.vaults.USDC).toEqual(
+        manifest.contracts.testnet.vaults.USDC
+      );
+      expect(written.contracts.testnet.vaults.EURC?.vault.address).toBe(
+        eurcVault
+      );
+      expect(
+        written.contracts.testnet.vaults.EURC?.musdc.constructorArgs.name
+      ).toBe("Meridian EURC");
+      expect(
+        written.contracts.testnet.vaults.EURC?.musdc.constructorArgs.symbol
+      ).toBe("mEURC");
+      expect(
+        written.contracts.testnet.vaults.EURC?.expectedState.asset
+      ).toBe(eurc);
+    } finally {
+      rmSync(tempDir, { recursive: true, force: true });
+    }
   });
 });
 

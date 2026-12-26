@@ -3,10 +3,11 @@
 set -euo pipefail
 
 DEPLOYMENT_NETWORK="mainnet"
+ASSET="${ASSET:-USDC}"
 
 # Deploy a full, freshly-wired Meridian coordinator vault stack to Stellar
-# mainnet: vault, a BlendAdapter, and the mUSDC share token, initialized and
-# linked together.
+# mainnet: vault, a BlendAdapter, and the share token (mUSDC or mEURC),
+# initialized and linked together.
 #
 # Forked from scripts/deploy-testnet.sh (#717) with every testnet-only
 # convenience removed rather than gated behind a flag, so there is no way to
@@ -14,8 +15,9 @@ DEPLOYMENT_NETWORK="mainnet"
 #   - ADMIN and ADMIN_KEY are hard-required. Neither ever defaults to
 #     DEPLOYER, and there is no fallback path that lets this script finish
 #     with the vault still undeployed for someone else to complete by hand.
-#   - USDC_ID and BLEND_POOL_ID must resolve to an entry in the allow-lists
-#     below, not any address an env var happens to name.
+#   - ASSET_ID (or deprecated USDC_ID) and BLEND_POOL_ID must resolve to an
+#     entry in the allow-lists below, not any address an env var happens to
+#     name.
 #   - An explicit typed confirmation is required before the first network
 #     transaction, after every resolved value is printed for review.
 #
@@ -23,11 +25,13 @@ DEPLOYMENT_NETWORK="mainnet"
 # script is one piece of: key custody, parameter selection, and the go-live
 # checklist all live there, not here.
 #
-# Usage: bash scripts/deploy-mainnet.sh
+# Usage:
+#   bash scripts/deploy-mainnet.sh              # USDC vault (default)
+#   ASSET=EURC bash scripts/deploy-mainnet.sh   # EURC vault
 #
 # If a run fails partway through (e.g. a network timeout after blend-adapter
-# or mUSDC already deployed), rerun with VAULT_SALT set to the value printed
-# earlier as "VAULT_SALT (save this...)" so the retry reserves the same
+# or the share token already deployed), rerun with VAULT_SALT set to the value
+# printed earlier as "VAULT_SALT (save this...)" so the retry reserves the same
 # vault address instead of stranding those already-deployed contracts.
 
 # The allow-lists below use associative arrays (bash 4+). macOS ships bash
@@ -39,6 +43,14 @@ if ((BASH_VERSINFO[0] < 4)); then
   echo "macOS ships bash 3.2 by default; install a newer bash (e.g. 'brew install bash') and invoke it explicitly, e.g. /opt/homebrew/bin/bash scripts/deploy-mainnet.sh" >&2
   exit 1
 fi
+
+case "$ASSET" in
+  USDC|EURC) ;;
+  *)
+    echo "ERROR: ASSET must be USDC or EURC (got: $ASSET)." >&2
+    exit 1
+    ;;
+esac
 
 # These two must match STELLAR_NETWORKS.mainnet in packages/shared/src/constants.ts
 # exactly. Not read from that file at runtime (this script has no Node/TS
@@ -80,17 +92,24 @@ NETWORK_PASSPHRASE="Public Global Stellar Network ; September 2015"
 : "${TREASURY:?TREASURY env var required (Stellar public key or contract address)}"
 TREASURY_ADDRESS="$TREASURY"
 
-# Mainnet USDC/Blend pool addresses are validated against these checked-in
+# Mainnet asset/Blend pool addresses are validated against these checked-in
 # allow-lists rather than accepted from any env var override. Add an entry
 # only after independently verifying the contract, matching the standard
-# already documented for CONTRACT_ADDRESSES.mainnet.usdc in
+# already documented for CONTRACT_ADDRESSES.mainnet.assets in
 # packages/shared/src/constants.ts.
 declare -A ALLOWED_USDC_IDS=(
   # Circle mainnet USDC Stellar Asset Contract (issuer: GA5ZSEJYB37J...). Must
-  # match CONTRACT_ADDRESSES.mainnet.usdc in packages/shared/src/constants.ts
+  # match CONTRACT_ADDRESSES.mainnet.assets.usdc in packages/shared/src/constants.ts
   # exactly; not read from that file at runtime (see the RPC_URL comment
   # above for why), so if it's ever updated there, update it here too.
   ["CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75"]="Circle mainnet USDC"
+)
+
+declare -A ALLOWED_EURC_IDS=(
+  # Circle mainnet EURC Stellar Asset Contract (issuer: GDHU6WRG4IEQ...). Must
+  # match CONTRACT_ADDRESSES.mainnet.assets.eurc in packages/shared/src/constants.ts
+  # exactly.
+  ["CDTKPWPLOURQA2SGTKTUQOWRCBZEORB4BWBOMJ3D3ZTQQSGE5F6JBQLV"]="Circle mainnet EURC"
 )
 
 # Verified two ways before being added here: (1) listed as "Fixed V2" in
@@ -99,21 +118,37 @@ declare -A ALLOWED_USDC_IDS=(
 # (7f19f3af498839bb9deb558fc38b199464044400087b93bd8bd7ac69d79dcf6f) whose
 # raw XDR was decoded directly: it calls submit() on this exact contract
 # address, and its asset_balance_changes show a real USDC transfer landing
-# at this same address. CONTRACT_ADDRESSES.mainnet.blend.pool is still "":
-# add the address there too once this pool is actually used for a
-# deployment, not before.
+# at this same address.
 declare -A ALLOWED_BLEND_POOL_IDS=(
   ["CAJJZSGMMM3PD7N33TAPHGBUGTB43OC73HVIK2L2G6BNGGGYOSSYBXBD"]="Blend mainnet USDC pool (Fixed V2)"
 )
 
-: "${USDC_ID:?USDC_ID env var required: must match an entry in ALLOWED_USDC_IDS below}"
-if [ -z "${ALLOWED_USDC_IDS[$USDC_ID]:-}" ]; then
-  echo "ERROR: USDC_ID=$USDC_ID is not in the mainnet allow-list." >&2
-  echo "Allowed:" >&2
-  for id in "${!ALLOWED_USDC_IDS[@]}"; do
-    echo "  $id (${ALLOWED_USDC_IDS[$id]})" >&2
-  done
-  exit 1
+if [ -z "${ASSET_ID:-}" ] && [ -n "${USDC_ID:-}" ]; then
+  ASSET_ID="$USDC_ID"
+fi
+: "${ASSET_ID:?ASSET_ID (or deprecated USDC_ID) env var required: must match an entry in the mainnet allow-list for $ASSET}"
+
+ASSET_LABEL=""
+if [ "$ASSET" = "USDC" ]; then
+  ASSET_LABEL="${ALLOWED_USDC_IDS[$ASSET_ID]:-}"
+  if [ -z "$ASSET_LABEL" ]; then
+    echo "ERROR: ASSET_ID=$ASSET_ID is not in the mainnet USDC allow-list." >&2
+    echo "Allowed:" >&2
+    for id in "${!ALLOWED_USDC_IDS[@]}"; do
+      echo "  $id (${ALLOWED_USDC_IDS[$id]})" >&2
+    done
+    exit 1
+  fi
+else
+  ASSET_LABEL="${ALLOWED_EURC_IDS[$ASSET_ID]:-}"
+  if [ -z "$ASSET_LABEL" ]; then
+    echo "ERROR: ASSET_ID=$ASSET_ID is not in the mainnet EURC allow-list." >&2
+    echo "Allowed:" >&2
+    for id in "${!ALLOWED_EURC_IDS[@]}"; do
+      echo "  $id (${ALLOWED_EURC_IDS[$id]})" >&2
+    done
+    exit 1
+  fi
 fi
 
 : "${BLEND_POOL_ID:?BLEND_POOL_ID env var required: must match an entry in ALLOWED_BLEND_POOL_IDS below}"
@@ -155,10 +190,11 @@ if [ "$ADMIN_ADDRESS" = "$DEPLOYER_ADDRESS" ]; then
 fi
 
 echo "About to deploy to MAINNET with:"
+echo "  ASSET:    $ASSET"
 echo "  DEPLOYER: $DEPLOYER_ADDRESS"
 echo "  ADMIN:    $ADMIN_ADDRESS"
 echo "  TREASURY: $TREASURY_ADDRESS"
-echo "  USDC_ID:  $USDC_ID (${ALLOWED_USDC_IDS[$USDC_ID]})"
+echo "  ASSET_ID: $ASSET_ID ($ASSET_LABEL)"
 echo "  BLEND_POOL_ID: $BLEND_POOL_ID (${ALLOWED_BLEND_POOL_IDS[$BLEND_POOL_ID]})"
 echo ""
 echo "This submits real transactions against real funds and cannot be undone:"
@@ -185,7 +221,7 @@ source "$(dirname "$0")/lib/deploy-vault-stack.sh"
 deploy_vault_stack
 
 echo ""
-echo "Done. Add these to CONTRACT_ADDRESSES.mainnet / KNOWN_POOLS.mainnet per"
+echo "Done. Add these to VAULT_REGISTRY.mainnet / KNOWN_POOLS.mainnet per"
 echo "apps/docs/operations/mainnet-deployment.md:"
 echo "  VAULT_CONTRACT_ID=$VAULT_ID"
 echo "  BLEND_ADAPTER_CONTRACT_ID=$BLEND_ADAPTER_ID"
