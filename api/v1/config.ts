@@ -18,7 +18,6 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       .status(503)
       .json({ error: "Rate limiter unavailable; refusing to run" });
   }
-
   
   const result = await handleGetConfig();
   if (result.error) {
