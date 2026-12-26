@@ -14,6 +14,14 @@ is healthy.
 | `alert`     | `POST /api/v1/keepers/alert`     | 5 minutes (`300000` ms)   | 10 minutes               | Only when `MERIDIAN_ALERT_WEBHOOK_URL` is set |
 | `snapshot`  | `POST /api/v1/keepers/snapshot`  | 60 minutes (`3600000` ms) | 2 hours                  | Always                                        |
 
+## Reading a Scheduled Run
+
+Triggers that share a tick run independently: one failing endpoint does not skip
+the others, and the run is marked failed if any trigger fails. The job summary
+lists each trigger called on that tick with its HTTP status. A status of `000`
+means no HTTP response arrived (DNS, connection or timeout). Triggers whose
+schedule does not match the tick are not called and not listed.
+
 ## Overdue Rule
 
 A keeper is reported as `healthy: true` when it has recorded at least one
