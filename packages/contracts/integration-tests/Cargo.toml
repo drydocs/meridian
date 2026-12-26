@@ -8,6 +8,15 @@ description = "Cross-contract integration tests: real vault + real mUSDC + real 
 [lib]
 crate-type = ["rlib"]
 
+[features]
+default = []
+blend-real = []
+
+[[test]]
+name = "blend_real"
+path = "tests/blend_real/main.rs"
+required-features = ["blend-real"]
+
 [dev-dependencies]
 soroban-sdk = { version = "22.0.0", features = ["testutils", "alloc"] }
 meridian-vault = { path = "../vault" }
