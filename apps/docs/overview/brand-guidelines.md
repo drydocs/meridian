@@ -55,7 +55,7 @@ The construction uses four concentric radii (r14, r11, r8, r5) from one center o
 </tr>
 </table>
 
-**Small sizes and favicon:** the gradient drops to `#10B981` below 24px so it never bands, and below that size it's icon only. Never pair the mark this small with the wordmark. See `apps/web/public/brand/` for the source SVGs (`logo-mark.svg`, `logo-mark-solid.svg`) and the rendered favicons at 16, 32, 180, and 512px.
+**Small sizes and favicon:** the gradient drops to `#10B981` below 24px so it never bands, and below that size it's icon only. Never pair the mark this small with the wordmark. See `packages/brand/assets/` for the canonical source SVGs (`logo-mark.svg`, `logo-mark-solid.svg`) and the rendered favicons at 16, 32, and 180px.
 
 ## Misuse
 
@@ -87,7 +87,7 @@ Six colors, all now consistently applied across the app, the landing page, and t
 
 ## Typography
 
-The product uses one type family, **Inter**, with no exceptions. It's already the product's system font, so the mark carries the personality while the type stays out of the way and stays legible on low-end Android screens.
+The product uses **Inter** for UI and body text so the mark carries the personality while the type stays out of the way and stays legible on low-end Android screens. On the landing page, **Fraunces** (italic) is approved as the display accent paired with Inter (`@meridian/brand/typography.css`).
 
 | Style | Size / weight                            | Usage                          |
 | ----- | ---------------------------------------- | ------------------------------ |
@@ -103,4 +103,4 @@ The product uses one type family, **Inter**, with no exceptions. It's already th
 - **Product header:** the gradient mark at small scale beside the "Meridian" wordmark.
 - **Social avatar:** the mark inverted, a dark stroke on a green circle.
 
-See `apps/web/public/brand/logo-mark.svg` and `logo-mark-solid.svg` for the source files these are generated from.
+See `packages/brand/assets/logo-mark.svg` and `logo-mark-solid.svg` for the canonical source files these are generated from.

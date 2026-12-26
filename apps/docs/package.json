@@ -10,6 +10,9 @@
     "build": "vitepress build",
     "preview": "vitepress preview"
   },
+  "dependencies": {
+    "@meridian/brand": "workspace:*"
+  },
   "devDependencies": {
     "vitepress": "^1.6.3"
   }

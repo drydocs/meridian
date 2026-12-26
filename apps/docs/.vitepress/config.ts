@@ -1,7 +1,14 @@
 import { createHash } from "node:crypto";
-import { mkdirSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { defineConfig } from "vitepress";
+
+const configDir = dirname(fileURLToPath(import.meta.url));
+const brandLogoPath = resolve(
+  configDir,
+  "../../../packages/brand/assets/logo-mark.svg"
+);
 
 // VitePress inlines `window.__VP_HASH_MAP__=...` in every page. The map lists a
 // content hash per docs page, so an inline CSP hash for it would change on any
@@ -15,7 +22,28 @@ export default defineConfig({
   description:
     "Stablecoin yield aggregator on Stellar, built for emerging market savers.",
   base: "/docs/",
-  vite: { server: { port: 3002 } },
+  vite: {
+    server: { port: 3002 },
+    plugins: [
+      {
+        name: "serve-brand-logo",
+        configureServer(server) {
+          server.middlewares.use((req, res, next) => {
+            const pathname = (req.url ?? "").split("?")[0];
+            if (
+              pathname === "/docs/logo-mark.svg" ||
+              pathname === "/logo-mark.svg"
+            ) {
+              res.setHeader("Content-Type", "image/svg+xml");
+              res.end(readFileSync(brandLogoPath));
+              return;
+            }
+            next();
+          });
+        },
+      },
+    ],
+  },
   transformHtml(code) {
     const match = HASH_MAP_SCRIPT.exec(code);
     if (!match) return;
@@ -28,6 +56,7 @@ export default defineConfig({
     );
   },
   buildEnd(siteConfig) {
+    copyFileSync(brandLogoPath, join(siteConfig.outDir, "logo-mark.svg"));
     const assets = join(siteConfig.outDir, "assets");
     mkdirSync(assets, { recursive: true });
     for (const [name, source] of hashMapScripts) {
