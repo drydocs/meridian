@@ -19,3 +19,8 @@ apps/web/playwright-report/
 apps/web/blob-report/
 .vercel
 .env*
+
+# Localnet deploy-rehearsal output (#1621): written to MANIFEST_OUT, never a
+# source file; the rehearsal's exit trap removes it and CI asserts the
+# checked-in manifest is unchanged.
+packages/shared/deployed-contracts.localnet.json
