@@ -15,9 +15,9 @@
       "memory_bytes": 126974
     },
     "vault.transfer": {
-      "cpu_instructions": 257903,
-      "fee_stroops": 5550493,
-      "memory_bytes": 56809
+      "cpu_instructions": 277946,
+      "fee_stroops": 6412027,
+      "memory_bytes": 60614
     },
     "vault.begin_migration": {
       "cpu_instructions": 196740,

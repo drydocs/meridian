@@ -51,6 +51,13 @@ vi.mock("@meridian/stellar-sdk-helpers", async (importOriginal) => {
       actions: [],
       nextCursor: null,
     })),
+    // The keeper health report reads the event index cursor through this loader.
+    loadEventIndexStore: vi.fn(() => ({
+      getCursor: vi.fn(async () => null),
+    })),
+    evaluateEventIndexHealth: actual.evaluateEventIndexHealth,
+    EVENT_INDEX_MAX_HEALTHY_LAG_LEDGERS:
+      actual.EVENT_INDEX_MAX_HEALTHY_LAG_LEDGERS,
     MissingTrustlineError: actual.MissingTrustlineError,
     redactedErrorMessage: vi.fn((err: unknown) => {
       if (!(err instanceof Error)) return "Keeper operation failed";
