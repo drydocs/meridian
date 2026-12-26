@@ -165,6 +165,10 @@ export default defineConfig({
             text: "Security Headers",
             link: "/operations/security-headers",
           },
+          {
+            text: "Synthetic Checks",
+            link: "/operations/synthetic-checks",
+          },
         ],
       },
     ],
