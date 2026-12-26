@@ -1,3 +1,16 @@
+import {
+  MAX_ADMIN_SLIPPAGE_BPS,
+  PERFORMANCE_FEE_BPS,
+} from "./generated/contract-constants";
+
+export {
+  BPS_DENOMINATOR,
+  MAX_ADMIN_SLIPPAGE_BPS,
+  MIN_LEDGER_GAP,
+  OFFSET,
+  PERFORMANCE_FEE_BPS,
+} from "./generated/contract-constants";
+
 export const DEFAULT_ALLOWED_ORIGIN = "https://usemeridian.vercel.app";
 
 // Maximum JSON request body size accepted by both deployed and local API

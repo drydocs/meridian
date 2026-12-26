@@ -1,0 +1,30 @@
+{
+  "$comment": "Single source of truth for constants shared across Rust contracts, TypeScript packages, and shell scripts. Format: top-level 'constants' object mapping SCREAMING_SNAKE_CASE names to { type: 'u32' | 'i128', value: integer, description: one-line string }. Run `pnpm generate:constants` after any change.",
+  "constants": {
+    "OFFSET": {
+      "type": "i128",
+      "value": 1000,
+      "description": "Virtual share/asset offset mitigating the ERC-4626 first-depositor inflation attack (stroops)."
+    },
+    "MAX_ADMIN_SLIPPAGE_BPS": {
+      "type": "u32",
+      "value": 500,
+      "description": "Hard ceiling on migrate_adapter's max_slippage_bps (500 bps = 5%)."
+    },
+    "MIN_LEDGER_GAP": {
+      "type": "u32",
+      "value": 17280,
+      "description": "Minimum ledgers between begin_migration and migrate_adapter (~1 day at 5s/ledger)."
+    },
+    "PERFORMANCE_FEE_BPS": {
+      "type": "i128",
+      "value": 1000,
+      "description": "Immutable vault withdrawal performance fee in basis points (1000 bps = 10%)."
+    },
+    "BPS_DENOMINATOR": {
+      "type": "i128",
+      "value": 10000,
+      "description": "Basis points denominator (10000 bps = 100%)."
+    }
+  }
+}
