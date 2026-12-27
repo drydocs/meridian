@@ -107,11 +107,17 @@ fn one_stroop_burn_keeps_residual_assets_safe_and_migration_available() {
         f.vault.try_set_adapter(&next.adapter.address),
         Err(Ok(ContractError::AdapterSwapUnsafe))
     );
-    f.authorize_admin("begin_migration", (next.adapter.address.clone(),));
-    f.vault.begin_migration(&next.adapter.address);
+    f.authorize_admin(
+        "begin_migration",
+        (f.admin.clone(), next.adapter.address.clone()),
+    );
+    f.vault.begin_migration(&f.admin, &next.adapter.address);
     f.advance_ledgers(MIN_LEDGER_GAP);
-    f.authorize_admin("migrate_adapter", (next.adapter.address.clone(), 0_u32));
-    f.vault.migrate_adapter(&next.adapter.address, &0);
+    f.authorize_admin(
+        "migrate_adapter",
+        (f.admin.clone(), next.adapter.address.clone(), 0_u32),
+    );
+    f.vault.migrate_adapter(&f.admin, &next.adapter.address, &0);
     assert_eq!(f.vault.get_adapter(), next.adapter.address);
     assert_eq!(f.vault.get_total_assets(), 1);
     assert_eq!(f.vault.get_total_shares(), 0);
