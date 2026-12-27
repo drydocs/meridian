@@ -23,7 +23,7 @@ import {
   xdr,
 } from "@stellar/stellar-sdk";
 import { APP_NETWORK, withRaceTimeout } from "@meridian/shared";
-import { getRpcServer } from "./internal";
+import { createPooledRpcServer } from "./rpc-pool";
 import {
   consoleLogger,
   errorMessage,
@@ -309,8 +309,8 @@ export async function runTtlKeeper(
   const signer = Keypair.fromSecret(config.secretKey);
   const server: TtlKeeperRpcServer =
     deps.server ??
-    (getRpcServer(
-      config.network.rpcUrl,
+    (createPooledRpcServer(
+      config.network,
       config.rpcTimeoutMs
     ) as unknown as TtlKeeperRpcServer);
   const snapshotStore =

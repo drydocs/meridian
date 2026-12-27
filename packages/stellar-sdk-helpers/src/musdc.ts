@@ -1,7 +1,8 @@
 import { Address, Horizon, StrKey, rpc } from "@stellar/stellar-sdk";
 import { MUSDC_ISSUER, VAULT_REGISTRY } from "@meridian/shared";
 import { buildHorizonServer } from "./horizon";
-import { getRpcServer, passphraseFor, toBigInt } from "./internal";
+import { passphraseFor, toBigInt } from "./internal";
+import { createPooledRpcServer } from "./rpc-pool";
 import { simulateView } from "./tx";
 import type { StellarNetwork } from "./types";
 
@@ -192,7 +193,10 @@ export async function getBalance(
   const contractId = resolveMusdcContractId(network, options?.contractId);
   const server =
     options?.server ??
-    getRpcServer(network.rpcUrl, options?.timeoutMs ?? DEFAULT_RPC_TIMEOUT_MS);
+    createPooledRpcServer(
+      network,
+      options?.timeoutMs ?? DEFAULT_RPC_TIMEOUT_MS
+    );
   const passphrase = network.passphrase || passphraseFor(network);
 
   let raw: unknown;
@@ -238,7 +242,10 @@ export async function getAllowance(
   const contractId = resolveMusdcContractId(network, options?.contractId);
   const server =
     options?.server ??
-    getRpcServer(network.rpcUrl, options?.timeoutMs ?? DEFAULT_RPC_TIMEOUT_MS);
+    createPooledRpcServer(
+      network,
+      options?.timeoutMs ?? DEFAULT_RPC_TIMEOUT_MS
+    );
   const passphrase = network.passphrase || passphraseFor(network);
 
   let raw: unknown;
