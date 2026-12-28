@@ -1,24 +1,13 @@
 import type { VercelRequest, VercelResponse } from "@vercel/node";
 import { handleGetPositions, matchesPositionEtag } from "@meridian/api-core";
-import {
-  applyCors,
-  checkRateLimit,
-  requireGetMethod,
-  sendResponse,
-} from "../../_lib/middleware.js";
+import { defineReadHandler } from "../../_lib/handler.js";
+import { sendResponse } from "../../_lib/middleware.js";
 import { logError } from "../../_lib/logger.js";
 
-export default async function handler(req: VercelRequest, res: VercelResponse) {
-  if (applyCors(req, res)) return;
-  if (requireGetMethod(req, res)) return;
-  try {
-    if (!(await checkRateLimit(req, res, { route: "read" }))) return;
-  } catch (err) {
-    logError("positions.rate_limit_failed", req, err);
-    return sendResponse(req, res, 503, {
-      error: "Rate limiter unavailable; refusing to run",
-    });
-  }
+async function handlePositions(
+  req: VercelRequest,
+  res: VercelResponse
+): Promise<void> {
   const { publicKey, refresh } = req.query as {
     publicKey: string;
     refresh?: string;
@@ -33,7 +22,13 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   res.setHeader("Cache-Control", "no-store");
   if (result.etag) res.setHeader("ETag", result.etag);
   if (matchesPositionEtag(req.headers["if-none-match"], result.etag)) {
-    return res.status(304).end();
+    res.status(304).end();
+    return;
   }
-  return sendResponse(req, res, result.status, result.body);
+  sendResponse(req, res, result.status, result.body);
 }
+
+export default defineReadHandler(
+  "/api/v1/positions/{publicKey}",
+  handlePositions
+);

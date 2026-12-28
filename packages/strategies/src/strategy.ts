@@ -32,6 +32,8 @@ export interface PortfolioView {
     asset: AssetSymbol
   ): VenuePosition | undefined;
   venues?(): readonly VenuePosition[];
+  /** Realized result attributed to a composed member and its nested members. */
+  memberRealized?(memberId: string): FixedPointDecimal;
   totalValue(
     prices: ReadonlyMap<AssetSymbol, FixedPointDecimal>
   ): FixedPointDecimal;

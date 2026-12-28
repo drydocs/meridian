@@ -17,6 +17,7 @@ import { deadlineResult, withUpstreamDeadline } from "./deadline";
 interface PositionRead {
   positions: PositionInfo[];
   etag?: string;
+  incomplete?: boolean;
 }
 
 const inFlightReads = new Map<string, Promise<PositionRead>>();
@@ -75,7 +76,7 @@ function readPositions(
         vaultReadFailed = true;
       },
     });
-    if (vaultReadFailed) return { positions };
+    if (vaultReadFailed) return { positions, incomplete: true };
 
     await setCachedPositions(network, publicKey, ledger, positions);
     return { positions, etag };
@@ -107,7 +108,9 @@ export async function handleGetPositions(
     );
     return {
       status: 200,
-      body: { positions: result.positions },
+      body: result.incomplete
+        ? { positions: result.positions, incomplete: true }
+        : { positions: result.positions },
       ...(result.etag ? { etag: result.etag } : {}),
     };
   } catch (err) {
