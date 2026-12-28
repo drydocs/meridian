@@ -1,4 +1,5 @@
 # shellcheck shell=bash
+# shellcheck disable=SC2034 # constants are consumed by the scripts that source this file
 # Auto-generated from packages/shared/constants.json by `pnpm generate:constants`.
 # Do not edit by hand.
 
