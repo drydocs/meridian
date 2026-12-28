@@ -566,9 +566,8 @@ describe("Cross-Implementation API Conformance Suite (#1298)", () => {
       });
 
       it("partial: returns 200 with incomplete: true and no ETag when some vaults fail", async () => {
-        const { resolvePositions } = await import(
-          "@meridian/stellar-sdk-helpers"
-        );
+        const { resolvePositions } =
+          await import("@meridian/stellar-sdk-helpers");
         vi.mocked(resolvePositions).mockResolvedValue({
           positions: FIXTURE_POSITIONS,
           failedVaults: ["meridian-eurc"],
@@ -596,9 +595,8 @@ describe("Cross-Implementation API Conformance Suite (#1298)", () => {
       });
 
       it("error: returns 503 when all vault reads fail", async () => {
-        const { resolvePositions } = await import(
-          "@meridian/stellar-sdk-helpers"
-        );
+        const { resolvePositions } =
+          await import("@meridian/stellar-sdk-helpers");
         vi.mocked(resolvePositions).mockResolvedValue({
           positions: [],
           failedVaults: ["meridian-usdc"],
