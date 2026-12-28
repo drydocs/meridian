@@ -172,4 +172,10 @@ pub enum ContractError {
     /// `begin_migration` snapshot is live, or it was already cancelled or
     /// executed.
     NoPendingMigration = 42,
+    /// The operator attempted `begin_migration` or `migrate_adapter` against an
+    /// adapter that has not been approved by the admin via `approve_adapter`.
+    AdapterNotApproved = 43,
+    /// `clear_operator` was called when no operator is set, or a non-admin
+    /// caller invoked an operator-capable entry point when no operator is set.
+    OperatorNotSet = 44,
 }

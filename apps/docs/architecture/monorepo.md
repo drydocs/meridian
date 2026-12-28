@@ -72,7 +72,7 @@ meridian/
 │   │
 │   ├── shared/                   # Cross-package types and constants
 │   │   └── src/
-│   │       ├── constants.ts      # CONTRACT_ADDRESSES, STELLAR_NETWORKS
+│   │       ├── constants.ts      # VAULT_REGISTRY, CONTRACT_ADDRESSES, STELLAR_NETWORKS
 │   │       ├── schemas.ts        # Zod request schemas
 │   │       └── utils.ts          # Pure utility functions
 │   │
