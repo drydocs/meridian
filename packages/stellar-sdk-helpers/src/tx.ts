@@ -200,21 +200,29 @@ const withSorobanTimeout = <T>(
     throw err;
   });
 
-function assetIssuer(asset: SupportedStablecoin, network: StellarNetwork): string {
+function assetIssuer(
+  asset: SupportedStablecoin,
+  network: StellarNetwork
+): string {
   if (asset === "USDC") return USDC_ISSUER[network.network] ?? "";
   if (asset === "EURC") return EURC_ISSUER[network.network] ?? "";
   throw new Error(`Unsupported asset: ${asset}`);
 }
 
-function stablecoinAsset(asset: SupportedStablecoin, network: StellarNetwork): Asset {
+function stablecoinAsset(
+  asset: SupportedStablecoin,
+  network: StellarNetwork
+): Asset {
   const issuer = assetIssuer(asset, network);
-  if (!issuer) throw new Error(`No ${asset} issuer for network: ${network.network}`);
+  if (!issuer)
+    throw new Error(`No ${asset} issuer for network: ${network.network}`);
   return new Asset(asset, issuer);
 }
 
 function musdcAsset(network: StellarNetwork): Asset {
   const issuer = MUSDC_ISSUER[network.network];
-  if (!issuer) throw new Error(`No MUSDC issuer for network: ${network.network}`);
+  if (!issuer)
+    throw new Error(`No MUSDC issuer for network: ${network.network}`);
   return new Asset("MUSDC", issuer);
 }
 
@@ -301,7 +309,10 @@ export async function assertRequiredTrustlines(
 
   const missing: string[] = [];
   const stablecoinIssuer = assetIssuer(asset, network);
-  if (stablecoinIssuer && !hasAssetTrustline(balances, asset, stablecoinIssuer)) {
+  if (
+    stablecoinIssuer &&
+    !hasAssetTrustline(balances, asset, stablecoinIssuer)
+  ) {
     missing.push(asset);
   }
   const musdcIssuer = MUSDC_ISSUER[network.network];
@@ -733,7 +744,10 @@ export async function buildAddTrustlineTx(
   const ops: ReturnType<typeof Operation.changeTrust>[] = [];
 
   const stablecoinIssuer = assetIssuer(asset, network);
-  if (stablecoinIssuer && !hasAssetTrustline(balances, asset, stablecoinIssuer)) {
+  if (
+    stablecoinIssuer &&
+    !hasAssetTrustline(balances, asset, stablecoinIssuer)
+  ) {
     ops.push(Operation.changeTrust({ asset: stablecoinAsset(asset, network) }));
   }
   const musdcIssuer = MUSDC_ISSUER[network.network];
@@ -1103,7 +1117,10 @@ export function assertFaucetPayment(
       if (op.destination !== expectedPublicKey) {
         throw new Error("Faucet response sends funds to an unexpected address");
       }
-      if (op.asset.isNative() || !allowedIssuers.includes(op.asset.getIssuer())) {
+      if (
+        op.asset.isNative() ||
+        !allowedIssuers.includes(op.asset.getIssuer())
+      ) {
         throw new Error("Faucet response funds an unrecognised asset");
       }
       if (Number(op.amount) > FAUCET_MAX_AMOUNT) {

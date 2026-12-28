@@ -82,7 +82,9 @@ function resolveAssetForVault(
 ): SupportedStablecoin {
   const pool = KNOWN_POOLS[network][vaultId];
   if (!pool || !pool.asset) {
-    throw new Error(`Vault not configured: ${vaultId}. Add it to KNOWN_POOLS with an asset field.`);
+    throw new Error(
+      `Vault not configured: ${vaultId}. Add it to KNOWN_POOLS with an asset field.`
+    );
   }
   return pool.asset as SupportedStablecoin;
 }
