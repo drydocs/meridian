@@ -219,7 +219,6 @@ paths:
               schema:
                 $ref: "#/components/schemas/SimulatedTransactionResponse"
         "400":
-          $ref: "#/components/responses/BadRequest"
           description: |
             Invalid input, a missing trustline, or a vault rejection the caller can
             correct. The vault rejections are:
@@ -229,6 +228,10 @@ paths:
             - `DepositTooSmall` (5): This deposit is too small to receive any shares. Deposit a larger amount.
             - `SlippageExceeded` (18): Slippage tolerance exceeded. Adjust slippage and retry.
             - `DepositCapExceeded` (40): This deposit would exceed the vault's deposit cap. Try a smaller amount.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
         "405":
           $ref: "#/components/responses/MethodNotAllowed"
         "409":
@@ -261,7 +264,6 @@ paths:
               schema:
                 $ref: "#/components/schemas/SimulatedTransactionResponse"
         "400":
-          $ref: "#/components/responses/BadRequest"
           description: |
             Invalid input, a missing trustline, or a vault rejection the caller can
             correct. The vault rejections are:
@@ -272,6 +274,10 @@ paths:
             - `WithdrawalTooSmall` (8): This withdrawal is too small to return any USDC. Withdraw a larger amount.
             - `MinAmountOutNotMet` (15): Withdrawal returned less USDC than your minimum. Adjust slippage and retry.
             - `AdapterLiquidityInsufficient` (41): Insufficient liquidity in the underlying yield protocol for this withdrawal. Try a smaller amount or retry later.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
         "405":
           $ref: "#/components/responses/MethodNotAllowed"
         "409":
@@ -304,7 +310,6 @@ paths:
               schema:
                 $ref: "#/components/schemas/SimulatedTransactionResponse"
         "400":
-          $ref: "#/components/responses/BadRequest"
           description: |
             Invalid input, a missing trustline, or a vault rejection the caller can
             correct. The vault rejections are:
@@ -315,6 +320,10 @@ paths:
             - `WithdrawalTooSmall` (8): This withdrawal is too small to return any USDC. Withdraw a larger amount.
             - `MaxSharesExceeded` (31): That USDC amount needs more shares than your maximum allows. Try a smaller amount or retry.
             - `AdapterLiquidityInsufficient` (41): Insufficient liquidity in the underlying yield protocol for this withdrawal. Try a smaller amount or retry later.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
         "405":
           $ref: "#/components/responses/MethodNotAllowed"
         "409":
