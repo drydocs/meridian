@@ -220,6 +220,7 @@ export const api = {
     apiFetch<{
       vaults: ApiVault[];
       recommendedVaultId: string | null;
+      recommendedVaultIds: Record<string, string | null>;
       updatedAt: string;
       cached: boolean;
     }>("/api/v1/vaults"),
