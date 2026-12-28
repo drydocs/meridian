@@ -263,13 +263,14 @@ describe("resolvePositions", () => {
     expect(onVaultError).toHaveBeenCalledWith(expect.any(Error));
   });
 
-  it("returns empty array when all vault fetches fail", async () => {
+  it("rejects when all vault fetches fail", async () => {
     vi.mocked(fetchCoordinatorPosition).mockRejectedValue(
       new Error("RPC down")
     );
     const onVaultError = vi.fn();
-    const positions = await resolvePositions(WALLET, network, { onVaultError });
-    expect(positions).toEqual([]);
+    await expect(
+      resolvePositions(WALLET, network, { onVaultError })
+    ).rejects.toThrow("RPC down");
     expect(onVaultError).toHaveBeenCalledTimes(2);
   });
 });

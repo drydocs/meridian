@@ -80,6 +80,20 @@ describe("handleGetPositions", () => {
     expect(result.error).toBe(err);
   });
 
+  it("returns 503 when every vault read fails", async () => {
+    vi.mocked(resolvePositions).mockImplementationOnce(
+      async (_publicKey, _network, options) => {
+        options?.onVaultError?.(new Error("vault RPC down"));
+        options?.onVaultError?.(new Error("vault RPC down"));
+        throw new Error("vault RPC down");
+      }
+    );
+    const result = await handleGetPositions(PUBKEY);
+    expect(result.status).toBe(503);
+    expect(result.body).toEqual({ error: "Failed to read positions" });
+    expect(result.etag).toBeUndefined();
+  });
+
   it("does not cache partial results or return an ETag when a vault read fails", async () => {
     vi.mocked(resolvePositions).mockImplementationOnce(
       async (_publicKey, _network, options) => {

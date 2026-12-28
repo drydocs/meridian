@@ -189,6 +189,24 @@ describe("GET /api/v1/positions/:publicKey", () => {
     expect(resolvePositions).toHaveBeenCalledOnce();
   });
 
+  it("returns 503 when every vault read fails", async () => {
+    const app = buildApp();
+    vi.mocked(resolvePositions).mockImplementationOnce(
+      async (_publicKey, _network, options) => {
+        options?.onVaultError?.(new Error("vault RPC down"));
+        throw new Error("vault RPC down");
+      }
+    );
+
+    const res = await app.inject({
+      method: "GET",
+      url: `/api/v1/positions/${WALLET}`,
+    });
+    expect(res.statusCode).toBe(503);
+    expect(res.json()).toEqual({ error: "Failed to read positions" });
+    expect(res.headers.etag).toBeUndefined();
+  });
+
   it("omits ETag and does not cache partial position reads", async () => {
     const app = buildApp();
     vi.mocked(resolvePositions)
