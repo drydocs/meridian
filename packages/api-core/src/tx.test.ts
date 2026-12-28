@@ -83,6 +83,48 @@ vi.mock("@meridian/stellar-sdk-helpers", async (importOriginal) => ({
       slippageBps: 50,
     })
   ),
+  KNOWN_POOLS: {
+    testnet: {
+      "meridian-usdc": {
+        id: "meridian-usdc",
+        name: "Meridian",
+        protocol: "meridian",
+        label: "USDC Vault",
+        contractId: "CAIQBVLBIUWQGE6DQUHDMZ2QWI7QP6KTCN7GP2BIZ6JZC4ES47JO4SSM",
+        assetId: "CAQCFVLOBK5GIULPNZRGATJJMIZL5BSP7X5YJVMGCPTUEPFM4AVSRCJU",
+        asset: "USDC",
+      },
+      "blend-usdc-fixed": {
+        id: "blend-usdc-fixed",
+        name: "Blend Capital",
+        protocol: "blend",
+        label: "Fixed Pool",
+        contractId: "CCEBVDYM32YNYCVNRXQKDFFPISJJCV557CDZEIRBEE4NCV4KHPQ44HGF",
+        assetId: "CAQCFVLOBK5GIULPNZRGATJJMIZL5BSP7X5YJVMGCPTUEPFM4AVSRCJU",
+        asset: "USDC",
+      },
+    },
+    mainnet: {
+      "meridian-usdc": {
+        id: "meridian-usdc",
+        name: "Meridian",
+        protocol: "meridian",
+        label: "USDC Vault",
+        contractId: "CBRAD5MD7CCXNXRLRGTRKG4NNZKR3N643VUEBNJGWB2L6KLZDLFWMXHQ",
+        assetId: "CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75",
+        asset: "USDC",
+      },
+      "blend-usdc-fixed": {
+        id: "blend-usdc-fixed",
+        name: "Blend Capital",
+        protocol: "blend",
+        label: "Fixed Pool",
+        contractId: "CAJJZSGMMM3PD7N33TAPHGBUGTB43OC73HVIK2L2G6BNGGGYOSSYBXBD",
+        assetId: "CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75",
+        asset: "USDC",
+      },
+    },
+  },
 }));
 
 vi.mock("./position-tracking", () => ({
@@ -637,7 +679,8 @@ describe("trustline pre-validation", () => {
     });
     expect(assertRequiredTrustlines).toHaveBeenCalledWith(
       PUBKEY,
-      expect.anything()
+      expect.anything(),
+      "USDC"
     );
   });
 });
