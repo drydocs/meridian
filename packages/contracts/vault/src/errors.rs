@@ -178,4 +178,10 @@ pub enum ContractError {
     /// `clear_operator` was called when no operator is set, or a non-admin
     /// caller invoked an operator-capable entry point when no operator is set.
     OperatorNotSet = 44,
+    /// `accept_admin` was called before `ADMIN_HANDOVER_DELAY_LEDGERS` had
+    /// elapsed since the matching `transfer_admin`.
+    AdminTransferNotReady = 45,
+    /// `accept_admin` was called after `ADMIN_NOMINATION_TTL_LEDGERS` had
+    /// elapsed since the matching `transfer_admin`.
+    AdminTransferExpired = 46,
 }

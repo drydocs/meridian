@@ -9,10 +9,11 @@ pub mod storage;
 
 pub use errors::ContractError;
 pub use storage::{
-    clear_position_records, DataKey, MigrationSnapshot, MigrationStatus, PositionSummary, ADAPTER,
-    ADMIN, ADPT_SH, APPROVED_ADPT, DEPOSIT_VALUE_TOLERANCE_BPS, DEPOSIT_VALUE_TOLERANCE_STROOPS,
-    DEP_CAP, LOCKED, MAX_ADMIN_SLIPPAGE_BPS, MIG_ACTIVE, MIG_SNAP, MIN_LEDGER_GAP, MUSDC, OFFSET,
-    OPERATOR, PAUSED, PEND_ADM, TOTAL_SH, TREASURY, USDC,
+    clear_position_records, DataKey, MigrationSnapshot, MigrationStatus, PendingAdmin,
+    PositionSummary, ADAPTER, ADMIN, ADMIN_HANDOVER_DELAY_LEDGERS, ADMIN_NOMINATION_TTL_LEDGERS,
+    ADPT_SH, APPROVED_ADPT, DEPOSIT_VALUE_TOLERANCE_BPS, DEPOSIT_VALUE_TOLERANCE_STROOPS, DEP_CAP,
+    LOCKED, MAX_ADMIN_SLIPPAGE_BPS, MIG_ACTIVE, MIG_SNAP, MIN_LEDGER_GAP, MUSDC, OFFSET, OPERATOR,
+    PAUSED, PEND_ADM, TOTAL_SH, TREASURY, USDC,
 };
 
 use soroban_sdk::{
@@ -1611,7 +1612,10 @@ impl MeridianVault {
             .get(&PEND_ADM)
             .ok_or(ContractError::NoPendingAdmin)?;
         pending.admin.require_auth();
-        let elapsed = env.ledger().sequence().saturating_sub(pending.nominated_ledger);
+        let elapsed = env
+            .ledger()
+            .sequence()
+            .saturating_sub(pending.nominated_ledger);
         if elapsed < ADMIN_HANDOVER_DELAY_LEDGERS {
             return Err(ContractError::AdminTransferNotReady);
         }
