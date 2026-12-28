@@ -10,6 +10,7 @@ import {
 import type { VercelRequest, VercelResponse } from "@vercel/node";
 import { buildApp } from "@meridian/api-local/app";
 import type { FastifyInstance } from "fastify";
+import type { StellarNetwork } from "@meridian/stellar-sdk-helpers";
 import { resetRateLimitForTesting } from "../_lib/middleware.js";
 import { assertDocumentedResponse, loadSpec } from "./openapi-spec";
 
@@ -568,7 +569,7 @@ describe("Cross-Implementation API Conformance Suite (#1298)", () => {
         // One queued mock per surface: each dispatch consumes one read.
         const allVaultsFail = async (
           _publicKey: string,
-          _network: string,
+          _network: StellarNetwork,
           options?: { onVaultError?: (error: unknown) => void }
         ) => {
           options?.onVaultError?.(new Error("vault RPC down"));
@@ -598,7 +599,7 @@ describe("Cross-Implementation API Conformance Suite (#1298)", () => {
         // One queued mock per surface: each dispatch consumes one read.
         const oneVaultFails = async (
           _publicKey: string,
-          _network: string,
+          _network: StellarNetwork,
           options?: { onVaultError?: (error: unknown) => void }
         ) => {
           options?.onVaultError?.(new Error("vault RPC down"));
