@@ -23,6 +23,7 @@ import type {
   ResolvedScenarioSources,
 } from "./scenario-sources";
 import type { BuyAndHoldConfig } from "./strategy";
+import type { YieldVenueConfig } from "./yield-venue";
 import { FixedPointDecimal } from "./types";
 import type { AssetSymbol, PriceFeed } from "./types";
 
@@ -40,7 +41,9 @@ export interface ExecuteScenarioOptions extends ResolveScenarioSourcesOptions {
 }
 
 export type ResolvedScenarioStrategy =
-  ResolvedStrategy<BuyAndHoldConfig> | ResolvedStrategy<DeltaNeutralConfig>;
+  | ResolvedStrategy<BuyAndHoldConfig>
+  | ResolvedStrategy<DeltaNeutralConfig>
+  | ResolvedStrategy<YieldVenueConfig>;
 
 /** Resolved artifacts and backtest output for a completed scenario execution. */
 export interface ScenarioExecutionResult {
@@ -195,6 +198,9 @@ export async function executeScenario(
       {
         priceFeed: sources.prices,
         ...(options.hedgeFeed ? { hedgeFeed: options.hedgeFeed } : {}),
+        ...(sources.accrual?.venueRates
+          ? { venueRates: sources.accrual.venueRates }
+          : {}),
       }
     );
 

@@ -2,9 +2,12 @@ import { SUPPORTED_STABLECOINS } from "@meridian/shared";
 import { FixedPointDecimal } from "./types";
 import type { AssetSymbol, PriceFeed } from "./types";
 import { BuyAndHoldStrategy } from "./strategy";
-import type { BuyAndHoldConfig, Strategy } from "./strategy";
+import type { BuyAndHoldConfig, EngineOrder, Strategy } from "./strategy";
 import { DeltaNeutralStrategy } from "./delta-neutral";
 import type { DeltaNeutralConfig } from "./delta-neutral";
+import type { VenueId, VenueYieldRate } from "./venue";
+import { YieldVenueStrategy } from "./yield-venue";
+import type { YieldVenueConfig } from "./yield-venue";
 import {
   MARKET_REGIMES,
   REGIME_PARAM_KEYS,
@@ -19,18 +22,25 @@ import {
 export interface StrategyDependencies {
   readonly priceFeed?: PriceFeed;
   readonly hedgeFeed?: PriceFeed;
+  readonly venueRates?: Readonly<Record<VenueId, VenueYieldRate>>;
 }
 
-export interface ResolvedStrategy<TConfig = unknown> {
-  readonly strategy: Strategy<TConfig>;
+export interface ResolvedStrategy<
+  TConfig = unknown,
+  TOrder extends EngineOrder = EngineOrder,
+> {
+  readonly strategy: Strategy<TConfig, TOrder>;
   readonly config: TConfig;
 }
 
 /** What a definition author supplies: identity, constructor and params parser. */
-export interface StrategyDefinitionSpec<TConfig = unknown> {
+export interface StrategyDefinitionSpec<
+  TConfig = unknown,
+  TOrder extends EngineOrder = EngineOrder,
+> {
   readonly id: string;
   readonly version: string;
-  create(): Strategy<TConfig>;
+  create(): Strategy<TConfig, TOrder>;
   /**
    * Turns the scenario's string params into a typed config. Must throw
    * `StrategyParamsError` on a missing, unknown or malformed value rather than
@@ -45,17 +55,21 @@ export interface StrategyDefinitionSpec<TConfig = unknown> {
 /** A registered strategy, able to resolve itself to a strategy and config. */
 export interface StrategyDefinition<
   TConfig = unknown,
-> extends StrategyDefinitionSpec<TConfig> {
+  TOrder extends EngineOrder = EngineOrder,
+> extends StrategyDefinitionSpec<TConfig, TOrder> {
   /** Builds the strategy and parsed config for this exact id and version. */
   resolve(
     params: Readonly<Record<string, string>>,
     dependencies: StrategyDependencies
-  ): ResolvedStrategy<TConfig>;
+  ): ResolvedStrategy<TConfig, TOrder>;
 }
 
-function defineStrategy<TConfig>(
-  spec: StrategyDefinitionSpec<TConfig>
-): StrategyDefinition<TConfig> {
+function defineStrategy<
+  TConfig,
+  TOrder extends EngineOrder = EngineOrder,
+>(
+  spec: StrategyDefinitionSpec<TConfig, TOrder>
+): StrategyDefinition<TConfig, TOrder> {
   return {
     ...spec,
     resolve: (params, dependencies) => ({
@@ -208,6 +222,7 @@ function readNonNegativeInteger(
 
 export const BUY_AND_HOLD_ID = "buy-and-hold";
 export const DELTA_NEUTRAL_ID = "delta-neutral";
+export const YIELD_VENUE_ID = "yield-venue";
 export const STRATEGY_VERSION_1 = "1.0.0";
 
 export const buyAndHoldDefinition = defineStrategy<BuyAndHoldConfig>({
@@ -388,12 +403,77 @@ export const deltaNeutralDefinition = defineStrategy<DeltaNeutralConfig>({
   },
 });
 
+export const yieldVenueDefinition = defineStrategy<YieldVenueConfig>({
+  id: YIELD_VENUE_ID,
+  version: STRATEGY_VERSION_1,
+  create: () => new YieldVenueStrategy(),
+  parseParams(params, dependencies) {
+    rejectUnknownKeys(YIELD_VENUE_ID, params, [
+      "asset",
+      "venues",
+      "rebalanceBandBps",
+    ]);
+    const asset = readAsset(YIELD_VENUE_ID, params, "asset");
+    const rawVenues = requireString(YIELD_VENUE_ID, params, "venues");
+    const parsedVenues = rawVenues.split(",").map((v) => v.trim());
+    if (parsedVenues.length === 0 || parsedVenues.some((v) => v.length === 0)) {
+      throw new StrategyParamsError(
+        YIELD_VENUE_ID,
+        "venues",
+        "must be a comma-separated list of non-empty venue ids"
+      );
+    }
+    const venues = Array.from(new Set(parsedVenues));
+    const rebalanceBandBps = readNonNegativeInteger(
+      YIELD_VENUE_ID,
+      params,
+      "rebalanceBandBps"
+    );
+    const venueRates = dependencies.venueRates;
+    if (!venueRates) {
+      throw new StrategyParamsError(
+        YIELD_VENUE_ID,
+        "venueRates",
+        "venue rates must be supplied through the dependencies argument"
+      );
+    }
+    const available = Object.keys(venueRates);
+    for (const venueId of venues) {
+      const cfg = Object.prototype.hasOwnProperty.call(venueRates, venueId)
+        ? venueRates[venueId]
+        : undefined;
+      if (
+        !cfg ||
+        (cfg.annualRate === undefined && cfg.ratePerSecond === undefined)
+      ) {
+        throw new StrategyParamsError(
+          YIELD_VENUE_ID,
+          "venues",
+          `unknown venue '${venueId}': no rate configured. Available: ${available.length > 0 ? available.join(", ") : "none"}`
+        );
+      }
+    }
+    return {
+      asset,
+      venues,
+      rebalanceBandBps,
+      venueRates,
+    };
+  },
+});
+
 type RegisteredDefinition =
-  StrategyDefinition<BuyAndHoldConfig> | StrategyDefinition<DeltaNeutralConfig>;
+  | StrategyDefinition<BuyAndHoldConfig>
+  | StrategyDefinition<DeltaNeutralConfig>
+  | StrategyDefinition<YieldVenueConfig>;
 
 /** Definitions the package ships, in registration order. */
 export const STRATEGY_DEFINITIONS: readonly RegisteredDefinition[] =
-  Object.freeze([buyAndHoldDefinition, deltaNeutralDefinition]);
+  Object.freeze([
+    buyAndHoldDefinition,
+    deltaNeutralDefinition,
+    yieldVenueDefinition,
+  ]);
 
 /**
  * Maps a scenario's `strategy.id` and `strategy.version` to a constructed
@@ -413,17 +493,29 @@ export function resolveStrategy(
   dependencies?: StrategyDependencies
 ): ResolvedStrategy<DeltaNeutralConfig>;
 export function resolveStrategy(
+  id: typeof YIELD_VENUE_ID,
+  version: string,
+  params: Readonly<Record<string, string>>,
+  dependencies?: StrategyDependencies
+): ResolvedStrategy<YieldVenueConfig>;
+export function resolveStrategy(
   id: string,
   version: string,
   params: Readonly<Record<string, string>>,
   dependencies?: StrategyDependencies
-): ResolvedStrategy<BuyAndHoldConfig> | ResolvedStrategy<DeltaNeutralConfig>;
+):
+  | ResolvedStrategy<BuyAndHoldConfig>
+  | ResolvedStrategy<DeltaNeutralConfig>
+  | ResolvedStrategy<YieldVenueConfig>;
 export function resolveStrategy(
   id: string,
   version: string,
   params: Readonly<Record<string, string>>,
   dependencies: StrategyDependencies = {}
-): ResolvedStrategy<BuyAndHoldConfig> | ResolvedStrategy<DeltaNeutralConfig> {
+):
+  | ResolvedStrategy<BuyAndHoldConfig>
+  | ResolvedStrategy<DeltaNeutralConfig>
+  | ResolvedStrategy<YieldVenueConfig> {
   const definition = STRATEGY_DEFINITIONS.find(
     (d) => d.id === id && d.version === version
   );

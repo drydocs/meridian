@@ -41,6 +41,29 @@ This is accounting and yield simulation only. A venue ID is a label, not a
 protocol adapter or live connection; the model contains no venue addresses,
 signing, or transaction submission.
 
+### `yield-venue` strategy (`v1.0.0`)
+
+`YieldVenueStrategy` is registered as `yield-venue` (`1.0.0`) and simulates
+single-asset yield routing across venues using `VenueOrder` operations:
+
+- **Params**:
+  - `asset`: one of the scenario's supported assets (e.g. `USDC`).
+  - `venues`: comma-separated list of venue IDs (e.g. `blend,defindex`).
+  - `rebalanceBandBps`: non-negative integer basis-point threshold required
+    before rotating principal to a higher-yielding venue.
+- **Behavior**:
+  - On the first tick, deploys all available cash to the venue with the highest
+    current annual rate.
+  - On each subsequent tick, moves principal to the best venue only when its
+    annual rate beats the current venue's rate by at least `rebalanceBandBps`,
+    harvesting accrued yield on withdrawal.
+  - On `close`, withdraws all open venue positions.
+- **Scenario rates**: `resolveScenarioSources` populates `accrual.venueRates`
+  as `annualRate` from every `rate:<venue>` stream in the historical series
+  (using the first point of each stream). Unknown venue IDs and missing rate
+  streams raise typed errors (`StrategyParamsError` and
+  `MissingSourceDataError`, respectively).
+
 ## Delta-neutral supply and borrow carry
 
 `DeltaNeutralConfig` (and the `delta-neutral` registry params) accept optional

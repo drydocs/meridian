@@ -308,6 +308,7 @@ describe("registry contents", () => {
     expect(STRATEGY_DEFINITIONS.map((d) => `${d.id}@${d.version}`)).toEqual([
       "buy-and-hold@1.0.0",
       "delta-neutral@1.0.0",
+      "yield-venue@1.0.0",
     ]);
   });
 });

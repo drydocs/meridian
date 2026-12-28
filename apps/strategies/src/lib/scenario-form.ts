@@ -3,6 +3,7 @@ import {
   DELTA_NEUTRAL_ID,
   MARKET_REGIMES,
   STRATEGY_DEFINITIONS,
+  YIELD_VENUE_ID,
   buildRegimeScenario,
 } from "@meridian/strategies";
 import type { MarketRegime } from "@meridian/strategies";
@@ -65,6 +66,19 @@ export const STRATEGY_PARAM_FIELDS: Readonly<
       hint: "Signed decimal, at most 7 places",
     },
   ],
+  [YIELD_VENUE_ID]: [
+    { key: "asset", label: "Asset", hint: "One of the scenario assets" },
+    {
+      key: "venues",
+      label: "Venues",
+      hint: "Comma-separated venue ids (e.g. blend, defindex)",
+    },
+    {
+      key: "rebalanceBandBps",
+      label: "Rebalance band (bps)",
+      hint: "Non-negative integer",
+    },
+  ],
 };
 
 export const DEFAULT_CASH_RATE_ANNUAL = "0.05";
@@ -94,6 +108,13 @@ export function defaultParams(
       rebalanceBandBps: params[REGIME_STRATEGY_PARAM.neutralityBandBps] ?? "",
       fundingRatePerSecond:
         params[REGIME_STRATEGY_PARAM.fundingRatePerSecond] ?? "",
+    };
+  }
+  if (strategyId === YIELD_VENUE_ID) {
+    return {
+      asset,
+      venues: "blend, defindex",
+      rebalanceBandBps: "50",
     };
   }
   return {};
