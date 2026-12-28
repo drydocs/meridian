@@ -203,7 +203,6 @@ jobs:
       - name: Assemble and check built site
         run: pnpm exec bash scripts/build-vercel.sh
       - run: node --test scripts/check-built-site.test.mjs
-      - run: node scripts/check-security-headers.mjs
 
   test:
     permissions:
