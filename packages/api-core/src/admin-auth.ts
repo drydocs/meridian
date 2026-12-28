@@ -9,7 +9,12 @@ import {
   fetchVaultAdmin,
   type CoordinatorConfig,
 } from "@meridian/stellar-sdk-helpers";
-import { APP_NETWORK } from "@meridian/shared";
+import {
+  APP_NETWORK,
+  isDeployedEnvironment,
+  resolveUpstashConfig,
+  upstashCommand,
+} from "@meridian/shared";
 import type { RouteResult } from "./types";
 import { resolveCoordinatorVault } from "./coordinator-vault";
 
@@ -26,6 +31,7 @@ const SESSION_SECRET_ENV = "MERIDIAN_ADMIN_SESSION_SECRET";
 const MIN_SESSION_SECRET_LENGTH = 32;
 const CHALLENGE_PREFIX = "meridian:admin:challenge:";
 const ADMIN_LOOKUP_TIMEOUT_MS = 5_000;
+const CHALLENGE_STORE_TIMEOUT_MS = 5_000;
 
 interface ChallengeRecord {
   address: string;
@@ -42,52 +48,46 @@ const memoryChallenges = new Map<string, ChallengeRecord>();
 // Internal helpers
 // ---------------------------------------------------------------------------
 
-function redisConfig(): { url: string; token: string } | null {
-  const url =
-    process.env.UPSTASH_REDIS_REST_URL ??
-    process.env.UPSTASH_REDIS_REST_KV_REST_API_URL;
-  const token =
-    process.env.UPSTASH_REDIS_REST_TOKEN ??
-    process.env.UPSTASH_REDIS_REST_KV_REST_API_TOKEN;
-  return url && token ? { url, token } : null;
+function redisConfig() {
+  return resolveUpstashConfig(process.env);
 }
 
-async function redisCommand<T>(command: unknown[]): Promise<T> {
+async function redisCommand<T>(
+  command: unknown[],
+  options?: { timeoutMs?: number; fetchImpl?: typeof fetch }
+): Promise<T> {
   const config = redisConfig();
   if (!config) throw new Error("Admin challenge store is not configured");
-  const response = await fetch(config.url, {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${config.token}`,
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify(command),
+  return upstashCommand<T>(config, command, {
+    timeoutMs: options?.timeoutMs ?? CHALLENGE_STORE_TIMEOUT_MS,
+    ...(options?.fetchImpl ? { fetchImpl: options.fetchImpl } : {}),
   });
-  if (!response.ok) throw new Error("Admin challenge store unavailable");
-  const body = (await response.json()) as { result?: T };
-  return body.result as T;
 }
 
 async function putChallenge(
   nonce: string,
-  record: ChallengeRecord
+  record: ChallengeRecord,
+  options?: { timeoutMs?: number; fetchImpl?: typeof fetch }
 ): Promise<void> {
   if (!redisConfig()) {
     // On any deployed environment (preview or production) Redis must be
     // present, because challenges must be shared across serverless invocations.
-    if (process.env.VERCEL_ENV) {
+    if (isDeployedEnvironment(process.env)) {
       throw new Error("Admin challenge store is not configured");
     }
     memoryChallenges.set(nonce, record);
     return;
   }
-  await redisCommand([
-    "SET",
-    `${CHALLENGE_PREFIX}${nonce}`,
-    JSON.stringify(record),
-    "EX",
-    CHALLENGE_TTL_SECONDS,
-  ]);
+  await redisCommand(
+    [
+      "SET",
+      `${CHALLENGE_PREFIX}${nonce}`,
+      JSON.stringify(record),
+      "EX",
+      CHALLENGE_TTL_SECONDS,
+    ],
+    options
+  );
 }
 
 async function takeChallenge(nonce: string): Promise<ChallengeRecord | null> {
@@ -189,7 +189,8 @@ async function fetchVaultAdminWithTimeout(contractId: string): Promise<string> {
  * verifyAdminChallenge together with the challenge string.
  */
 export async function createAdminChallenge(
-  address: string
+  address: string,
+  options?: { timeoutMs?: number; fetchImpl?: typeof fetch }
 ): Promise<RouteResult> {
   if (!validAddress(address)) {
     return { status: 400, body: { error: "Invalid wallet address" } };
@@ -199,7 +200,7 @@ export async function createAdminChallenge(
   const nonce = randomBytes(32).toString("hex");
   const challenge = `meridian-admin-v1:${address}:${nonce}:${expiresAt}`;
   try {
-    await putChallenge(nonce, { address, challenge, expiresAt });
+    await putChallenge(nonce, { address, challenge, expiresAt }, options);
     return { status: 200, body: { challenge, expiresAt } };
   } catch (err) {
     return {

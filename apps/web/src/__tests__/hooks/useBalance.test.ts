@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { renderHook, waitFor } from "@testing-library/react";
-import { USDC_ISSUER } from "@meridian/shared";
+import { APP_NETWORK, USDC_ISSUER } from "@meridian/shared";
 import {
   fetchSpendableBalance,
   useUsdcBalance,
@@ -97,7 +97,6 @@ describe("useUsdcBalance hook", () => {
     vi.clearAllMocks();
     useWalletStore.setState({
       publicKey: "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5",
-      network: "testnet",
       connected: true,
     });
   });
@@ -112,13 +111,17 @@ describe("useUsdcBalance hook", () => {
     });
   });
 
-  it("returns spendable balance on successful fetch", async () => {
+  it("returns spendable balance on successful fetch using APP_NETWORK even when walletNetwork differs", async () => {
+    const otherNetwork =
+      APP_NETWORK.network === "mainnet" ? "testnet" : "mainnet";
+    useWalletStore.setState({ walletNetwork: otherNetwork });
+    const appIssuer = USDC_ISSUER[APP_NETWORK.network];
     vi.mocked(fetchBalances).mockResolvedValueOnce({
       balances: [
         {
           asset_type: "credit_alphanum4",
           asset_code: "USDC",
-          asset_issuer: TESTNET_ISSUER,
+          asset_issuer: appIssuer,
           balance: "50.0000000",
           selling_liabilities: "5.0000000",
         },
@@ -129,6 +132,11 @@ describe("useUsdcBalance hook", () => {
 
     await waitFor(() => {
       expect(result.current.balance).toBe(45);
+      expect(fetchBalances).toHaveBeenCalledWith(
+        "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5",
+        APP_NETWORK.network,
+        { missingAsEmpty: true }
+      );
       expect(result.current.isError).toBe(false);
     });
   });
@@ -145,12 +153,13 @@ describe("useUsdcBalance hook", () => {
   });
 
   it("refetches when refetch is called", async () => {
+    const appIssuer = USDC_ISSUER[APP_NETWORK.network];
     vi.mocked(fetchBalances).mockResolvedValueOnce({
       balances: [
         {
           asset_type: "credit_alphanum4",
           asset_code: "USDC",
-          asset_issuer: TESTNET_ISSUER,
+          asset_issuer: appIssuer,
           balance: "50.0000000",
         },
       ],
@@ -167,7 +176,7 @@ describe("useUsdcBalance hook", () => {
         {
           asset_type: "credit_alphanum4",
           asset_code: "USDC",
-          asset_issuer: TESTNET_ISSUER,
+          asset_issuer: appIssuer,
           balance: "75.0000000",
         },
       ],
