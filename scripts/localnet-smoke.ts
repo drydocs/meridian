@@ -268,8 +268,8 @@ expectContains(
   "total_shares"
 );
 
-// Deposit and withdrawal pricing previews execute the real adapter's live
-// reserve math end to end without needing funded user balances.
+// Deposit pricing previews execute the real adapter's live reserve math end
+// to end. The admin is funded with test USDC by localnet-rehearsal.sh.
 const previewDeposit = invokeRead(deployment.vault.address, "preview_deposit", [
   "--amount",
   "10000000",
@@ -284,17 +284,45 @@ console.log(
   `✓ preview_deposit priced 1 USDC at ${previewDepositShares} shares`
 );
 
-const previewWithdraw = invokeRead(
+// Real deposit from the funded admin. The vault returns the minted mUSDC
+// share count from deposit(caller, amount, min_shares_out).
+const depositOutput = invokeWrite(deployment.vault.address, "deposit", [
+  "--caller",
+  deployment.expectedState.admin,
+  "--amount",
+  "10000000",
+  "--min_shares_out",
+  "0",
+]);
+const mintedShares = depositOutput.replace(/^"+|"+$/g, "").trim();
+if (!/^\d+$/.test(mintedShares) || BigInt(mintedShares) <= BigInt(0)) {
+  fail(`deposit returned a non-positive share count: ${depositOutput}`);
+}
+console.log(`✓ deposit minted ${mintedShares} shares for the admin`);
+
+// preview_withdraw returns a WithdrawPreview struct as JSON.
+const withdrawOutput = invokeRead(
   deployment.vault.address,
   "preview_withdraw",
-  ["--holder", deployment.expectedState.admin, "--shares", "0"]
+  ["--holder", deployment.expectedState.admin, "--shares", mintedShares]
 );
-if (!/^-?\d+(\.\d+)?$/.test(previewWithdraw.replace(/[\s"]/g, ""))) {
-  fail(`preview_withdraw returned a non-numeric payout: ${previewWithdraw}`);
+let withdrawPreview: { assets_out?: unknown };
+try {
+  withdrawPreview = JSON.parse(withdrawOutput) as { assets_out?: unknown };
+} catch {
+  fail(`preview_withdraw did not return JSON: ${withdrawOutput}`);
 }
-console.log(
-  `✓ preview_withdraw returned a numeric payout (${previewWithdraw})`
-);
+const assetsOut = withdrawPreview.assets_out;
+const assetsOutText =
+  typeof assetsOut === "string" || typeof assetsOut === "number"
+    ? String(assetsOut)
+    : "";
+if (!/^\d+$/.test(assetsOutText) || BigInt(assetsOutText) <= BigInt(0)) {
+  fail(
+    `preview_withdraw assets_out is not a positive integer: ${withdrawOutput}`
+  );
+}
+console.log(`✓ preview_withdraw assets_out is positive (${assetsOutText})`);
 
 // begin_migration against the distinct, validly wired target must be accepted,
 // and migrate_adapter must then fail while the cooldown ledger gap is running.
