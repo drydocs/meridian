@@ -69,15 +69,18 @@ vi.mock("@meridian/stellar-sdk-helpers", async (importOriginal) => {
       mode: "in-memory" as const,
       trackedUsers: 0,
     })),
-    resolvePositions: vi.fn(async () => [
-      {
-        vaultId: "meridian-usdc",
-        shares: 1000,
-        deposited: 1000,
-        earned: 25,
-        entryTime: 1700000000,
-      },
-    ]),
+    resolvePositions: vi.fn(async () => ({
+      positions: [
+        {
+          vaultId: "meridian-usdc",
+          shares: 1000,
+          deposited: 1000,
+          earned: 25,
+          entryTime: 1700000000,
+        },
+      ],
+      failedVaults: [],
+    })),
     getPositionHistory: vi.fn(async () => [
       { timestamp: "2026-11-01T00:00:00.000Z", totalUsd: 1000 },
     ]),
