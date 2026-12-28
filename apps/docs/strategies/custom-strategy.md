@@ -355,6 +355,6 @@ signing, transaction submission, protocol adapters, or live order routing.
 Market data and rates must enter as explicit simulation inputs, and trading
 intent must leave as returned orders for the deterministic harness. The
 strategies package's simulation guard is in
-[`packages/strategies/src/guard.ts`](../../../packages/strategies/src/guard.ts);
+[`packages/strategies/src/guard.ts`](https://github.com/drydocs/meridian/blob/main/packages/strategies/src/guard.ts);
 follow it when adding actions around a strategy. This tutorial's example only
 uses the local clock, supplied feed, and simulated portfolio.

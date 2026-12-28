@@ -16,11 +16,15 @@
  * any proposed orders at the current marks. Members never mutate one another's
  * orders; the composition applies the policy when merging member orders.
  */
+import { Decimal } from "../decimal";
+import { decimalSqrt } from "../risk-metrics";
 import { FixedPointDecimal, UnknownAssetError } from "../types";
 import type { AssetSymbol } from "../types";
 import type { Order, PortfolioView } from "../strategy";
 
 const UNIT = 10_000_000n;
+const METRICS_SCALE = 18;
+const DEFAULT_PERIODS_PER_YEAR = 365;
 
 // ---------------------------------------------------------------------------
 // Constraints
@@ -54,6 +58,32 @@ export interface CompositionConstraints {
    * remain undeployed after rebalance (0 ≤ minCashBuffer < 1).
    */
   readonly minCashBuffer?: FixedPointDecimal | undefined;
+
+  /**
+   * Maximum annualized volatility (population standard deviation of the
+   * member's periodic return series scaled by `sqrt(periodsPerYear)`) allowed
+   * per member (maxVolatility > 0). Checked after rebalance; cannot be clamped.
+   */
+  readonly maxVolatility?: FixedPointDecimal | undefined;
+
+  /**
+   * Maximum peak-to-trough drawdown magnitude allowed per member
+   * (0 ≤ maxDrawdown ≤ 1). Checked after rebalance; cannot be clamped.
+   */
+  readonly maxDrawdown?: FixedPointDecimal | undefined;
+
+  /**
+   * Maximum gross leverage (gross position exposure divided by member equity)
+   * allowed per member (maxLeverage > 0). Checked after rebalance; cannot be
+   * clamped.
+   */
+  readonly maxLeverage?: FixedPointDecimal | undefined;
+
+  /**
+   * Number of return periods per year used to annualize volatility
+   * (periodsPerYear > 0). Defaults to 365 (daily periods).
+   */
+  readonly periodsPerYear?: number | undefined;
 }
 
 // ---------------------------------------------------------------------------
@@ -61,7 +91,13 @@ export interface CompositionConstraints {
 // ---------------------------------------------------------------------------
 
 export type ConstraintViolationKind =
-  "member-weight" | "aggregate-exposure" | "member-count" | "cash-buffer";
+  | "member-weight"
+  | "aggregate-exposure"
+  | "member-count"
+  | "cash-buffer"
+  | "member-volatility"
+  | "member-drawdown"
+  | "member-leverage";
 
 export interface MemberWeightViolation {
   readonly kind: "member-weight";
@@ -89,11 +125,35 @@ export interface CashBufferViolation {
   readonly limit: FixedPointDecimal;
 }
 
+export interface MemberVolatilityViolation {
+  readonly kind: "member-volatility";
+  readonly memberId: string;
+  readonly actual: FixedPointDecimal;
+  readonly limit: FixedPointDecimal;
+}
+
+export interface MemberDrawdownViolation {
+  readonly kind: "member-drawdown";
+  readonly memberId: string;
+  readonly actual: FixedPointDecimal;
+  readonly limit: FixedPointDecimal;
+}
+
+export interface MemberLeverageViolation {
+  readonly kind: "member-leverage";
+  readonly memberId: string;
+  readonly actual: FixedPointDecimal;
+  readonly limit: FixedPointDecimal;
+}
+
 export type ConstraintViolation =
   | MemberWeightViolation
   | AggregateExposureViolation
   | MemberCountViolation
-  | CashBufferViolation;
+  | CashBufferViolation
+  | MemberVolatilityViolation
+  | MemberDrawdownViolation
+  | MemberLeverageViolation;
 
 // ---------------------------------------------------------------------------
 // Errors
@@ -104,6 +164,10 @@ export type CompositionConstraintErrorReason =
   | "invalid-max-aggregate-exposure"
   | "invalid-max-member-count"
   | "invalid-min-cash-buffer"
+  | "invalid-max-volatility"
+  | "invalid-max-drawdown"
+  | "invalid-max-leverage"
+  | "invalid-periods-per-year"
   | "constraint-violated";
 
 export class CompositionConstraintError extends Error {
@@ -132,10 +196,28 @@ export function isCompositionConstraintError(
 // Portfolio view helpers
 // ---------------------------------------------------------------------------
 
-/** Per-member view needed for weight checking. */
+/** Per-member view needed for weight and risk-budget checking. */
 export interface MemberView {
   readonly id: string;
   readonly portfolio: PortfolioView;
+  /**
+   * Optional per-period return series for the member (e.g. `0.02` for +2%),
+   * used to evaluate `maxVolatility` (and `maxDrawdown` when `equitySeries`
+   * is not supplied).
+   */
+  readonly returns?: readonly FixedPointDecimal[] | undefined;
+  /**
+   * Optional periodic equity series for the member, used to evaluate
+   * `maxDrawdown` as maximum peak-to-trough decline (and simple returns for
+   * `maxVolatility` when `returns` is not supplied).
+   */
+  readonly equitySeries?: readonly FixedPointDecimal[] | undefined;
+  /**
+   * Optional member equity used as the denominator for `maxLeverage`
+   * (gross exposure divided by member equity). Defaults to
+   * `member.portfolio.totalValue(prices)`.
+   */
+  readonly equity?: FixedPointDecimal | undefined;
 }
 
 // ---------------------------------------------------------------------------
@@ -191,7 +273,41 @@ export function validateComposition(
     }
   }
 
-  // Early out when total value is zero: weight / exposure ratios are undefined.
+  // -- member-volatility ------------------------------------------------------
+  if (constraints.maxVolatility !== undefined) {
+    const limit = constraints.maxVolatility;
+    const periodsPerYear =
+      constraints.periodsPerYear ?? DEFAULT_PERIODS_PER_YEAR;
+    for (const member of members) {
+      const actual = annualizedVolatility(member, periodsPerYear);
+      if (actual !== undefined && actual.compareTo(limit) > 0) {
+        violations.push({
+          kind: "member-volatility",
+          memberId: member.id,
+          actual,
+          limit,
+        });
+      }
+    }
+  }
+
+  // -- member-drawdown --------------------------------------------------------
+  if (constraints.maxDrawdown !== undefined) {
+    const limit = constraints.maxDrawdown;
+    for (const member of members) {
+      const actual = memberMaxDrawdown(member);
+      if (actual !== undefined && actual.compareTo(limit) > 0) {
+        violations.push({
+          kind: "member-drawdown",
+          memberId: member.id,
+          actual,
+          limit,
+        });
+      }
+    }
+  }
+
+  // Early out when total value is zero: weight / exposure / leverage ratios are undefined.
   if (totalStroops <= 0n) {
     return { violations, valid: violations.length === 0 };
   }
@@ -212,6 +328,31 @@ export function validateComposition(
           kind: "member-weight",
           memberId: member.id,
           actual: weight,
+          limit,
+        });
+      }
+    }
+  }
+
+  // -- member-leverage --------------------------------------------------------
+  if (constraints.maxLeverage !== undefined) {
+    const limit = constraints.maxLeverage;
+    for (const member of members) {
+      const memberValue = grossMemberValue(
+        member,
+        portfolio,
+        proposedOrders,
+        prices
+      );
+      if (memberValue.toStroops() === 0n) continue;
+      const equity = member.equity ?? member.portfolio.totalValue(prices);
+      if (equity.toStroops() <= 0n) continue;
+      const leverage = memberValue.div(equity);
+      if (leverage.compareTo(limit) > 0) {
+        violations.push({
+          kind: "member-leverage",
+          memberId: member.id,
+          actual: leverage,
           limit,
         });
       }
@@ -292,8 +433,9 @@ export interface ClampResult {
  * return the trimmed orders together with the violations that were clamped.
  *
  * Only `aggregate-exposure` violations can be clamped. Member-count,
- * member-weight and cash-buffer violations are rejected because trimming
- * orders cannot guarantee those limits are met.
+ * member-weight, cash-buffer, member-volatility, member-drawdown, and
+ * member-leverage violations are rejected because trimming orders cannot
+ * guarantee those limits are met.
  *
  * @param result      - The validation result from `validateComposition`.
  * @param orders      - The orders to clamp.
@@ -474,6 +616,142 @@ export function validateConstraintDefinitions(
       );
     }
   }
+
+  if (constraints.maxVolatility !== undefined) {
+    const v = constraints.maxVolatility;
+    if (v.toStroops() <= 0n) {
+      throw new CompositionConstraintError(
+        "invalid-max-volatility",
+        `maxVolatility must be positive, received ${v.toString()}`
+      );
+    }
+  }
+
+  if (constraints.maxDrawdown !== undefined) {
+    const v = constraints.maxDrawdown;
+    if (v.toStroops() < 0n || v.compareTo(one) > 0) {
+      throw new CompositionConstraintError(
+        "invalid-max-drawdown",
+        `maxDrawdown must be in [0, 1], received ${v.toString()}`
+      );
+    }
+  }
+
+  if (constraints.maxLeverage !== undefined) {
+    const v = constraints.maxLeverage;
+    if (v.toStroops() <= 0n) {
+      throw new CompositionConstraintError(
+        "invalid-max-leverage",
+        `maxLeverage must be positive, received ${v.toString()}`
+      );
+    }
+  }
+
+  if (constraints.periodsPerYear !== undefined) {
+    if (
+      !Number.isFinite(constraints.periodsPerYear) ||
+      constraints.periodsPerYear <= 0
+    ) {
+      throw new CompositionConstraintError(
+        "invalid-periods-per-year",
+        `periodsPerYear must be a positive finite number, received ${constraints.periodsPerYear}`
+      );
+    }
+  }
+}
+
+function toMetricsDecimal(value: FixedPointDecimal): Decimal {
+  return Decimal.fromStroops(value.toStroops()).rescale(METRICS_SCALE);
+}
+
+function returnsFromEquitySeries(
+  equitySeries: readonly FixedPointDecimal[]
+): FixedPointDecimal[] {
+  const returns: FixedPointDecimal[] = [];
+  for (let index = 1; index < equitySeries.length; index += 1) {
+    const prev = equitySeries[index - 1]!;
+    const curr = equitySeries[index]!;
+    if (prev.toStroops() <= 0n) continue;
+    returns.push(curr.sub(prev).div(prev));
+  }
+  return returns;
+}
+
+function annualizedVolatility(
+  member: MemberView,
+  periodsPerYear: number
+): FixedPointDecimal | undefined {
+  const sourceReturns =
+    member.returns !== undefined
+      ? member.returns
+      : member.equitySeries !== undefined
+        ? returnsFromEquitySeries(member.equitySeries)
+        : undefined;
+  if (sourceReturns === undefined || sourceReturns.length < 2) {
+    return undefined;
+  }
+
+  const series = sourceReturns.map(toMetricsDecimal);
+  const count = Decimal.fromBigInt(BigInt(series.length), 0);
+
+  let sum = Decimal.zero(METRICS_SCALE);
+  for (const value of series) {
+    sum = sum.add(value);
+  }
+  const mean = sum.div(count);
+
+  let sumSquaredDeviations = Decimal.zero(METRICS_SCALE);
+  for (const value of series) {
+    const deviation = value.sub(mean);
+    sumSquaredDeviations = sumSquaredDeviations.add(deviation.mul(deviation));
+  }
+  const variance = sumSquaredDeviations.div(count);
+  const stdev = decimalSqrt(variance);
+  const periods = Decimal.fromString(String(periodsPerYear), METRICS_SCALE);
+  const annualized = stdev.mul(decimalSqrt(periods));
+  return FixedPointDecimal.fromStroops(annualized.toStroops());
+}
+
+function memberMaxDrawdown(member: MemberView): FixedPointDecimal | undefined {
+  if (member.equitySeries !== undefined) {
+    if (member.equitySeries.length === 0) return undefined;
+    let peak = Decimal.zero(METRICS_SCALE);
+    let worst = Decimal.zero(METRICS_SCALE);
+    for (const value of member.equitySeries) {
+      const equity = toMetricsDecimal(value);
+      if (equity.gt(peak)) {
+        peak = equity;
+      } else if (peak.isPositive()) {
+        const drawdown = peak.sub(equity).div(peak);
+        if (drawdown.gt(worst)) {
+          worst = drawdown;
+        }
+      }
+    }
+    return FixedPointDecimal.fromStroops(worst.toStroops());
+  }
+
+  if (member.returns !== undefined) {
+    if (member.returns.length === 0) return undefined;
+    const one = Decimal.one(METRICS_SCALE);
+    let equity = one;
+    let peak = one;
+    let worst = Decimal.zero(METRICS_SCALE);
+    for (const value of member.returns) {
+      equity = equity.mul(one.add(toMetricsDecimal(value)));
+      if (equity.gt(peak)) {
+        peak = equity;
+      } else if (peak.isPositive()) {
+        const drawdown = peak.sub(equity).div(peak);
+        if (drawdown.gt(worst)) {
+          worst = drawdown;
+        }
+      }
+    }
+    return FixedPointDecimal.fromStroops(worst.toStroops());
+  }
+
+  return undefined;
 }
 
 function absStroops(value: bigint): bigint {
@@ -632,5 +910,11 @@ function describeViolation(violation: ConstraintViolation): string {
       return `member count ${violation.actual} exceeds limit ${violation.limit}`;
     case "cash-buffer":
       return `cash buffer ${violation.actual.toString()} is below minimum ${violation.limit.toString()}`;
+    case "member-volatility":
+      return `member "${violation.memberId}" volatility ${violation.actual.toString()} exceeds limit ${violation.limit.toString()}`;
+    case "member-drawdown":
+      return `member "${violation.memberId}" drawdown ${violation.actual.toString()} exceeds limit ${violation.limit.toString()}`;
+    case "member-leverage":
+      return `member "${violation.memberId}" leverage ${violation.actual.toString()} exceeds limit ${violation.limit.toString()}`;
   }
 }

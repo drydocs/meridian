@@ -120,7 +120,8 @@ describe("buildDepositTx", () => {
       { contractId: VAULT_CONTRACT, network },
       WALLET,
       100_000_000n,
-      0n
+      0n,
+      undefined
     );
   });
 
@@ -130,7 +131,8 @@ describe("buildDepositTx", () => {
       { contractId: VAULT_CONTRACT, network },
       WALLET,
       100_000_000n,
-      95_000_000n
+      95_000_000n,
+      undefined
     );
   });
 
@@ -159,7 +161,8 @@ describe("buildWithdrawAssetsTx", () => {
       { contractId: VAULT_CONTRACT, network },
       WALLET,
       50_000_000n,
-      51_000_000n
+      51_000_000n,
+      undefined
     );
   });
 
@@ -183,7 +186,8 @@ describe("buildWithdrawTx", () => {
       { contractId: VAULT_CONTRACT, network },
       WALLET,
       50_000_000n,
-      0n
+      0n,
+      undefined
     );
   });
 
@@ -193,7 +197,8 @@ describe("buildWithdrawTx", () => {
       { contractId: VAULT_CONTRACT, network },
       WALLET,
       50_000_000n,
-      48_000_000n
+      48_000_000n,
+      undefined
     );
   });
 
@@ -258,13 +263,14 @@ describe("resolvePositions", () => {
     expect(onVaultError).toHaveBeenCalledWith(expect.any(Error));
   });
 
-  it("returns empty array when all vault fetches fail", async () => {
+  it("rejects when all vault fetches fail", async () => {
     vi.mocked(fetchCoordinatorPosition).mockRejectedValue(
       new Error("RPC down")
     );
     const onVaultError = vi.fn();
-    const positions = await resolvePositions(WALLET, network, { onVaultError });
-    expect(positions).toEqual([]);
+    await expect(
+      resolvePositions(WALLET, network, { onVaultError })
+    ).rejects.toThrow("RPC down");
     expect(onVaultError).toHaveBeenCalledTimes(2);
   });
 });

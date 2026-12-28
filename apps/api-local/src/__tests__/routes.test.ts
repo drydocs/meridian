@@ -22,6 +22,13 @@ vi.mock("@meridian/stellar-sdk-helpers", async (importOriginal) => {
   const fetchAllVaultsMock = vi.fn();
   return {
     ContractSimulationError: actual.ContractSimulationError,
+    TransactionExpiredError: actual.TransactionExpiredError,
+    StaleSequenceError: actual.StaleSequenceError,
+    InsufficientFeeError: actual.InsufficientFeeError,
+    InsufficientXlmError: actual.InsufficientXlmError,
+    OnChainFailureError: actual.OnChainFailureError,
+    InvalidTransactionError: actual.InvalidTransactionError,
+    TransactionOutcomeUnknownError: actual.TransactionOutcomeUnknownError,
     MissingTrustlineError: actual.MissingTrustlineError,
     resolvePositions: vi.fn(),
     getLatestLedgerSequence: vi.fn(async () => 100),
@@ -30,6 +37,7 @@ vi.mock("@meridian/stellar-sdk-helpers", async (importOriginal) => {
     buildWithdrawAssetsTx: vi.fn(),
     buildAddTrustlineTx: vi.fn(),
     buildSetPausedTx: vi.fn(),
+    buildCancelMigrationTx: vi.fn(),
     // Prices the slippage floor when a build request omits its minimum.
     quoteVaultAction: vi.fn(async ({ action }: { action: string }) => ({
       action,
@@ -39,6 +47,7 @@ vi.mock("@meridian/stellar-sdk-helpers", async (importOriginal) => {
       slippageBps: 50,
     })),
     submitTx: vi.fn(),
+    getTxStatus: vi.fn(),
     fetchAllVaults: fetchAllVaultsMock,
     fetchVaultsWithCache: vi.fn(async (...args: unknown[]) => ({
       vaults: await fetchAllVaultsMock(...args),
@@ -98,8 +107,11 @@ import {
   buildWithdrawAssetsTx,
   buildAddTrustlineTx,
   buildSetPausedTx,
+  buildCancelMigrationTx,
   quoteVaultAction,
   submitTx,
+  getTxStatus,
+  StaleSequenceError,
   fetchAllVaults,
   selectBestVault,
   getPositionHistory,
@@ -177,6 +189,24 @@ describe("GET /api/v1/positions/:publicKey", () => {
     expect(resolvePositions).toHaveBeenCalledOnce();
   });
 
+  it("returns 503 when every vault read fails", async () => {
+    const app = buildApp();
+    vi.mocked(resolvePositions).mockImplementationOnce(
+      async (_publicKey, _network, options) => {
+        options?.onVaultError?.(new Error("vault RPC down"));
+        throw new Error("vault RPC down");
+      }
+    );
+
+    const res = await app.inject({
+      method: "GET",
+      url: `/api/v1/positions/${WALLET}`,
+    });
+    expect(res.statusCode).toBe(503);
+    expect(res.json()).toEqual({ error: "Failed to read positions" });
+    expect(res.headers.etag).toBeUndefined();
+  });
+
   it("omits ETag and does not cache partial position reads", async () => {
     const app = buildApp();
     vi.mocked(resolvePositions)
@@ -192,6 +222,7 @@ describe("GET /api/v1/positions/:publicKey", () => {
     });
     expect(partial.statusCode).toBe(200);
     expect(partial.headers.etag).toBeUndefined();
+    expect(partial.json()).toMatchObject({ incomplete: true });
 
     const complete = await app.inject({
       method: "GET",
@@ -625,6 +656,86 @@ describe("POST /api/v1/tx/set-paused", () => {
   });
 });
 
+describe("POST /api/v1/tx/cancel-migration", () => {
+  const post = (app: ReturnType<typeof buildApp>, payload: unknown) =>
+    app.inject({
+      method: "POST",
+      url: "/api/v1/tx/cancel-migration",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+
+  it("returns 200 with the unsigned transaction from the SDK", async () => {
+    const app = buildApp();
+    vi.mocked(buildCancelMigrationTx).mockResolvedValue({
+      xdr: "CANCELXDR",
+      fee: "100",
+    });
+    const res = await post(app, {
+      walletAddress: WALLET,
+      vaultId: "meridian-usdc",
+    });
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toEqual({ xdr: "CANCELXDR", fee: "100" });
+  });
+
+  it("returns 400 without a vault id", async () => {
+    const res = await post(buildApp(), { walletAddress: WALLET });
+    expect(res.statusCode).toBe(400);
+  });
+
+  it("returns 500 when the SDK throws", async () => {
+    vi.mocked(buildCancelMigrationTx).mockRejectedValue(new Error("boom"));
+    const res = await post(buildApp(), {
+      walletAddress: WALLET,
+      vaultId: "meridian-usdc",
+    });
+    expect(res.statusCode).toBe(500);
+  });
+
+  it("answers 405 for a GET", async () => {
+    const res = await buildApp().inject({
+      method: "GET",
+      url: "/api/v1/tx/cancel-migration",
+    });
+    expect(res.statusCode).toBe(405);
+  });
+});
+
+describe("GET /api/v1/tx/:hash", () => {
+  const HASH = "ab".repeat(32);
+
+  it("returns 200 with the status from the SDK", async () => {
+    vi.mocked(getTxStatus).mockResolvedValue({
+      hash: HASH,
+      status: "SUCCESS",
+    } as never);
+    const res = await buildApp().inject({
+      method: "GET",
+      url: `/api/v1/tx/${HASH}`,
+    });
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toEqual({ status: "SUCCESS", hash: HASH });
+  });
+
+  it("returns 400 for a malformed hash", async () => {
+    const res = await buildApp().inject({
+      method: "GET",
+      url: "/api/v1/tx/not-a-hash",
+    });
+    expect(res.statusCode).toBe(400);
+  });
+
+  it("returns 500 when the SDK throws", async () => {
+    vi.mocked(getTxStatus).mockRejectedValue(new Error("rpc down"));
+    const res = await buildApp().inject({
+      method: "GET",
+      url: `/api/v1/tx/${HASH}`,
+    });
+    expect(res.statusCode).toBe(500);
+  });
+});
+
 describe("POST /api/v1/tx/add-trustline", () => {
   it("returns 200 with xdr from the SDK", async () => {
     const app = buildApp();
@@ -715,6 +826,20 @@ describe("POST /api/v1/tx/submit", () => {
     expect(res.statusCode).toBe(500);
     expect(res.json()).toHaveProperty("error");
   });
+
+  it("answers a stale sequence with 409 and TX_STALE", async () => {
+    const app = buildApp();
+    vi.mocked(submitTx).mockRejectedValue(new StaleSequenceError());
+
+    const res = await app.inject({
+      method: "POST",
+      url: "/api/v1/tx/submit",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ xdr: "SIGNEDXDR" }),
+    });
+    expect(res.statusCode).toBe(409);
+    expect(res.json()).toMatchObject({ code: "TX_STALE" });
+  });
 });
 
 describe("POST /api/v1/tx/quote", () => {
@@ -778,7 +903,7 @@ describe("POST /api/v1/tx/quote", () => {
 describe("GET /api/v1/vaults", () => {
   it("returns 200 with vault list and recommendedVaultId", async () => {
     const app = buildApp();
-    const vault = { id: "blend-usdc-fixed", apy: 0.05 };
+    const vault = { id: "blend-usdc-fixed", asset: "USDC", apy: 0.05 };
     vi.mocked(fetchAllVaults).mockResolvedValue([vault] as never);
     vi.mocked(selectBestVault).mockReturnValue(vault as never);
 
