@@ -884,7 +884,7 @@ describe("POST /api/v1/tx/quote", () => {
 describe("GET /api/v1/vaults", () => {
   it("returns 200 with vault list and recommendedVaultId", async () => {
     const app = buildApp();
-    const vault = { id: "blend-usdc-fixed", apy: 0.05 };
+    const vault = { id: "blend-usdc-fixed", asset: "USDC", apy: 0.05 };
     vi.mocked(fetchAllVaults).mockResolvedValue([vault] as never);
     vi.mocked(selectBestVault).mockReturnValue(vault as never);
 
