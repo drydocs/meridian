@@ -5,7 +5,12 @@ import { Decimal } from "../decimal";
 import { BacktestPriceFeed } from "../feeds";
 import { parseScenario, toIsoInstant } from "../scenario";
 import type { Scenario } from "../scenario";
-import type { Order, Strategy, StrategyContext, StrategyInitParams } from "../strategy";
+import type {
+  Order,
+  Strategy,
+  StrategyContext,
+  StrategyInitParams,
+} from "../strategy";
 import { FixedPointDecimal } from "../types";
 import type { AssetSymbol } from "../types";
 import { WalkForwardConfigError, runWalkForward } from "./walk-forward";
@@ -338,8 +343,7 @@ describe("runWalkForward", () => {
 
     // Zero or negative durations
     expectConfigError(
-      () =>
-        runWalkForward({ ...base, trainDuration: 0, testDuration: "P1D" }),
+      () => runWalkForward({ ...base, trainDuration: 0, testDuration: "P1D" }),
       "INVALID_DURATION"
     );
     expectConfigError(

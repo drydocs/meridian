@@ -114,7 +114,9 @@ export function runWalkForward<
   TParams = StrategyParams,
   TConfig = TParams,
   TOrder extends EngineOrder = EngineOrder,
->(config: WalkForwardConfig<TParams, TConfig, TOrder>): WalkForwardResult<TParams> {
+>(
+  config: WalkForwardConfig<TParams, TConfig, TOrder>
+): WalkForwardResult<TParams> {
   const { scenario, prices, selectParams } = config;
 
   const windowStartMs = Date.parse(scenario.window.start);
@@ -323,8 +325,7 @@ function runSegment<TParams, TConfig, TOrder extends EngineOrder>(args: {
     | Strategy<TConfig, TOrder>
     | ((params: TParams, segment: Scenario) => Strategy<TConfig, TOrder>);
   readonly mapParams:
-    | ((params: TParams, segment: Scenario) => TConfig)
-    | undefined;
+    ((params: TParams, segment: Scenario) => TConfig) | undefined;
   readonly execution: ExecutionConfig;
   readonly accrual: AccrualConfig | undefined;
 }): BacktestResult {
@@ -391,7 +392,9 @@ function computeAggregateMetrics<TParams>(
   for (const fold of folds) {
     equityChangeSumStroops += fold.outOfSampleEquityChange.toStroops();
 
-    if (fold.outOfSampleEquityChange.toStroops() < worstEquityChange.toStroops()) {
+    if (
+      fold.outOfSampleEquityChange.toStroops() < worstEquityChange.toStroops()
+    ) {
       worstEquityChange = fold.outOfSampleEquityChange;
     }
     if (fold.outOfSampleMaxDrawdown.gt(worstMaxDrawdown)) {
