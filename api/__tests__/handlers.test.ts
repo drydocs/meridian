@@ -1268,7 +1268,7 @@ describe("GET /api/v1/positions/:publicKey", () => {
       res
     );
     expect(res.statusCode).toBe(503);
-    expect(res.body).toEqual({ error: "Failed to read positions" });
+    expectErrorResponse(res, "Failed to read positions", "SERVICE_UNAVAILABLE");
     expect(res.headers.ETag).toBeUndefined();
   });
 
