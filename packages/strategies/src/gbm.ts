@@ -3,6 +3,8 @@ import {
   FixedPointDecimal,
   TimestampOutOfRangeError,
   UnknownAssetError,
+  toDecimal,
+  toFixedPoint,
 } from "./types";
 import type { AssetSymbol, PriceFeed, SimulationTimestamp } from "./types";
 import { XorShift64, derivePathSeed } from "./rng";
@@ -35,12 +37,12 @@ export interface GbmFeedOptions extends GbmPathOptions {
   startTimestamp?: SimulationTimestamp;
 }
 
-function toDecimal(value: DecimalInput): Decimal {
+function toWorkingDecimal(value: DecimalInput): Decimal {
   if (value instanceof Decimal) {
     return value.rescale(GBM_WORKING_SCALE);
   }
   if (value instanceof FixedPointDecimal) {
-    return Decimal.fromStroops(value.toStroops()).rescale(GBM_WORKING_SCALE);
+    return toDecimal(value, GBM_WORKING_SCALE);
   }
   return Decimal.fromString(value, GBM_WORKING_SCALE);
 }
@@ -88,10 +90,10 @@ function assertCount(value: number, label: string): void {
 export function generateGbmPath(options: GbmPathOptions): FixedPointDecimal[] {
   assertCount(options.steps, "Steps");
 
-  const startPrice = toDecimal(options.startPrice);
-  const drift = toDecimal(options.drift);
-  const volatility = toDecimal(options.volatility);
-  const stepSize = toDecimal(options.stepSize ?? DEFAULT_STEP_SIZE);
+  const startPrice = toWorkingDecimal(options.startPrice);
+  const drift = toWorkingDecimal(options.drift);
+  const volatility = toWorkingDecimal(options.volatility);
+  const stepSize = toWorkingDecimal(options.stepSize ?? DEFAULT_STEP_SIZE);
 
   const stepSizeAsNumber = Number(stepSize.toString());
   if (!(stepSizeAsNumber >= 0)) {
@@ -106,15 +108,13 @@ export function generateGbmPath(options: GbmPathOptions): FixedPointDecimal[] {
   const volatilityPerStep = volatility.mul(sqrtStepSize);
 
   const rng = new XorShift64(options.seed);
-  const path: FixedPointDecimal[] = [
-    FixedPointDecimal.fromStroops(startPrice.toStroops()),
-  ];
+  const path: FixedPointDecimal[] = [toFixedPoint(startPrice)];
 
   let price = startPrice;
   for (let step = 0; step < options.steps; step += 1) {
     const shock = decimalFromNumber(normalDraw(rng)).mul(volatilityPerStep);
     price = price.mul(expToDecimal(driftPerStep.add(shock)));
-    path.push(FixedPointDecimal.fromStroops(price.toStroops()));
+    path.push(toFixedPoint(price));
   }
 
   return path;
