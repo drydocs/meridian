@@ -4085,7 +4085,7 @@ mod tests {
 
         let new_adapter = env.register(MockAdapter, ());
         MockAdapterClient::new(&env, &new_adapter).initialize(&usdc);
-        vault.begin_migration(&new_adapter);
+        vault.begin_migration(&vault.get_admin(), &new_adapter);
         assert!(vault.try_get_migration_snapshot().is_ok());
 
         let new_admin = Address::generate(&env);
@@ -4100,15 +4100,15 @@ mod tests {
             Err(Ok(ContractError::MigrationNotInitialized))
         );
         assert_eq!(
-            vault.try_migrate_adapter(&new_adapter, &0),
+            vault.try_migrate_adapter(&vault.get_admin(), &new_adapter, &0),
             Err(Ok(ContractError::MigrationNotInitialized))
         );
 
         // The new admin can start a fresh migration and complete it after the cooldown.
-        vault.begin_migration(&new_adapter);
+        vault.begin_migration(&vault.get_admin(), &new_adapter);
         env.ledger()
             .with_mut(|li| li.sequence_number += MIN_LEDGER_GAP);
-        vault.migrate_adapter(&new_adapter, &0);
+        vault.migrate_adapter(&vault.get_admin(), &new_adapter, &0);
         assert_eq!(vault.get_adapter(), new_adapter);
     }
 
