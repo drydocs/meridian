@@ -336,24 +336,21 @@ describe("scenario-sources resolver (#1025)", () => {
     );
 
     // Rate series that jumps from 5% at t=0h to 20% at t=2h (carried forward through t=4h)
-    const varyingRateRows: HistoricalInputRow[] = [
+    const varyingRateRows: HistoricalRow[] = [
       {
-        source: "blend",
-        asset: "USDC",
+        asset: "blend",
         timestamp: startMs,
         rate: "0.05",
         kind: "rate",
       },
       {
-        source: "blend",
-        asset: "USDC",
+        asset: "blend",
         timestamp: startMs + 2 * stepMs,
         rate: "0.20",
         kind: "rate",
       },
       {
-        source: "blend",
-        asset: "USDC",
+        asset: "blend",
         timestamp: startMs + 4 * stepMs,
         rate: "0.20",
         kind: "rate",
@@ -388,7 +385,7 @@ describe("scenario-sources resolver (#1025)", () => {
       strategy: idleStrategy,
       strategyConfig: null,
       initialCash: FixedPointDecimal.fromString(scenario.startingCapital),
-      accrual: resolved.accrual,
+      ...(resolved.accrual ? { accrual: resolved.accrual } : {}),
     });
 
     // Compare against a flat first-point run (direct cashRateAnnual = 0.05)
