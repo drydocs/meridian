@@ -106,3 +106,9 @@ Meridian follows **coordinated disclosure**:
 ## Known Limitations
 
 Meridian is live on Stellar mainnet. Real USDC deposits are routed through the deployed `MeridianVault` into Blend Capital's mainnet USDC pool, and depositors receive mUSDC shares representing that position. Contract findings on the live deployment are treated as Critical severity without regard to the apparent difficulty of exploitation. Testnet deployments carry no user funds.
+
+---
+
+## Automated Static Analysis
+
+CodeQL static analysis (`.github/workflows/codeql.yml` with `.github/codeql/codeql-config.yml`) runs the `security-extended` query suite over the repository's JavaScript and TypeScript code on pushes to `main` and on a weekly schedule. It does not run on pull requests and is not a required status check; findings are published to the repository's Security tab and triaged by maintainers.

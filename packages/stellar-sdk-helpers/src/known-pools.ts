@@ -1,11 +1,26 @@
-export interface KnownPoolMeta {
+interface KnownPoolBase {
   id: string;
   name: string;
-  protocol: "blend" | "defindex" | "meridian";
   label: string;
-  // The main protocol contract for this vault: lending pool address for Blend,
-  // vault contract address for DeFindex, coordinator vault address for Meridian.
-  // Optional on mainnet until deployed.
+}
+
+export interface KnownBlendPoolMeta extends KnownPoolBase {
+  protocol: "blend";
+  // Blend lending pool contract address (C...). Required for every Blend
+  // entry so discovery, allow-listing, and on-chain verification never see an
+  // incomplete pool.
+  contractId: string;
+  // Stellar Asset Contract address of the reserve asset (USDC/EURC).
+  assetId: string;
+  // Underlying reserve asset code (e.g. "USDC" or "EURC").
+  asset: string;
+}
+
+export interface KnownOtherPoolMeta extends KnownPoolBase {
+  protocol: "defindex" | "meridian";
+  // The main protocol contract for this vault: vault contract address for
+  // DeFindex, coordinator vault address for Meridian. Optional on mainnet
+  // until deployed.
   contractId?: string;
   // Stellar Asset Contract address of the vault's underlying reserve asset
   // (USDC/EURC). Read by the migration keeper's discovery to thread the right
@@ -16,11 +31,13 @@ export interface KnownPoolMeta {
   asset?: string;
 }
 
-export interface TestnetPoolMeta extends KnownPoolMeta {
+export type KnownPoolMeta = KnownBlendPoolMeta | KnownOtherPoolMeta;
+
+export type TestnetPoolMeta = KnownPoolMeta & {
   contractId: string;
   assetId: string;
   asset: string;
-}
+};
 
 // Mainnet keys are DeFiLlama pool UUIDs (yields.llama.fi/pools) matched against
 // live APY/TVL data. Testnet keys are internal identifiers; DeFiLlama does not
@@ -37,24 +54,34 @@ export const KNOWN_POOLS: {
       label: "Fixed Pool",
       contractId: "CAJJZSGMMM3PD7N33TAPHGBUGTB43OC73HVIK2L2G6BNGGGYOSSYBXBD",
       assetId: "CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75",
+      asset: "USDC",
     },
     "3a61420f-6f6e-45f9-accc-8d23f5a32d33": {
       id: "blend-eurc-fixed",
       name: "Blend Capital",
       protocol: "blend",
       label: "Fixed Pool",
+      contractId: "CAJJZSGMMM3PD7N33TAPHGBUGTB43OC73HVIK2L2G6BNGGGYOSSYBXBD",
+      assetId: "CDTKPWPLOURQA2SGTKTUQOWRCBZEORB4BWBOMJ3D3ZTQQSGE5F6JBQLV",
+      asset: "EURC",
     },
     "48c597dc-9367-4b4a-aa10-49b9755c4c2e": {
       id: "blend-usdc-variable",
       name: "Blend Capital",
       protocol: "blend",
       label: "Variable Pool",
+      contractId: "CCCCIQSDILITHMM7PBSLVDT5MISSY7R26MNZXCX4H7J5JQ5FPIYOGYFS",
+      assetId: "CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75",
+      asset: "USDC",
     },
     "9a2f1f81-0a6e-441d-8219-c13b3520bd57": {
       id: "blend-eurc-variable",
       name: "Blend Capital",
       protocol: "blend",
       label: "Variable Pool",
+      contractId: "CCCCIQSDILITHMM7PBSLVDT5MISSY7R26MNZXCX4H7J5JQ5FPIYOGYFS",
+      assetId: "CDTKPWPLOURQA2SGTKTUQOWRCBZEORB4BWBOMJ3D3ZTQQSGE5F6JBQLV",
+      asset: "EURC",
     },
     // Meridian coordinator vault: protocol-agnostic entry point. The vault
     // routes to its active adapter (currently Blend) transparently. Not a

@@ -2,10 +2,10 @@
 
 Meridian ships two deploy scripts, both in `scripts/`. Which one you need depends on what you're doing:
 
-| Script                              | Use when                                                                                                                                                                                                        |
-| ----------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `scripts/deploy-testnet.sh`         | Standing up a brand new environment: vault, a `BlendAdapter`, and the mUSDC share token (a custom SEP-41 contract, [#578](https://github.com/drydocs/meridian/issues/578)), all initialized and wired together. |
-| `scripts/redeploy-blend-adapter.sh` | Pushing new adapter code (e.g. a fix to `accrue()`, `get_pool()`, `get_protocol()`) onto an **already-live** vault, without redeploying the vault itself.                                                       |
+| Script                        | Use when                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `scripts/deploy-testnet.sh`   | Standing up a brand new environment: vault, a `BlendAdapter`, and the mUSDC share token (a custom SEP-41 contract, [#578](https://github.com/drydocs/meridian/issues/578)), all initialized and wired together.                                                                                                                                                                                                                                                                                       |
+| `scripts/redeploy-adapter.sh` | Deploying a new `blend` or `defindex` adapter (`ADAPTER=blend\|defindex`) onto an **already-live** vault, verifying `get_vault`/`get_usdc`/`get_pool`, and recording it in `deployed-contracts.json`. After `migrate_adapter` or `set_adapter`, run `pnpm write:deployment-manifest -- --network testnet --set-active-adapter <address> --ledger <n> --tx <hash>` to update `expectedState.activeAdapter` and `adapterHistory`. `scripts/redeploy-blend-adapter.sh` is a wrapper for `ADAPTER=blend`. |
 
 Neither script requires manual `stellar contract invoke` steps. Read them before running if you want to understand exactly what they do; they're short and heavily commented.
 
@@ -106,8 +106,10 @@ The frontend and API discover the vault and mUSDC contract addresses from two pl
 KNOWN_POOLS.testnet["meridian-usdc"].contractId = "..."; // VAULT_CONTRACT_ID
 
 // packages/shared/src/constants.ts
-CONTRACT_ADDRESSES.testnet.vault = "..."; // VAULT_CONTRACT_ID
-CONTRACT_ADDRESSES.testnet.musdc = "..."; // MUSDC_CONTRACT_ID
+VAULT_REGISTRY.testnet.USDC = {
+  vault: "...", // VAULT_CONTRACT_ID
+  shareToken: "...", // MUSDC_CONTRACT_ID
+};
 ```
 
 Review and commit the generated `packages/shared/deployed-contracts.json` change with these address updates. Then run `pnpm verify:contracts -- --live`; it checks the manifest against live bytecode, admin, treasury, USDC, mUSDC, adapter wiring, and pause state.

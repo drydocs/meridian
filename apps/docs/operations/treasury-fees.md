@@ -36,10 +36,11 @@ address. Retain the approval and result with the deployment record.
 
 ## Monitoring and reporting cadence
 
-- **Each business day:** Treasury Operations checks the current on-chain
-  mUSDC balance, scans new vault `perf_fee` events, and records unexpected
-  transfers or withdrawals. Investigate missing, duplicate, or
-  wrong-recipient events the same day.
+- **Each business day:** Treasury Operations opens the Treasury Fees panel
+  on the admin dashboard, checks the treasury mUSDC balance and the new
+  `perf_fee` rows, and records unexpected transfers or withdrawals.
+  Investigate missing, duplicate, or wrong-recipient events the same day.
+  A row marked "Not current treasury" is a wrong-recipient event.
 - **At month end:** reconcile every `perf_fee` event and treasury share
   movement for the period, agree the closing mUSDC balance to the token
   contract, and have the Finance reviewer sign off. Record both raw
@@ -51,16 +52,28 @@ address. Retain the approval and result with the deployment record.
 
 The existing alert keeper does not monitor `perf_fee` events or treasury
 balances. Until a dedicated monitor is deployed, the Treasury Operations
-owner must perform the daily checks manually using a Stellar explorer or
-RPC event history. Filter for the vault contract address and the
-`perf_fee` event topic `(perf_fee, u32(1))`. The event data is
-`(caller, treasury, fee, treasury_shares)`; verify the treasury field on
-every event.
+owner performs the daily check in the admin dashboard, which reads the
+vault's `perf_fee` events and the treasury's mUSDC balance from Soroban RPC
+(see [`GET /api/v1/admin/treasury`](../architecture/api.md)). RPC keeps
+only recent event history, so export each day rather than relying on
+looking back.
+
+For a longer range, run the report script. It prints the same rows as the
+panel's **Download CSV** button, with the treasury, balance and totals on
+stderr:
+
+```sh
+pnpm treasury:report --network mainnet --from-ledger 1200000 --to-ledger 1300000 > fees.csv
+```
+
+`--vault` overrides the vault, and without ledger flags the last day is
+read. The CSV columns are
+`ledger,tx_hash,event_index,caller,treasury,fee,treasury_shares`.
 
 ## Reconciliation worksheet
 
 Use one row per `perf_fee` event, keyed by ledger, transaction hash, and
-event index. The `fee` is USDC stroops and `treasury_shares` is mUSDC
+event index; the CSV export above has exactly these rows. The `fee` is USDC stroops and `treasury_shares` is mUSDC
 stroops. Both tokens use 7 decimals. Preserve the integer values as
 authoritative; do not round before comparing.
 
