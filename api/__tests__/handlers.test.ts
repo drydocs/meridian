@@ -1421,8 +1421,9 @@ describe("GET /api/v1/keepers/snapshot", () => {
       res
     );
     expect(res.statusCode).toBe(200);
-    expect(res.body.failures).toHaveLength(1);
-    expect(res.body.failures[0].error).toBe("rpc down");
+    const body = res.body as { failures: Array<{ error: string }> };
+    expect(body.failures).toHaveLength(1);
+    expect(body.failures[0].error).toBe("rpc down");
   });
 });
 
