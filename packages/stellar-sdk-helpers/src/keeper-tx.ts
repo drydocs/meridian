@@ -13,7 +13,9 @@ import {
 } from "@stellar/stellar-sdk";
 import { withRaceTimeout } from "@meridian/shared";
 import {
+  buildRestoreFootprintTx,
   describeSendError,
+  getRestorePreamble,
   simErrorMessage,
   simulateView,
   waitForTransaction,
@@ -511,12 +513,12 @@ export class KeeperTransactionClient {
             feeEscalation
           )
         );
-        const transaction = await withRaceTimeout(
+        let transaction = await withRaceTimeout(
           () => buildTransaction(fee, attempt),
           this.remainingTimeout(this.config.rpcTimeoutMs),
           "Soroban RPC"
         );
-        const simulation = await withRaceTimeout(
+        let simulation = await withRaceTimeout(
           () => this.config.server.simulateTransaction(transaction),
           this.remainingTimeout(this.config.rpcTimeoutMs),
           "Soroban RPC"
@@ -526,6 +528,60 @@ export class KeeperTransactionClient {
             `Simulation failed: ${simErrorMessage(simulation.error)}`
           );
         }
+
+        // When Soroban simulation reports archived entries via restorePreamble,
+        // submit a RestoreFootprint transaction first, wait for confirmation,
+        // then rebuild and re-simulate the original operation.
+        const restorePreamble = getRestorePreamble(simulation);
+        if (restorePreamble) {
+          const restoreAccount = await withRaceTimeout(
+            () => this.config.server.getAccount(this.config.signer.publicKey()),
+            this.remainingTimeout(this.config.rpcTimeoutMs),
+            "Soroban RPC"
+          );
+          const restoreTx = buildRestoreFootprintTx(
+            restoreAccount,
+            transaction.networkPassphrase,
+            restorePreamble,
+            String(fee)
+          );
+          restoreTx.sign(this.config.signer);
+          const restoreSent = await withRaceTimeout(
+            () => this.config.server.sendTransaction(restoreTx),
+            this.remainingTimeout(this.config.rpcTimeoutMs),
+            "Soroban RPC"
+          );
+          if (restoreSent.status === "ERROR") {
+            throw new Error(
+              `RestoreFootprint transaction rejected: ${describeSendError(restoreSent)}`
+            );
+          }
+          if (restoreSent.status === "TRY_AGAIN_LATER") {
+            throw new Error(
+              "RestoreFootprint transaction could not be submitted yet (try again later)"
+            );
+          }
+          await waitForTransaction(this.config.server, restoreSent.hash, {
+            timeoutMs: this.remainingTimeout(this.config.confirmationTimeoutMs),
+          });
+
+          transaction = await withRaceTimeout(
+            () => buildTransaction(fee, attempt),
+            this.remainingTimeout(this.config.rpcTimeoutMs),
+            "Soroban RPC"
+          );
+          simulation = await withRaceTimeout(
+            () => this.config.server.simulateTransaction(transaction),
+            this.remainingTimeout(this.config.rpcTimeoutMs),
+            "Soroban RPC"
+          );
+          if (rpc.Api.isSimulationError(simulation)) {
+            throw new Error(
+              `Simulation failed after restore: ${simErrorMessage(simulation.error)}`
+            );
+          }
+        }
+
         if (!rpc.Api.isSimulationSuccess(simulation)) {
           throw new Error("Simulation did not return a successful result");
         }

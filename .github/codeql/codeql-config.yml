@@ -1,0 +1,12 @@
+name: "Meridian CodeQL Config"
+
+paths-ignore:
+  - "**/node_modules"
+  - "**/dist"
+  - "**/coverage"
+  - "packages/sdk/src/generated"
+  - "**/__tests__"
+  - "**/*.test.ts"
+  - "**/*.test.tsx"
+  - "**/*.spec.ts"
+  - "**/*.spec.tsx"
