@@ -112,6 +112,10 @@ jobs:
           node-version-file: .node-version
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - name: Check generated contract constants are up to date
+        run: |
+          pnpm generate:constants
+          git diff --exit-code packages/contracts/adapter-common/src/shared_constants.rs packages/shared/src/generated/contract-constants.ts scripts/lib/contract-constants.sh
       - run: pnpm format:check
       - run: pnpm lint
       - run: pnpm typecheck
