@@ -161,10 +161,7 @@ describe("GET /api/v1/positions/:publicKey", () => {
         entryTime: 0,
       },
     ];
-    vi.mocked(resolvePositions).mockResolvedValue({
-      positions: pos,
-      failedVaults: [],
-    });
+    vi.mocked(resolvePositions).mockResolvedValue(pos);
 
     const res = await app.inject({
       method: "GET",
@@ -177,10 +174,7 @@ describe("GET /api/v1/positions/:publicKey", () => {
 
   it("returns 304 for a matching If-None-Match header", async () => {
     const app = buildApp();
-    vi.mocked(resolvePositions).mockResolvedValue({
-      positions: [],
-      failedVaults: [],
-    });
+    vi.mocked(resolvePositions).mockResolvedValue([]);
     const first = await app.inject({
       method: "GET",
       url: `/api/v1/positions/${WALLET}`,
@@ -198,19 +192,11 @@ describe("GET /api/v1/positions/:publicKey", () => {
   it("omits ETag and does not cache partial position reads", async () => {
     const app = buildApp();
     vi.mocked(resolvePositions)
-      .mockResolvedValueOnce({
-        positions: [
-          {
-            vaultId: "blend-usdc-fixed",
-            shares: 10,
-            deposited: 10,
-            earned: 0,
-            entryTime: 0,
-          },
-        ],
-        failedVaults: ["meridian-eurc"],
+      .mockImplementationOnce(async (_publicKey, _network, options) => {
+        options?.onVaultError?.(new Error("vault RPC down"));
+        return [];
       })
-      .mockResolvedValueOnce({ positions: [], failedVaults: [] });
+      .mockResolvedValueOnce([]);
 
     const partial = await app.inject({
       method: "GET",
@@ -218,10 +204,7 @@ describe("GET /api/v1/positions/:publicKey", () => {
     });
     expect(partial.statusCode).toBe(200);
     expect(partial.headers.etag).toBeUndefined();
-    expect(partial.json()).toMatchObject({
-      incomplete: true,
-      failedVaults: ["meridian-eurc"],
-    });
+    expect(partial.json()).toMatchObject({ incomplete: true });
 
     const complete = await app.inject({
       method: "GET",
@@ -233,10 +216,7 @@ describe("GET /api/v1/positions/:publicKey", () => {
 
   it("accepts refresh=true to bypass the cached positions", async () => {
     const app = buildApp();
-    vi.mocked(resolvePositions).mockResolvedValue({
-      positions: [],
-      failedVaults: [],
-    });
+    vi.mocked(resolvePositions).mockResolvedValue([]);
     await app.inject({
       method: "GET",
       url: `/api/v1/positions/${WALLET}`,
@@ -905,7 +885,7 @@ describe("POST /api/v1/tx/quote", () => {
 describe("GET /api/v1/vaults", () => {
   it("returns 200 with vault list and recommendedVaultId", async () => {
     const app = buildApp();
-    const vault = { id: "blend-usdc-fixed", apy: 0.05 };
+    const vault = { id: "blend-usdc-fixed", asset: "USDC", apy: 0.05 };
     vi.mocked(fetchAllVaults).mockResolvedValue([vault] as never);
     vi.mocked(selectBestVault).mockReturnValue(vault as never);
 

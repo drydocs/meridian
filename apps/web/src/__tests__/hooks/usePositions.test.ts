@@ -135,7 +135,6 @@ describe("usePositions", () => {
       .mockResolvedValue({
         positions: [POSITIONS[0]!],
         incomplete: true,
-        failedVaults: ["blend-usdc"],
       });
     const { result } = setup(KEY);
 

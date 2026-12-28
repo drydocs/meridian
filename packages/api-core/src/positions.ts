@@ -17,7 +17,7 @@ import { deadlineResult, withUpstreamDeadline } from "./deadline";
 interface PositionRead {
   positions: PositionInfo[];
   etag?: string;
-  failedVaults?: string[];
+  incomplete?: boolean;
 }
 
 const inFlightReads = new Map<string, Promise<PositionRead>>();
@@ -70,18 +70,13 @@ function readPositions(
       if (cached) return { positions: cached, etag };
     }
 
-    const { positions, failedVaults } = await resolvePositions(
-      publicKey,
-      APP_NETWORK
-    );
-    if (failedVaults.length > 0) {
-      if (positions.length === 0) {
-        throw new Error(
-          `Failed to read positions for all vaults: ${failedVaults.join(", ")}`
-        );
-      }
-      return { positions, failedVaults };
-    }
+    let vaultReadFailed = false;
+    const positions = await resolvePositions(publicKey, APP_NETWORK, {
+      onVaultError: () => {
+        vaultReadFailed = true;
+      },
+    });
+    if (vaultReadFailed) return { positions, incomplete: true };
 
     await setCachedPositions(network, publicKey, ledger, positions);
     return { positions, etag };
@@ -111,16 +106,10 @@ export async function handleGetPositions(
       () => readPositions(publicKey, options.refresh ?? false),
       "position read"
     );
-    const incomplete =
-      result.failedVaults !== undefined && result.failedVaults.length > 0;
     return {
       status: 200,
-      body: incomplete
-        ? {
-            positions: result.positions,
-            incomplete: true,
-            failedVaults: result.failedVaults,
-          }
+      body: result.incomplete
+        ? { positions: result.positions, incomplete: true }
         : { positions: result.positions },
       ...(result.etag ? { etag: result.etag } : {}),
     };

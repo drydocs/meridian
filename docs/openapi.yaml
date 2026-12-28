@@ -1444,6 +1444,7 @@ components:
       required:
         - vaults
         - recommendedVaultId
+        - recommendedVaultIds
         - updatedAt
         - cached
       properties:
@@ -1455,6 +1456,12 @@ components:
           type:
             - string
             - "null"
+        recommendedVaultIds:
+          type: object
+          additionalProperties:
+            type:
+              - string
+              - "null"
         updatedAt:
           type: string
           format: date-time
@@ -1475,10 +1482,7 @@ components:
             type: object
         incomplete:
           type: boolean
-        failedVaults:
-          type: array
-          items:
-            type: string
+          description: True when at least one vault read failed. The response carries no ETag and is not cached.
     PositionHistoryResponse:
       type: object
       required:

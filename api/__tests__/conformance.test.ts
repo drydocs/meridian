@@ -88,10 +88,7 @@ vi.mock("@meridian/stellar-sdk-helpers", async (importOriginal) => {
     selectBestVault: vi.fn(() => FIXTURE_VAULTS[0]),
     isVaultCacheWarm: vi.fn(() => true),
     getLatestLedgerSequence: vi.fn(async () => 1_000_000),
-    resolvePositions: vi.fn(async () => ({
-      positions: FIXTURE_POSITIONS,
-      failedVaults: [] as string[],
-    })),
+    resolvePositions: vi.fn(async () => FIXTURE_POSITIONS),
     getPositionHistory: vi.fn(async () => FIXTURE_HISTORY_SNAPSHOTS),
     loadPositionSnapshotStore: vi.fn(() => ({ track: vi.fn(async () => {}) })),
     recordPositionSnapshot: vi.fn(async () => true),
@@ -568,58 +565,24 @@ describe("Cross-Implementation API Conformance Suite (#1298)", () => {
       it("partial: returns 200 with incomplete: true and no ETag when some vaults fail", async () => {
         const { resolvePositions } =
           await import("@meridian/stellar-sdk-helpers");
-        vi.mocked(resolvePositions).mockResolvedValue({
+        vi.mocked(resolvePositions).mockImplementationOnce(
+          async (_publicKey, _network, options) => {
+            options?.onVaultError?.(new Error("vault RPC down"));
+            return FIXTURE_POSITIONS;
+          }
+        );
+        const { vercel, fastify } = await assertConformance({
+          method: "GET",
+          url: `/api/v1/positions/${FIXTURE_PUBLIC_KEY}?refresh=true`,
+        });
+        expect(vercel.status).toBe(200);
+        expect(fastify.status).toBe(200);
+        expect(vercel.headers["etag"]).toBeUndefined();
+        expect(fastify.headers["etag"]).toBeUndefined();
+        expect(vercel.body).toEqual({
           positions: FIXTURE_POSITIONS,
-          failedVaults: ["meridian-eurc"],
+          incomplete: true,
         });
-        try {
-          const { vercel, fastify } = await assertConformance({
-            method: "GET",
-            url: `/api/v1/positions/${FIXTURE_PUBLIC_KEY}?refresh=true`,
-          });
-          expect(vercel.status).toBe(200);
-          expect(fastify.status).toBe(200);
-          expect(vercel.headers["etag"]).toBeUndefined();
-          expect(fastify.headers["etag"]).toBeUndefined();
-          expect(vercel.body).toEqual({
-            positions: FIXTURE_POSITIONS,
-            incomplete: true,
-            failedVaults: ["meridian-eurc"],
-          });
-        } finally {
-          vi.mocked(resolvePositions).mockResolvedValue({
-            positions: FIXTURE_POSITIONS,
-            failedVaults: [],
-          });
-        }
-      });
-
-      it("error: returns 503 when all vault reads fail", async () => {
-        const { resolvePositions } =
-          await import("@meridian/stellar-sdk-helpers");
-        vi.mocked(resolvePositions).mockResolvedValue({
-          positions: [],
-          failedVaults: ["meridian-usdc"],
-        });
-        try {
-          const { vercel, fastify } = await assertConformance({
-            method: "GET",
-            url: `/api/v1/positions/${FIXTURE_PUBLIC_KEY}?refresh=true`,
-          });
-          expect(vercel.status).toBe(503);
-          expect(fastify.status).toBe(503);
-          expect(vercel.body).toMatchObject({
-            error: {
-              code: "SERVICE_UNAVAILABLE",
-              message: "Failed to read positions",
-            },
-          });
-        } finally {
-          vi.mocked(resolvePositions).mockResolvedValue({
-            positions: FIXTURE_POSITIONS,
-            failedVaults: [],
-          });
-        }
       });
     });
 
