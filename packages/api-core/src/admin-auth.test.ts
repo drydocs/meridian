@@ -490,4 +490,23 @@ describe("verifyAdmin", () => {
     const result = await verifyAdmin(CONTRACT_ID, authorization);
     expect(result?.status).toBe(401);
   });
+
+  it("returns 503 promptly when the Upstash challenge store hangs past its timeout", async () => {
+    process.env.UPSTASH_REDIS_REST_URL = "https://upstash.example.com";
+    process.env.UPSTASH_REDIS_REST_TOKEN = "secret-token";
+    const neverResolvingFetch = vi.fn(
+      () => new Promise<Response>(() => {})
+    ) as unknown as typeof fetch;
+
+    const start = Date.now();
+    const result = await createAdminChallenge(ADMIN_ADDRESS, {
+      timeoutMs: 30,
+      fetchImpl: neverResolvingFetch,
+    });
+    const elapsed = Date.now() - start;
+
+    expect(result.status).toBe(503);
+    expect(elapsed).toBeLessThan(1_000);
+    expect(neverResolvingFetch).toHaveBeenCalledTimes(1);
+  });
 });

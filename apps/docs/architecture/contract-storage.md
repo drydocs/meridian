@@ -115,3 +115,14 @@ Adding a storage key requires:
 - Adding a TTL audit test that advances the ledger past the threshold and asserts that the key survives.
 
 Current TTL regression coverage includes the vault's position audit and instance/admin audit, adapter deposit/withdraw/accrue audits, shared adapter-key coverage, and storage tests in each contract crate. Search for `storage_ttl_audit` and `*_extends_instance_ttl` when changing or adding keys.
+
+## Automated TTL keep-alive and restore handling
+
+Meridian runs a daily TTL keep-alive keeper (`POST /api/v1/keepers/ttl`, scheduled at `0 4 * * *` UTC in `.github/workflows/keepers.yml`) implemented in `packages/stellar-sdk-helpers/src/ttl-keeper.ts`:
+
+- Each run reads up to 25 tracked holders from the position snapshot store and rotates visited holders to the back of the set across runs.
+- For each holder and known Meridian vault, the keeper simulates `extend_position_ttl(holder)`. Holders whose entries are not near expiry are skipped; when simulation returns a `restorePreamble`, the keeper submits a `RestoreFootprint` transaction first and then calls `extend_position_ttl(holder)`.
+- Each run also calls `extend_position_ttl` once per vault with the keeper signer so the vault instance TTL itself is bumped.
+- `GET /api/v1/keepers/health` reports the `ttl` keeper's last successful run alongside `accrual` and `migration` (24-hour interval, 48-hour overdue threshold), and `pnpm keeper:doctor --keeper ttl` validates its preflight configuration.
+
+User-facing transaction builders (`tx.ts`, `buildDepositTx`, `buildWithdrawTx`, `buildWithdrawAssetsTx`) and keeper submission (`keeper-tx.ts`) also detect `restorePreamble` during simulation and construct/submit a `RestoreFootprint` transaction before proceeding with the original contract call.

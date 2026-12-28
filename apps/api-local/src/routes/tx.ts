@@ -6,7 +6,9 @@ import {
   handleAddTrustlineRequest,
   handleSubmitRequest,
   handleSetPausedRequest,
+  handleCancelMigrationRequest,
   handleQuoteRequest,
+  handleTxStatusRequest,
 } from "@meridian/api-core";
 
 // A repeated header arrives as one comma-joined string, which the key check
@@ -72,6 +74,20 @@ export const txRoute: FastifyPluginAsync = async (app) => {
     reply.code(result.status).send(result.body);
   });
 
+  app.post("/cancel-migration", async (req, reply) => {
+    const result = await handleCancelMigrationRequest(
+      req.body,
+      idempotencyOptions(req)
+    );
+    if (result.error) {
+      req.log.error(
+        { err: result.error },
+        "[tx/cancel-migration] build failed"
+      );
+    }
+    reply.code(result.status).send(result.body);
+  });
+
   app.post("/submit", async (req, reply) => {
     const result = await handleSubmitRequest(req.body, idempotencyOptions(req));
     if (result.error) {
@@ -87,12 +103,21 @@ export const txRoute: FastifyPluginAsync = async (app) => {
     reply.code(result.status).send(result.body);
   });
 
+  app.get<{ Params: { hash: string } }>("/:hash", async (req, reply) => {
+    const result = await handleTxStatusRequest(req.params.hash);
+    if (result.error) {
+      req.log.error({ err: result.error }, "[tx/:hash] status lookup failed");
+    }
+    reply.code(result.status).send(result.body);
+  });
+
   for (const url of [
     "/deposit",
     "/withdraw",
     "/withdraw-assets",
     "/add-trustline",
     "/set-paused",
+    "/cancel-migration",
     "/submit",
     "/quote",
   ]) {
