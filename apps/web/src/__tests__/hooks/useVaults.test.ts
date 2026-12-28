@@ -105,7 +105,10 @@ describe("useVaults", () => {
 
   it("passes through a null recommendation when nothing is routable", async () => {
     getVaults.mockResolvedValue(
-      response({ recommendedVaultId: null, recommendedVaultIds: { USDC: null } })
+      response({
+        recommendedVaultId: null,
+        recommendedVaultIds: { USDC: null },
+      })
     );
     const { result } = setup();
 
