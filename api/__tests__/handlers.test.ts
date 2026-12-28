@@ -225,6 +225,16 @@ vi.mock("@meridian/stellar-sdk-helpers", async (importOriginal) => {
           assetId: "CAQCFVLOBK5GIULPNZRGATJJMIZL5BSP7X5YJVMGCPTUEPFM4AVSRCJU",
           asset: "USDC",
         },
+        "blend-usdc-fixed": {
+          id: "blend-usdc-fixed",
+          name: "Blend",
+          protocol: "blend",
+          label: "USDC Fixed",
+          contractId:
+            "CBOE7JPROCMUKQ4NJWPKCLBBQGHLTGV4X3463DHK4D7KX6KWXGZETAJL",
+          assetId: "CAQCFVLOBK5GIULPNZRGATJJMIZL5BSP7X5YJVMGCPTUEPFM4AVSRCJU",
+          asset: "USDC",
+        },
       },
       mainnet: {
         "meridian-usdc": {
@@ -235,6 +245,17 @@ vi.mock("@meridian/stellar-sdk-helpers", async (importOriginal) => {
           contractId:
             "CBRAD5MD7CCXNXRLRGTRKG4NNZKR3N643VUEBNJGWB2L6KLZDLFWMXHQ",
           assetId: "CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75",
+          asset: "USDC",
+        },
+        "blend-usdc-fixed": {
+          id: "blend-usdc-fixed",
+          name: "Blend",
+          protocol: "blend",
+          label: "USDC Fixed",
+          contractId:
+            "CBRAD5MD7CCXNXRLRGTRKG4NNZKR3N643VUEBNJGWB2L6KLZDLFWMXHQ",
+          assetId: "CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75",
+          asset: "USDC",
         },
       },
     },
