@@ -48,7 +48,6 @@ function response(over: Partial<{ recommendedVaultId: string | null }> = {}) {
   return {
     vaults: VAULTS,
     recommendedVaultId: "meridian-usdc" as string | null,
-    recommendedVaultIds: {} as Record<string, string | null>,
     updatedAt: "2026-09-30T12:00:00.000Z",
     cached: false,
     ...over,
