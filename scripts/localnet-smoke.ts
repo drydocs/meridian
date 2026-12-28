@@ -342,8 +342,12 @@ console.log("✓ begin_migration accepted the target adapter");
 expectContains(
   "migrate_adapter cooldown rejection",
   invokeExpectFailure(deployment.vault.address, "migrate_adapter", [
+    "--caller",
+    deployment.expectedState.admin,
     "--new_adapter",
     TARGET_ADAPTER_ID,
+    "--max_slippage_bps",
+    "100",
   ]),
   "MigrationCooldownNotMet"
 );
