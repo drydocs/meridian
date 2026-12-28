@@ -1,3 +1,4 @@
+# shellcheck shell=bash
 # Auto-generated from packages/shared/constants.json by `pnpm generate:constants`.
 # Do not edit by hand.
 

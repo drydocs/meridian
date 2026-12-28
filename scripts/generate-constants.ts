@@ -119,6 +119,7 @@ function generateTypeScript(entries: Array<[string, ConstantDef]>): string {
 
 function generateShell(entries: Array<[string, ConstantDef]>): string {
   const lines = [
+    "# shellcheck shell=bash",
     "# Auto-generated from packages/shared/constants.json by `pnpm generate:constants`.",
     "# Do not edit by hand.",
     "",
