@@ -37,11 +37,7 @@ in the [API Error Reference](./api-errors.md).
 
 ## Idempotency
 
-The transaction routes `POST /api/v1/tx/deposit`, `withdraw`, `withdraw-assets`,
-`add-trustline`, `set-paused`, and `submit` accept an optional
-`Idempotency-Key` header, so a client can retry after a timeout without
-building or submitting twice. The key is 1 to 255 letters, digits, or
-`. _ : -`; use a fresh random value for each logical operation.
+The transaction routes `POST /api/v1/tx/deposit`, `withdraw`, `withdraw-assets`, `add-trustline`, `set-paused`, `cancel-migration`, and `submit` accept an optional `Idempotency-Key` header, so a client can retry after a timeout without building or submitting twice. The key is 1 to 255 letters, digits, or `. _ : -`; use a fresh random value for each logical operation.
 
 | Situation                                                      | Response                                                     |
 | -------------------------------------------------------------- | ------------------------------------------------------------ |

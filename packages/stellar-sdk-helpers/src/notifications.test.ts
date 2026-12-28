@@ -308,6 +308,28 @@ describe("classifyEvent", () => {
         },
         expectedKind: "migration_completed",
       },
+      rescue: {
+        event: {
+          ...BASE,
+          type: "rescue",
+          token: OTHER_ACCOUNT,
+          to: ACCOUNT,
+          amount: "1",
+        },
+        expectedKind: null,
+      },
+      cap_changed: {
+        event: { ...BASE, type: "cap_changed", cap: "1000" },
+        expectedKind: null,
+      },
+      migration_cancelled: {
+        event: {
+          ...BASE,
+          type: "migration_cancelled",
+          cancelledAdapter: ADAPTER_B,
+        },
+        expectedKind: null,
+      },
       unknown: {
         event: {
           ...BASE,

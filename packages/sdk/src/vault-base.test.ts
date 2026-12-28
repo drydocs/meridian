@@ -459,8 +459,9 @@ describe("VaultBase.setPaused", () => {
       .hostFunction()
       .invokeContract()
       .args();
-    expect(args).toHaveLength(1);
-    expect(args[0]).toEqual(nativeToScVal(true, { type: "bool" }));
+    expect(args).toHaveLength(2);
+    expect(Address.fromScVal(args[0]!).toString()).toBe(WALLET);
+    expect(args[1]).toEqual(nativeToScVal(true, { type: "bool" }));
   });
 
   it("builds a set_paused transaction carrying false", async () => {
@@ -474,7 +475,9 @@ describe("VaultBase.setPaused", () => {
       .hostFunction()
       .invokeContract()
       .args();
-    expect(args[0]).toEqual(nativeToScVal(false, { type: "bool" }));
+    expect(args).toHaveLength(2);
+    expect(Address.fromScVal(args[0]!).toString()).toBe(WALLET);
+    expect(args[1]).toEqual(nativeToScVal(false, { type: "bool" }));
   });
 });
 
@@ -527,8 +530,9 @@ describe("VaultBase.beginMigration", () => {
       .hostFunction()
       .invokeContract()
       .args();
-    expect(args).toHaveLength(1);
-    expect(Address.fromScVal(args[0]!).toString()).toBe(ADAPTER_ID);
+    expect(args).toHaveLength(2);
+    expect(Address.fromScVal(args[0]!).toString()).toBe(WALLET);
+    expect(Address.fromScVal(args[1]!).toString()).toBe(ADAPTER_ID);
   });
 });
 
@@ -555,11 +559,12 @@ describe("VaultBase.migrateAdapter", () => {
       .hostFunction()
       .invokeContract()
       .args();
-    // new_adapter, max_slippage_bps: the contract has no deadline argument,
+    // caller, new_adapter, max_slippage_bps: the contract has no deadline argument,
     // the cooldown is enforced by begin_migration's ledger gap instead.
-    expect(args).toHaveLength(2);
-    expect(Address.fromScVal(args[0]!).toString()).toBe(ADAPTER_ID);
-    expect(args[1]).toEqual(nativeToScVal(100, { type: "u32" }));
+    expect(args).toHaveLength(3);
+    expect(Address.fromScVal(args[0]!).toString()).toBe(WALLET);
+    expect(Address.fromScVal(args[1]!).toString()).toBe(ADAPTER_ID);
+    expect(args[2]).toEqual(nativeToScVal(100, { type: "u32" }));
   });
 
   it("throws when maxSlippageBps is out of range", async () => {

@@ -27,7 +27,11 @@
  * duration of the breaker window, serving stale data instead.
  */
 
-import { withRaceTimeout } from "@meridian/shared";
+import {
+  DEFAULT_UPSTASH_TIMEOUT_MS,
+  resolveUpstashConfig,
+  upstashCommand as sharedUpstashCommand,
+} from "@meridian/shared";
 import type { ApiVault } from "./vaults";
 
 /** Aligns with CDN `s-maxage=60` on `/api/v1/vaults`. */
@@ -52,7 +56,7 @@ export const BREAKER_WINDOW_SECONDS = 30;
  */
 export const BREAKER_MEMORY_SECONDS = 600;
 
-const DEFAULT_STORE_TIMEOUT_MS = 5_000;
+const DEFAULT_STORE_TIMEOUT_MS = DEFAULT_UPSTASH_TIMEOUT_MS;
 
 export function vaultCacheKey(network: string): string {
   return `vault-cache:${network}`;
@@ -71,21 +75,6 @@ export function vaultBreakerKey(network: string): string {
 /** Key for the marker that records the breaker was recently open. */
 export function vaultBreakerOpenedKey(network: string): string {
   return `vault-breaker-opened:${network}`;
-}
-
-function resolveUpstashCreds(
-  env: Record<string, string | undefined>
-): { url: string; token: string } | null {
-  // Vercel's Upstash Marketplace integration provisions store-prefixed names;
-  // accept either those or the plain UPSTASH_REDIS_REST_* pair.
-  const restUrl = (
-    env.UPSTASH_REDIS_REST_URL ?? env.UPSTASH_REDIS_REST_KV_REST_API_URL
-  )?.trim();
-  const restToken = (
-    env.UPSTASH_REDIS_REST_TOKEN ?? env.UPSTASH_REDIS_REST_KV_REST_API_TOKEN
-  )?.trim();
-  if (!restUrl || !restToken) return null;
-  return { url: restUrl.replace(/\/+$/, ""), token: restToken };
 }
 
 export interface VaultCacheOptions {
@@ -111,39 +100,14 @@ async function upstashCommand(
   args: (string | number)[],
   options: VaultCacheOptions = {}
 ): Promise<unknown | null> {
-  const creds = resolveUpstashCreds(options.env ?? process.env);
+  const creds = resolveUpstashConfig(options.env ?? process.env);
   if (!creds) return null;
 
-  const fetchImpl = options.fetchImpl ?? fetch;
-  const timeoutMs = options.timeoutMs ?? DEFAULT_STORE_TIMEOUT_MS;
-
-  const response = await withRaceTimeout(
-    () =>
-      fetchImpl(creds.url, {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${creds.token}`,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify(args),
-        signal: AbortSignal.timeout(timeoutMs),
-      }),
-    timeoutMs,
-    "Upstash Redis"
-  );
-
-  if (!response.ok) {
-    throw new Error(
-      `Upstash Redis request failed with HTTP ${response.status}`
-    );
-  }
-
-  const body = (await response.json()) as {
-    result?: unknown;
-    error?: string;
-  };
-  if (body.error) throw new Error(`Upstash Redis error: ${body.error}`);
-  return body.result ?? null;
+  const result = await sharedUpstashCommand(creds, args, {
+    timeoutMs: options.timeoutMs ?? DEFAULT_STORE_TIMEOUT_MS,
+    ...(options.fetchImpl && { fetchImpl: options.fetchImpl }),
+  });
+  return result ?? null;
 }
 
 /**

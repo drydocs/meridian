@@ -48,6 +48,12 @@ interface InitializedMember {
   readonly portfolio: (portfolio: PortfolioView) => MemberPortfolioView;
 }
 
+interface MemberRiskState {
+  readonly initialCapital: FixedPointDecimal;
+  readonly equitySeries: FixedPointDecimal[];
+  readonly returns: FixedPointDecimal[];
+}
+
 /**
  * Composes multiple strategies into one `Strategy` suitable for `runBacktest`.
  *
@@ -78,6 +84,7 @@ export class ComposedStrategy implements Strategy<unknown> {
   readonly #constraintConfig: CompositionConstraintConfig | undefined;
   readonly #driftConfig: DriftRebalanceConfig | undefined;
   #lastDriftRebalanceTimestamp: SimulationTimestamp | null = null;
+  #memberRiskState = new Map<string, MemberRiskState>();
 
   constructor(
     members: readonly ComposedStrategyMember<unknown>[],
@@ -174,6 +181,19 @@ export class ComposedStrategy implements Strategy<unknown> {
         FixedPointDecimal.fromStroops(amount.toStroops() * sign),
       ])
     );
+    this.#memberRiskState = new Map(
+      this.#members.map((member) => {
+        const initialCapital = capitalByMember.get(member.id)!;
+        return [
+          member.id,
+          {
+            initialCapital,
+            equitySeries: [initialCapital],
+            returns: [],
+          },
+        ];
+      })
+    );
     for (const member of this.#members) {
       member.strategy.init({
         startingCapital: capitalByMember.get(member.id)!,
@@ -224,10 +244,42 @@ export class ComposedStrategy implements Strategy<unknown> {
     const config = this.#constraintConfig;
     if (config === undefined) return orders;
 
-    const memberViews: MemberView[] = this.#members.map((member) => ({
-      id: member.id,
-      portfolio: member.portfolio(context.portfolio),
-    }));
+    const hasRiskBudgets =
+      config.constraints.maxVolatility !== undefined ||
+      config.constraints.maxDrawdown !== undefined ||
+      config.constraints.maxLeverage !== undefined;
+
+    const memberViews: MemberView[] = this.#members.map((member) => {
+      const portfolio = member.portfolio(context.portfolio);
+      if (!hasRiskBudgets) {
+        return { id: member.id, portfolio };
+      }
+
+      const state = this.#memberRiskState.get(member.id);
+      if (state === undefined) {
+        return { id: member.id, portfolio };
+      }
+
+      const equity = this.#memberEquity(
+        this.#memberNamespace(member.id, context.portfolio),
+        state.initialCapital,
+        context.portfolio,
+        context.market.prices
+      );
+      const prevEquity = state.equitySeries[state.equitySeries.length - 1];
+      if (prevEquity !== undefined && prevEquity.toStroops() > 0n) {
+        state.returns.push(equity.sub(prevEquity).div(prevEquity));
+      }
+      state.equitySeries.push(equity);
+
+      return {
+        id: member.id,
+        portfolio,
+        equity,
+        equitySeries: state.equitySeries,
+        returns: state.returns,
+      };
+    });
     const validation = validateComposition(
       config.constraints,
       memberViews,
@@ -287,6 +339,34 @@ export class ComposedStrategy implements Strategy<unknown> {
       ? `${portfolio.namespace}/${memberId}`
       : memberId;
   }
+
+  #memberEquity(
+    namespace: string,
+    initialCapital: FixedPointDecimal,
+    portfolio: PortfolioView,
+    prices: ReadonlyMap<AssetSymbol, FixedPointDecimal>
+  ): FixedPointDecimal {
+    let unrealized = 0n;
+    for (const position of portfolio.positions()) {
+      if (
+        position.memberId !== namespace &&
+        !position.memberId?.startsWith(`${namespace}/`)
+      ) {
+        continue;
+      }
+      const price = prices.get(position.asset);
+      if (price === undefined) continue;
+      const marketValue =
+        (position.size.toStroops() * price.toStroops()) / STROOPS_PER_UNIT;
+      unrealized += marketValue - position.basis.toStroops();
+    }
+    const realized =
+      portfolio.memberRealized?.(namespace) ??
+      FixedPointDecimal.fromStroops(0n);
+    return FixedPointDecimal.fromStroops(
+      initialCapital.toStroops() + unrealized + realized.toStroops()
+    );
+  }
 }
 
 export * from "./backtest-runner";
@@ -339,5 +419,12 @@ class MemberPortfolioView implements PortfolioView, VenuePortfolioView {
     prices: ReadonlyMap<AssetSymbol, FixedPointDecimal>
   ): FixedPointDecimal {
     return this.#portfolio.totalValue(prices);
+  }
+
+  memberRealized(memberId: string): FixedPointDecimal {
+    return (
+      this.#portfolio.memberRealized?.(memberId) ??
+      FixedPointDecimal.fromStroops(0n)
+    );
   }
 }

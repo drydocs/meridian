@@ -126,7 +126,10 @@ describe("CSP report endpoint", () => {
     );
 
     expect(response.statusCode).toBe(204);
-    expect(info).toHaveBeenCalledOnce();
+    // The access log also writes through console.info, so count only report lines.
+    expect(
+      info.mock.calls.filter(([tag]) => tag === "[csp-report]")
+    ).toHaveLength(1);
     expect(info).toHaveBeenCalledWith("[csp-report]", {
       directive: "script-src-elem",
       disposition: "report",
@@ -175,7 +178,9 @@ describe("CSP report endpoint", () => {
       invalidReport
     );
     expect(invalidReport.statusCode).toBe(400);
-    expect(info).not.toHaveBeenCalled();
+    expect(
+      info.mock.calls.filter(([tag]) => tag === "[csp-report]")
+    ).toHaveLength(0);
 
     const wrongMethod = fakeRes();
     await handler(fakeReq("GET", ""), wrongMethod);

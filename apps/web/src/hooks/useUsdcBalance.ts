@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { USDC_ISSUER } from "@meridian/shared";
+import { APP_NETWORK, USDC_ISSUER } from "@meridian/shared";
 import { useWalletStore } from "../store/wallet";
 import { fetchBalances } from "../lib/horizonAccount";
 
@@ -61,7 +61,8 @@ export async function fetchSpendableBalance(
  *   - `refetch()` to force a fresh Horizon read.
  */
 export function useUsdcBalance(): UseUsdcBalanceResult {
-  const { publicKey, network } = useWalletStore();
+  const { publicKey } = useWalletStore();
+  const network = APP_NETWORK.network;
   const [balance, setBalance] = useState<number | undefined>(undefined);
   const [isError, setIsError] = useState(false);
   const [nonce, setNonce] = useState(0);
