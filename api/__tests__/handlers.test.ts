@@ -1265,6 +1265,7 @@ describe("GET /api/v1/positions/:publicKey", () => {
     );
     expect(partial.statusCode).toBe(200);
     expect(partial.headers.ETag).toBeUndefined();
+    expect(partial.body).toMatchObject({ incomplete: true });
 
     const complete = makeRes();
     await positionsHandler(
@@ -1273,6 +1274,24 @@ describe("GET /api/v1/positions/:publicKey", () => {
     );
     expect(resolvePositions).toHaveBeenCalledTimes(2);
     expect(complete.headers.ETag).toMatch(/^"[a-f0-9]{64}"$/);
+  });
+
+  it("returns 503 when every vault read fails", async () => {
+    vi.mocked(resolvePositions).mockImplementationOnce(
+      async (_publicKey, _network, options) => {
+        options?.onVaultError?.(new Error("vault RPC down"));
+        throw new Error("vault RPC down");
+      }
+    );
+
+    const res = makeRes();
+    await positionsHandler(
+      fakeReq({ method: "GET", query: { publicKey: PUBKEY } }),
+      res
+    );
+    expect(res.statusCode).toBe(503);
+    expectErrorResponse(res, "Failed to read positions", "SERVICE_UNAVAILABLE");
+    expect(res.headers.ETag).toBeUndefined();
   });
 
   it("returns 304 for a matching If-None-Match value", async () => {
