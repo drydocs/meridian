@@ -2,11 +2,11 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 
 vi.mock("@meridian/stellar-sdk-helpers", () => ({
   fetchVaultsWithCache: vi.fn(async () => ({
-    vaults: [{ id: "blend-usdc-fixed", protocol: "blend" }],
+    vaults: [{ id: "blend-usdc-fixed", protocol: "blend", asset: "USDC" }],
     cached: false,
   })),
   fetchAllVaults: vi.fn(async () => [
-    { id: "blend-usdc-fixed", protocol: "blend" },
+    { id: "blend-usdc-fixed", protocol: "blend", asset: "USDC" },
   ]),
   selectBestVault: vi.fn(() => ({ id: "blend-usdc-fixed" })),
   isVaultCacheWarm: vi.fn(() => false),
@@ -22,12 +22,13 @@ import {
 beforeEach(() => vi.clearAllMocks());
 
 describe("handleGetVaults", () => {
-  it("returns the vault list with recommendedVaultId and cached flag", async () => {
+  it("returns the vault list with recommendedVaultId, recommendedVaultIds, and cached flag", async () => {
     const result = await handleGetVaults();
     expect(result.status).toBe(200);
     expect(result.body).toMatchObject({
       vaults: [{ id: "blend-usdc-fixed" }],
       recommendedVaultId: "blend-usdc-fixed",
+      recommendedVaultIds: { USDC: "blend-usdc-fixed" },
       cached: false,
     });
   });
@@ -105,7 +106,52 @@ describe("handleGetVaults", () => {
     vi.mocked(selectBestVault).mockReturnValueOnce(null);
     const result = await handleGetVaults();
     expect(result.status).toBe(200);
-    expect(result.body).toMatchObject({ recommendedVaultId: null });
+    expect(result.body).toMatchObject({
+      recommendedVaultId: null,
+      recommendedVaultIds: { USDC: null },
+    });
+  });
+
+  it("computes recommendedVaultIds per asset and keeps recommendedVaultId for USDC", async () => {
+    const usdcVault = {
+      id: "meridian-usdc",
+      protocol: "meridian" as const,
+      asset: "USDC",
+      name: "Meridian USDC",
+      label: "Meridian USDC",
+      apy: 5,
+      tvl: 1000,
+      userBalance: 0,
+      riskLevel: "safe" as const,
+    };
+    const eurcVault = {
+      id: "meridian-eurc",
+      protocol: "meridian" as const,
+      asset: "EURC",
+      name: "Meridian EURC",
+      label: "Meridian EURC",
+      apy: 8,
+      tvl: 1000,
+      userBalance: 0,
+      riskLevel: "safe" as const,
+    };
+    vi.mocked(fetchVaultsWithCache).mockResolvedValueOnce({
+      vaults: [usdcVault, eurcVault],
+      cached: false,
+    });
+    vi.mocked(selectBestVault).mockImplementation((vaults, opts) => {
+      return vaults.find((v) => v.asset === opts.asset) ?? null;
+    });
+
+    const result = await handleGetVaults();
+    expect(result.status).toBe(200);
+    expect(result.body).toMatchObject({
+      recommendedVaultId: "meridian-usdc",
+      recommendedVaultIds: {
+        USDC: "meridian-usdc",
+        EURC: "meridian-eurc",
+      },
+    });
   });
 });
 
