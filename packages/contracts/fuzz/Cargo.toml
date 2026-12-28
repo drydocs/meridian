@@ -28,7 +28,7 @@ meridian-blend-adapter = { path = "../blend-adapter", version = "0.1.0" }
 # The fuzz fixture path-includes the integration tests' common.rs, which now
 # imports the deployable mock pool from this crate (#1621).
 meridian-mock-blend-pool = { path = "../mock-blend-pool", version = "0.1.0" }
-soroban-sdk = { version = "22.0.0", features = ["testutils", "alloc"] }
+soroban-sdk = { version = "30.1.0", features = ["testutils", "alloc"] }
 
 [[bin]]
 name = "fuzz_deposit"
