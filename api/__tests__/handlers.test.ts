@@ -174,7 +174,7 @@ vi.mock("@meridian/stellar-sdk-helpers", async (importOriginal) => {
       failures: [],
     })),
     fetchVaultsWithCache: vi.fn(async () => ({
-      vaults: [{ id: "blend-usdc-fixed", protocol: "blend" }],
+      vaults: [{ id: "blend-usdc-fixed", protocol: "blend", asset: "USDC" }],
       cached: false,
     })),
     fetchAllVaults: vi.fn(async () => [
