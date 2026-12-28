@@ -10,8 +10,7 @@ pub mod storage;
 pub use errors::ContractError;
 pub use storage::{
     clear_position_records, DataKey, MigrationSnapshot, MigrationStatus, PositionSummary, ADAPTER,
-    ADMIN, ADPT_SH,
-    DEPOSIT_VALUE_TOLERANCE_BPS, DEPOSIT_VALUE_TOLERANCE_STROOPS, DEP_CAP, LOCKED,
+    ADMIN, ADPT_SH, DEPOSIT_VALUE_TOLERANCE_BPS, DEPOSIT_VALUE_TOLERANCE_STROOPS, DEP_CAP, LOCKED,
     MAX_ADMIN_SLIPPAGE_BPS, MIG_ACTIVE, MIG_SNAP, MIN_LEDGER_GAP, MUSDC, OFFSET, PAUSED, PEND_ADM,
     TOTAL_SH, TREASURY, USDC,
 };
@@ -5061,8 +5060,7 @@ mod tests {
 
         // Pending partway through cooldown.
         let elapsed = 100_u32;
-        env.ledger()
-            .with_mut(|li| li.sequence_number += elapsed);
+        env.ledger().with_mut(|li| li.sequence_number += elapsed);
         let mid_status = vault
             .get_migration_status()
             .expect("mid-cooldown migration status");
@@ -5081,8 +5079,7 @@ mod tests {
         assert_eq!(ready_status.remaining_ledgers, 0);
 
         // Still ready past the earliest executable ledger (saturates at 0).
-        env.ledger()
-            .with_mut(|li| li.sequence_number += 50);
+        env.ledger().with_mut(|li| li.sequence_number += 50);
         let past_ready = vault
             .get_migration_status()
             .expect("past-ready migration status");
