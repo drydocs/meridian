@@ -47,6 +47,7 @@ vi.mock("@meridian/stellar-sdk-helpers", async (importOriginal) => {
       slippageBps: 50,
     })),
     submitTx: vi.fn(),
+    getTxStatus: vi.fn(),
     fetchAllVaults: fetchAllVaultsMock,
     fetchVaultsWithCache: vi.fn(async (...args: unknown[]) => ({
       vaults: await fetchAllVaultsMock(...args),
@@ -109,6 +110,7 @@ import {
   buildCancelMigrationTx,
   quoteVaultAction,
   submitTx,
+  getTxStatus,
   StaleSequenceError,
   fetchAllVaults,
   selectBestVault,
@@ -663,12 +665,55 @@ describe("POST /api/v1/tx/cancel-migration", () => {
     expect(res.statusCode).toBe(400);
   });
 
+  it("returns 500 when the SDK throws", async () => {
+    vi.mocked(buildCancelMigrationTx).mockRejectedValue(new Error("boom"));
+    const res = await post(buildApp(), {
+      walletAddress: WALLET,
+      vaultId: "meridian-usdc",
+    });
+    expect(res.statusCode).toBe(500);
+  });
+
   it("answers 405 for a GET", async () => {
     const res = await buildApp().inject({
       method: "GET",
       url: "/api/v1/tx/cancel-migration",
     });
     expect(res.statusCode).toBe(405);
+  });
+});
+
+describe("GET /api/v1/tx/:hash", () => {
+  const HASH = "ab".repeat(32);
+
+  it("returns 200 with the status from the SDK", async () => {
+    vi.mocked(getTxStatus).mockResolvedValue({
+      hash: HASH,
+      status: "SUCCESS",
+    } as never);
+    const res = await buildApp().inject({
+      method: "GET",
+      url: `/api/v1/tx/${HASH}`,
+    });
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toEqual({ status: "SUCCESS", hash: HASH });
+  });
+
+  it("returns 400 for a malformed hash", async () => {
+    const res = await buildApp().inject({
+      method: "GET",
+      url: "/api/v1/tx/not-a-hash",
+    });
+    expect(res.statusCode).toBe(400);
+  });
+
+  it("returns 500 when the SDK throws", async () => {
+    vi.mocked(getTxStatus).mockRejectedValue(new Error("rpc down"));
+    const res = await buildApp().inject({
+      method: "GET",
+      url: `/api/v1/tx/${HASH}`,
+    });
+    expect(res.statusCode).toBe(500);
   });
 });
 
@@ -839,7 +884,7 @@ describe("POST /api/v1/tx/quote", () => {
 describe("GET /api/v1/vaults", () => {
   it("returns 200 with vault list and recommendedVaultId", async () => {
     const app = buildApp();
-    const vault = { id: "blend-usdc-fixed", apy: 0.05 };
+    const vault = { id: "blend-usdc-fixed", asset: "USDC", apy: 0.05 };
     vi.mocked(fetchAllVaults).mockResolvedValue([vault] as never);
     vi.mocked(selectBestVault).mockReturnValue(vault as never);
 
