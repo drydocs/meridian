@@ -140,13 +140,11 @@ async function handleKeeperSnapshot(
         // is indistinguishable from holding nothing. Report it as a failure
         // so the keeper leaves the wallet tracked instead of closing its
         // series with an invented zero.
-        let incomplete = false;
-        const positions = await resolvePositions(publicKey, APP_NETWORK, {
-          onVaultError: () => {
-            incomplete = true;
-          },
-        });
-        return incomplete ? null : positions;
+        const { positions, failedVaults } = await resolvePositions(
+          publicKey,
+          APP_NETWORK
+        );
+        return failedVaults.length > 0 ? null : positions;
       },
       logger: consoleLogger,
     });
