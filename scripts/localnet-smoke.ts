@@ -339,18 +339,30 @@ try {
 }
 console.log("✓ begin_migration accepted the target adapter");
 
-expectContains(
-  "migrate_adapter cooldown rejection",
-  invokeExpectFailure(deployment.vault.address, "migrate_adapter", [
+// The Stellar CLI reports simulation failures as the numeric contract code
+// (ContractError::MigrationCooldownNotMet = 20) rather than the variant name,
+// so the assertion accepts either form.
+const cooldownOutput = invokeExpectFailure(
+  deployment.vault.address,
+  "migrate_adapter",
+  [
     "--caller",
     deployment.expectedState.admin,
     "--new_adapter",
     TARGET_ADAPTER_ID,
     "--max_slippage_bps",
     "100",
-  ]),
-  "MigrationCooldownNotMet"
+  ]
 );
+if (
+  !cooldownOutput.includes("MigrationCooldownNotMet") &&
+  !cooldownOutput.includes("Error(Contract, #20)")
+) {
+  fail(
+    `migrate_adapter cooldown rejection: output did not contain MigrationCooldownNotMet or Error(Contract, #20):\n${cooldownOutput}`
+  );
+}
+console.log("✓ migrate_adapter cooldown rejection: MigrationCooldownNotMet");
 
 console.log("");
 console.log("=== All smoke checks passed ===");
