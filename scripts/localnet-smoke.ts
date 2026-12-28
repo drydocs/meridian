@@ -328,6 +328,8 @@ console.log(`✓ preview_withdraw assets_out is positive (${assetsOutText})`);
 // and migrate_adapter must then fail while the cooldown ledger gap is running.
 try {
   invokeWrite(deployment.vault.address, "begin_migration", [
+    "--caller",
+    deployment.expectedState.admin,
     "--new_adapter",
     TARGET_ADAPTER_ID,
   ]);
