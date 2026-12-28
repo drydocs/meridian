@@ -678,7 +678,8 @@ describe("POST /api/v1/tx/deposit", () => {
     expect(res.statusCode).toBe(200);
     expect(assertRequiredTrustlines).toHaveBeenCalledWith(
       PUBKEY,
-      expect.anything()
+      expect.anything(),
+      "USDC"
     );
     const checkedAt = vi.mocked(assertRequiredTrustlines).mock
       .invocationCallOrder[0];
