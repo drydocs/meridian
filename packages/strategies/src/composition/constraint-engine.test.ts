@@ -589,3 +589,384 @@ describe("edge cases", () => {
     ).toThrow(UnknownAssetError);
   });
 });
+
+// ---------------------------------------------------------------------------
+// validateComposition – per-member risk budgets
+// ---------------------------------------------------------------------------
+
+describe("validateComposition – member-volatility", () => {
+  it("passes when annualized volatility is within limit", () => {
+    const members: MemberView[] = [
+      {
+        ...makeMember("calm", "500", []),
+        returns: [D("0.01"), D("-0.01")],
+      },
+    ];
+    const portfolio = makePortfolio("500", []);
+    // stdev = 0.01, periodsPerYear = 4 -> annualized = 0.02
+    const result = validateComposition(
+      { maxVolatility: D("0.02"), periodsPerYear: 4 },
+      members,
+      portfolio,
+      PRICES
+    );
+    expect(result.valid).toBe(true);
+    expect(result.violations).toHaveLength(0);
+  });
+
+  it("skips volatility check when fewer than two returns exist", () => {
+    const members: MemberView[] = [
+      { ...makeMember("new", "500", []), returns: [D("0.5")] },
+      makeMember("empty", "500", []),
+    ];
+    const portfolio = makePortfolio("1000", []);
+    const result = validateComposition(
+      { maxVolatility: D("0.01") },
+      members,
+      portfolio,
+      PRICES
+    );
+    expect(result.valid).toBe(true);
+  });
+
+  it("flags the offending member and reports member, metric, actual, and limit", () => {
+    const members: MemberView[] = [
+      {
+        ...makeMember("calm", "500", []),
+        returns: [D("0.001"), D("0.001")],
+      },
+      {
+        ...makeMember("wild", "500", []),
+        returns: [D("0.02"), D("-0.02")],
+      },
+    ];
+    const portfolio = makePortfolio("1000", []);
+    // wild: stdev = 0.02, sqrt(365) = 19.1049731745... -> ~0.3820995
+    const result = validateComposition(
+      { maxVolatility: D("0.2") },
+      members,
+      portfolio,
+      PRICES
+    );
+    expect(result.valid).toBe(false);
+    expect(result.violations).toHaveLength(1);
+    const v = result.violations[0];
+    expect(v?.kind).toBe("member-volatility");
+    if (v?.kind === "member-volatility") {
+      expect(v.memberId).toBe("wild");
+      expect(v.actual.toString()).toBe("0.3820995");
+      expect(v.limit.toString()).toBe("0.2");
+    }
+    expect(() => enforceReject(result)).toThrow(
+      /member "wild" volatility 0\.3820995 exceeds limit 0\.2/
+    );
+  });
+
+  it("derives returns from equitySeries when returns are omitted", () => {
+    const members: MemberView[] = [
+      {
+        ...makeMember("derived", "500", []),
+        // returns: [0.1, -0.1] -> stdev = 0.1, * sqrt(4) = 0.2
+        equitySeries: [D("100"), D("110"), D("99")],
+      },
+    ];
+    const portfolio = makePortfolio("500", []);
+    const result = validateComposition(
+      { maxVolatility: D("0.15"), periodsPerYear: 4 },
+      members,
+      portfolio,
+      PRICES
+    );
+    expect(result.valid).toBe(false);
+    const v = result.violations[0];
+    expect(v?.kind).toBe("member-volatility");
+    if (v?.kind === "member-volatility") {
+      expect(v.memberId).toBe("derived");
+      expect(v.actual.toString()).toBe("0.2");
+    }
+  });
+});
+
+describe("validateComposition – member-drawdown", () => {
+  it("passes for a monotonic equity series", () => {
+    const members: MemberView[] = [
+      {
+        ...makeMember("steady", "500", []),
+        equitySeries: [D("100"), D("110"), D("120")],
+      },
+    ];
+    const portfolio = makePortfolio("500", []);
+    const result = validateComposition(
+      { maxDrawdown: D("0") },
+      members,
+      portfolio,
+      PRICES
+    );
+    expect(result.valid).toBe(true);
+  });
+
+  it("flags peak-to-trough decline from equitySeries", () => {
+    const members: MemberView[] = [
+      {
+        ...makeMember("dip", "500", []),
+        equitySeries: [D("100"), D("120"), D("90"), D("110")],
+      },
+    ];
+    const portfolio = makePortfolio("500", []);
+    // peak 120 -> trough 90 => drawdown = 0.25
+    const result = validateComposition(
+      { maxDrawdown: D("0.2") },
+      members,
+      portfolio,
+      PRICES
+    );
+    expect(result.valid).toBe(false);
+    const v = result.violations[0];
+    expect(v?.kind).toBe("member-drawdown");
+    if (v?.kind === "member-drawdown") {
+      expect(v.memberId).toBe("dip");
+      expect(v.actual.toString()).toBe("0.25");
+      expect(v.limit.toString()).toBe("0.2");
+    }
+    expect(() => enforceReject(result)).toThrow(
+      /member "dip" drawdown 0\.25 exceeds limit 0\.2/
+    );
+  });
+
+  it("computes drawdown from returns when equitySeries is omitted", () => {
+    const members: MemberView[] = [
+      {
+        ...makeMember("from-returns", "500", []),
+        returns: [D("0.2"), D("-0.25"), D("0.1")],
+      },
+    ];
+    const portfolio = makePortfolio("500", []);
+    // 1 -> 1.2 -> 0.9 => drawdown = 0.25
+    const result = validateComposition(
+      { maxDrawdown: D("0.2") },
+      members,
+      portfolio,
+      PRICES
+    );
+    expect(result.valid).toBe(false);
+    const v = result.violations[0];
+    expect(v?.kind).toBe("member-drawdown");
+    if (v?.kind === "member-drawdown") {
+      expect(v.memberId).toBe("from-returns");
+      expect(v.actual.toString()).toBe("0.25");
+    }
+  });
+});
+
+describe("validateComposition – member-leverage", () => {
+  it("passes when gross exposure divided by member equity is within limit", () => {
+    const members: MemberView[] = [
+      {
+        ...makeMember("spot", "0", [{ asset: USDC, size: "500" }]),
+        equity: D("500"),
+      },
+    ];
+    const portfolio = makePortfolio("500", [{ asset: USDC, size: "500" }]);
+    const result = validateComposition(
+      { maxLeverage: D("1") },
+      members,
+      portfolio,
+      PRICES
+    );
+    expect(result.valid).toBe(true);
+  });
+
+  it("flags member leverage including proposed orders and short positions", () => {
+    const members: MemberView[] = [
+      {
+        ...makeMember("levered", "0", [{ asset: USDC, size: "-400" }]),
+        equity: D("500"),
+      },
+    ];
+    const portfolio = makePortfolio("500", [{ asset: USDC, size: "-400" }]);
+    // adding -350 makes gross exposure 750 on equity 500 -> leverage 1.5
+    const result = validateComposition(
+      { maxLeverage: D("1.2") },
+      members,
+      portfolio,
+      PRICES,
+      [{ asset: USDC, size: D("-350"), memberId: "levered" }]
+    );
+    expect(result.valid).toBe(false);
+    const v = result.violations[0];
+    expect(v?.kind).toBe("member-leverage");
+    if (v?.kind === "member-leverage") {
+      expect(v.memberId).toBe("levered");
+      expect(v.actual.toString()).toBe("1.5");
+      expect(v.limit.toString()).toBe("1.2");
+    }
+    expect(() => enforceReject(result)).toThrow(
+      /member "levered" leverage 1\.5 exceeds limit 1\.2/
+    );
+  });
+
+  it("falls back to member portfolio totalValue when equity is omitted", () => {
+    const members = [
+      makeMember("margin", "-500", [{ asset: USDC, size: "1000" }]),
+    ];
+    const portfolio = makePortfolio("0", [{ asset: USDC, size: "1000" }]);
+    // member totalValue = -500 + 1000 = 500, gross = 1000 -> leverage 2
+    const result = validateComposition(
+      { maxLeverage: D("1.5") },
+      members,
+      portfolio,
+      PRICES
+    );
+    expect(result.valid).toBe(false);
+    const v = result.violations[0];
+    expect(v?.kind).toBe("member-leverage");
+    if (v?.kind === "member-leverage") {
+      expect(v.actual.toString()).toBe("2");
+    }
+  });
+
+  it("skips leverage check when gross exposure is zero or equity is non-positive", () => {
+    const members: MemberView[] = [
+      { ...makeMember("flat", "0", []), equity: D("0") },
+      {
+        ...makeMember("underwater", "0", [{ asset: USDC, size: "100" }]),
+        equity: D("-10"),
+      },
+    ];
+    const portfolio = makePortfolio("500", [{ asset: USDC, size: "100" }]);
+    const result = validateComposition(
+      { maxLeverage: D("1") },
+      members,
+      portfolio,
+      PRICES
+    );
+    expect(result.valid).toBe(true);
+  });
+});
+
+describe("enforceClamp – unclampable risk budgets", () => {
+  it.each([
+    {
+      label: "member-volatility",
+      constraints: { maxVolatility: D("0.1") },
+      member: {
+        ...makeMember("vol", "500", []),
+        returns: [D("0.05"), D("-0.05")],
+      },
+      pattern:
+        /cannot clamp member-volatility violation.*member "vol" volatility/,
+    },
+    {
+      label: "member-drawdown",
+      constraints: { maxDrawdown: D("0.1") },
+      member: {
+        ...makeMember("dd", "500", []),
+        equitySeries: [D("100"), D("80")],
+      },
+      pattern: /cannot clamp member-drawdown violation.*member "dd" drawdown/,
+    },
+    {
+      label: "member-leverage",
+      constraints: { maxLeverage: D("1") },
+      member: {
+        ...makeMember("lev", "0", [{ asset: USDC, size: "1000" }]),
+        equity: D("500"),
+      },
+      pattern: /cannot clamp member-leverage violation.*member "lev" leverage/,
+    },
+  ])(
+    "rejects $label violation in clamp mode",
+    ({ constraints, member, pattern }) => {
+      const portfolio = makePortfolio("500", []);
+      const result = validateComposition(
+        constraints,
+        [member],
+        portfolio,
+        PRICES
+      );
+      expect(result.valid).toBe(false);
+
+      try {
+        enforceClamp(
+          result,
+          [{ asset: USDC, size: D("10"), memberId: member.id }],
+          PRICES,
+          D("500"),
+          portfolio
+        );
+        expect.unreachable("expected enforceClamp to throw");
+      } catch (error) {
+        expect(isCompositionConstraintError(error)).toBe(true);
+        if (isCompositionConstraintError(error)) {
+          expect(error.reason).toBe("constraint-violated");
+          expect(error.message).toMatch(pattern);
+          expect(error.violations).toHaveLength(1);
+        }
+      }
+    }
+  );
+});
+
+describe("invalid risk-budget definitions", () => {
+  const members = [makeMember("a", "100", [])];
+  const portfolio = makePortfolio("100", []);
+
+  it("throws when maxVolatility is zero or negative", () => {
+    expect(() =>
+      validateComposition({ maxVolatility: D("0") }, members, portfolio, PRICES)
+    ).toThrow(CompositionConstraintError);
+    expect(() =>
+      validateComposition(
+        { maxVolatility: D("-0.2") },
+        members,
+        portfolio,
+        PRICES
+      )
+    ).toThrow(CompositionConstraintError);
+  });
+
+  it("throws when maxDrawdown is outside [0, 1]", () => {
+    expect(() =>
+      validateComposition(
+        { maxDrawdown: D("-0.01") },
+        members,
+        portfolio,
+        PRICES
+      )
+    ).toThrow(CompositionConstraintError);
+    expect(() =>
+      validateComposition({ maxDrawdown: D("1.1") }, members, portfolio, PRICES)
+    ).toThrow(CompositionConstraintError);
+  });
+
+  it("throws when maxLeverage is zero or negative", () => {
+    expect(() =>
+      validateComposition({ maxLeverage: D("0") }, members, portfolio, PRICES)
+    ).toThrow(CompositionConstraintError);
+    expect(() =>
+      validateComposition({ maxLeverage: D("-2") }, members, portfolio, PRICES)
+    ).toThrow(CompositionConstraintError);
+  });
+
+  it("throws when periodsPerYear is not positive and finite", () => {
+    expect(() =>
+      validateComposition({ periodsPerYear: 0 }, members, portfolio, PRICES)
+    ).toThrow(CompositionConstraintError);
+    expect(() =>
+      validateComposition(
+        { periodsPerYear: Number.NaN },
+        members,
+        portfolio,
+        PRICES
+      )
+    ).toThrow(CompositionConstraintError);
+    expect(() =>
+      validateComposition(
+        { periodsPerYear: Number.POSITIVE_INFINITY },
+        members,
+        portfolio,
+        PRICES
+      )
+    ).toThrow(CompositionConstraintError);
+  });
+});
