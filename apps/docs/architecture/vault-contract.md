@@ -227,6 +227,8 @@ Completes a handover previously started with `transfer_admin`. Requires the pend
 - `AdminTransferNotReady` if fewer than `ADMIN_HANDOVER_DELAY_LEDGERS` (`17_280` ledgers, ~1 day) have elapsed since `transfer_admin`.
 - `AdminTransferExpired` if more than `ADMIN_NOMINATION_TTL_LEDGERS` (`7 * 17_280` ledgers, ~7 days) have elapsed since `transfer_admin`.
 
+An expired nomination stays in `PEND_ADM`, and `get_pending_admin` keeps returning it, until the admin calls `cancel_admin_transfer` or `transfer_admin` again.
+
 On success, `ADMIN` becomes the nominee, `PEND_ADM` is cleared, any in-flight migration state (`MIG_ACTIVE` and `MIG_SNAP`) is cleared so the new admin must call `begin_migration` again, and an admin `accept` event carrying the new admin is published.
 
 ### `get_pending_admin() -> Option<Address>`
@@ -437,13 +439,15 @@ Deposits, but never withdrawals, can be paused via `set_paused(true)`. This is d
 | `NoPendingMigration`             | 42   | `cancel_migration` was called while no migration is pending.                                                                                                                                      |
 | `AdapterNotApproved`             | 43   | Operator called `begin_migration` or `migrate_adapter` targeting an adapter not approved via `approve_adapter`.                                                                                   |
 | `OperatorNotSet`                 | 44   | `clear_operator` was called with no operator configured, or a non-admin invoked an operator-capable entry point with no operator set.                                                             |
+| `AdminTransferNotReady`          | 45   | `accept_admin` was called before the admin handover delay had elapsed.                                                                                                                            |
+| `AdminTransferExpired`           | 46   | `accept_admin` was called after the pending nomination had expired.                                                                                                                               |
 
 ## Contract storage
 
 | Key                  | Storage type | Value                                                                                                                                                                            |
 | -------------------- | ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `ADMIN`              | Instance     | Admin `Address`                                                                                                                                                                  |
-| `PEND_ADM`           | Instance     | Pending admin nominee `Address`, set by `transfer_admin` and cleared once `accept_admin` completes                                                                               |
+| `PEND_ADM`           | Instance     | Pending `PendingAdmin` (nominee and nomination ledger), set by `transfer_admin` and cleared by `accept_admin` or `cancel_admin_transfer`                                         |
 | `OPERATOR`           | Instance     | Optional operator `Address`, set by `set_operator` and cleared by `clear_operator`                                                                                               |
 | `APPR_ADPT`          | Instance     | `Map<Address, bool>` of admin-approved migration target adapters (`approve_adapter` / `revoke_adapter`)                                                                          |
 | `USDC`               | Instance     | USDC contract `Address`                                                                                                                                                          |
