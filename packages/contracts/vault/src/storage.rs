@@ -35,7 +35,7 @@ pub const LOCKED: Symbol = symbol_short!("LOCKED");
 /// enough for a human to actually respond to a compromised-key attempt,
 /// not merely long enough for a rate to settle. At ~5 s per Stellar ledger
 /// close, 17_280 ledgers ≈ 1 day.
-pub const MIN_LEDGER_GAP: u32 = 17_280;
+pub use adapter_common::shared_constants::MIN_LEDGER_GAP;
 
 /// Minimum number of ledgers that must elapse between `transfer_admin`
 /// and `accept_admin`. Matches `MIN_LEDGER_GAP` (~1 day at ~5 s per ledger)
@@ -55,10 +55,7 @@ pub const ADMIN_NOMINATION_TTL_LEDGERS: u32 = 7 * MIN_LEDGER_GAP;
 /// key could authorize moving the entire vault position with zero loss
 /// protection. 500 bps (5%) is a starting point, not a value with any
 /// special significance; tune to the product's actual risk tolerance.
-/// If you change this value, change it in packages/shared/src/constants.ts
-/// MAX_ADMIN_SLIPPAGE_BPS too (and vice-versa): the two can't be kept in
-/// sync automatically across languages.
-pub const MAX_ADMIN_SLIPPAGE_BPS: u32 = 500;
+pub use adapter_common::shared_constants::MAX_ADMIN_SLIPPAGE_BPS;
 
 /// Proportional part of the tolerance `deposit` allows between the value of
 /// the adapter shares a deposit credited and what that deposit could
@@ -88,7 +85,7 @@ pub const DEPOSIT_VALUE_TOLERANCE_STROOPS: i128 = 100;
 // assets directly to the adapter recovers only ~1/OFFSET of the donation,
 // making the skim strictly unprofitable. For honest depositors the offset is
 // negligible (1_000 stroops = 0.0001 USDC).
-pub const OFFSET: i128 = 1_000;
+pub use adapter_common::shared_constants::OFFSET;
 
 /// A pending admin nomination recorded by `transfer_admin` and completed by
 /// `accept_admin` once `ADMIN_HANDOVER_DELAY_LEDGERS` has elapsed and before

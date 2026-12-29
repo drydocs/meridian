@@ -107,9 +107,9 @@ Returns the ledger timestamp of the address's current deposit, or `0` if it hold
 
 Returns the address's cost basis: the net USDC it has deposited and not yet withdrawn. Yield earned off-chain is computed as `current_share_value - principal`. Reported as `0` for an address holding no mUSDC without modifying storage. An address whose shares arrived by transfer now ([#578](https://github.com/drydocs/meridian/issues/578)) reports the pro-rata basis it inherited via `on_transfer`, not `0`. See [Transferable shares](#transferable-shares) for that split.
 
-### `get_position_summary(address) -> PositionSummary`
+### `get_position_summary(address) -> Result<PositionSummary, ContractError>`
 
-Returns an address's position in a single read: shares, cost basis, entry time and current value. An address with no shares gets all zeros and the call does not fail. The single-field getters (`get_position`, `get_principal`, `get_entry_time`) are unchanged.
+Returns an address's position in a single read: shares, cost basis, entry time and current value. An address with no shares returns all zeros without failing. When a held position cannot be valued (for example, the adapter reports no assets while shares are outstanding), the call fails with `AdapterReportedNoAssets` instead of reporting a current value of `0`. The single-field getters (`get_position`, `get_principal`, `get_entry_time`) are unchanged.
 
 | Field           | Type   | Meaning                                                                                        |
 | --------------- | ------ | ---------------------------------------------------------------------------------------------- |

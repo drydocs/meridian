@@ -24,7 +24,11 @@ import {
   type HistoricalInput,
   type LoadedStream,
 } from "./historical-loader";
-import type { AccrualConfig, ExecutionConfig } from "./backtest/runner";
+import type {
+  AccrualConfig,
+  CashRatePoint,
+  ExecutionConfig,
+} from "./backtest/runner";
 import type { DefiLlamaPool } from "@meridian/stellar-sdk-helpers";
 import { isRegimeScenario, scenarioPriceFeed } from "./regime-scenarios";
 
@@ -245,7 +249,7 @@ export async function resolveScenarioSources(
   let accrualConfig: AccrualConfig | undefined;
 
   // Search loaded historical rate streams
-  let ratePointDecimal: FixedPointDecimal | undefined;
+  let rateSeries: CashRatePoint[] | undefined;
 
   // Check rate streams in order: "rate:<source>", "rate:<source>:<asset>", "<source>", etc.
   for (const key of Object.keys(loadedSeries)) {
@@ -271,18 +275,19 @@ export async function resolveScenarioSources(
           });
         }
 
-        ratePointDecimal = FixedPointDecimal.fromString(
-          points[0]!.value.toString()
-        );
+        rateSeries = points.map((p) => ({
+          timestamp: p.timestampMs,
+          annualRate: FixedPointDecimal.fromString(p.value.toString()),
+        }));
         break;
       }
     }
   }
 
   // If rate data was found from historical series, configure accrual without touching pool network
-  if (ratePointDecimal) {
+  if (rateSeries) {
     accrualConfig = {
-      cashRateAnnual: ratePointDecimal,
+      cashRateSeries: rateSeries,
     };
   } else {
     // Check DeFiLlama pool APY if available
