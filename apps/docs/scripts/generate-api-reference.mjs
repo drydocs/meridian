@@ -87,7 +87,7 @@ function html(value) {
 }
 
 function inlineSchema(schema) {
-  if (!schema) return "—";
+  if (!schema) return "-";
   return `<code>${html(JSON.stringify(schema))}</code>`;
 }
 
@@ -96,7 +96,7 @@ function fencedSchema(schema) {
 }
 
 function cell(value) {
-  return String(value ?? "—")
+  return String(value ?? "-")
     .replace(/\|/g, "\\|")
     .replace(/\r?\n/g, "<br>");
 }
@@ -160,7 +160,7 @@ function renderResponses(responses) {
       )
       .join("<br>");
     lines.push(
-      `| \`${cell(status)}\` | ${cell(response.description)} | ${schemas || "—"} |`
+      `| \`${cell(status)}\` | ${cell(response.description)} | ${schemas || "-"} |`
     );
   }
   return `${lines.join("\n")}\n`;
@@ -261,7 +261,7 @@ for (const [slug, tag] of tags) {
   const link = `/api/${slug}`;
   sidebar.push({ text: tag.name, link });
   index.push(
-    `- [${tag.name}](${link}) — ${tag.operations.length} operation${tag.operations.length === 1 ? "" : "s"}`
+    `- [${tag.name}](${link}) - ${tag.operations.length} operation${tag.operations.length === 1 ? "" : "s"}`
   );
 }
 
