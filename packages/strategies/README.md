@@ -102,6 +102,18 @@ Omitting `costs` applies zero costs. Version 1 scenarios remain valid and
 receive the same zero-cost default; scenarios created with the current schema
 use version 2.
 
+## Effective market returns
+
+`calculateEffectiveReturn` adjusts an advertised annual rate for a fee (a share
+of the yield), a flat withdrawal cost, and a lock period, over one holding
+period. It uses simple interest on a 365-day year. If the lock outlasts the
+holding period, `lock.status` is `"locked"` and `lock.remainingMilliseconds`
+says by how much; the adjusted return is then accrued but not yet withdrawable.
+
+`compareMarketReturns` applies one principal and one holding period to every
+market. Each row carries `advertisedReturn` beside `adjustedReturn`. Rows are
+ranked by adjusted return, with locked markets last.
+
 ## Golden scenario fixture
 
 `test-fixtures/scenario-golden.json` pins the full state and order sequence of

@@ -41,6 +41,7 @@ export * from "./self-repaying-loan";
 export * from "./monitor";
 export * from "./scenario-runner";
 export * from "./accrual";
+export * from "./effective-return";
 export * from "./liquidation";
 export * from "./correlated-paths";
 export * from "./regime-scenarios";
