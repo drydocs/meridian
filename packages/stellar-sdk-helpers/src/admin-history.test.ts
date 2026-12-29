@@ -788,6 +788,40 @@ describe("getRpcAdminHistory", () => {
     expect(nextCursor).toBe("next-cursor");
   });
 
+  it.each([
+    ["0000000100000000-0000000002", 2],
+    ["0000000100000000-0000000000", 0],
+    ["0000000100000000-0000000012", 12],
+  ])("sets eventIndex from the event id %s", async (id, expected) => {
+    vi.spyOn(rpc.Server.prototype, "getEvents").mockResolvedValueOnce({
+      events: [{ ...adminEvent("paused", xdr.ScVal.scvBool(true)), id }],
+      latestLedger: 100,
+      cursor: "",
+    } as never);
+
+    const { actions } = await getRpcAdminHistory(network.rpcUrl, VAULT_ID);
+
+    expect(actions[0]!.eventIndex).toBe(expected);
+  });
+
+  it("omits eventIndex when the event id has no trailing index", async () => {
+    vi.spyOn(rpc.Server.prototype, "getEvents").mockResolvedValueOnce({
+      events: [
+        {
+          ...adminEvent("paused", xdr.ScVal.scvBool(true)),
+          id: "0000000100000000",
+        },
+      ],
+      latestLedger: 100,
+      cursor: "",
+    } as never);
+
+    const { actions } = await getRpcAdminHistory(network.rpcUrl, VAULT_ID);
+
+    expect(actions).toHaveLength(1);
+    expect(actions[0]).not.toHaveProperty("eventIndex");
+  });
+
   it("parses a transfer event", async () => {
     vi.spyOn(rpc.Server.prototype, "getEvents").mockResolvedValueOnce({
       events: [adminEvent("transfer", Address.fromString(NEW_ADMIN).toScVal())],
