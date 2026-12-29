@@ -1,0 +1,43 @@
+title = "Meridian gitleaks configuration"
+
+[extend]
+# Inherit the built-in gitleaks default ruleset and layer Stellar-specific rules
+# and narrowly scoped allowlists on top.
+useDefault = true
+
+[[rules]]
+id = "stellar-secret-key"
+description = "Stellar StrKey secret seed (S...)"
+# Stellar Ed25519 secret seeds are 56-character RFC 4648 Base32 strings
+# starting with 'S' (StrKey version byte 18 << 3). Keeper, deployer, and admin
+# signing keys use this format and must never be committed.
+regex = '''\bS[A-Z2-7]{55}\b'''
+entropy = 3.5
+tags = ["key", "stellar", "secret"]
+
+[[allowlists]]
+description = "Public Stellar StrKey identifiers (G... account IDs and C... contract IDs)"
+# Stellar public keys (G...) and Soroban contract addresses (C...) are public
+# on-chain identifiers, not secrets. Their high Base32 entropy triggers the
+# default `generic-api-key` rule when assigned to identifiers such as `KEY`,
+# `OTHER_KEY`, or `shareToken` in constants and unit-test fixtures.
+regexTarget = "secret"
+regexes = [
+  '''^G[A-Z2-7]{55}$''',
+  '''^C[A-Z2-7]{55}$''',
+]
+
+[[allowlists]]
+description = "Historical synthetic test seed in keeper-tx.test.ts"
+# Commit 36ef50fc introduced a synthetic, unfunded test fixture seed in
+# packages/stellar-sdk-helpers/src/keeper-tx.test.ts (all RPC and signing calls
+# are mocked). The live test file was updated to use Keypair.random().secret();
+# scoping this entry to both the historical commit and file path allows
+# full-history scans to pass without ignoring future commits to the same file.
+condition = "AND"
+commits = [
+  "36ef50fc9be3642f5b9061129b308653c69d8f83",
+]
+paths = [
+  '''^packages/stellar-sdk-helpers/src/keeper-tx\.test\.ts$''',
+]
