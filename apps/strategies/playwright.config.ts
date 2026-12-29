@@ -10,10 +10,6 @@ export default defineConfig({
   use: {
     baseURL: "http://localhost:3003",
     trace: "on-first-retry",
-    // Disable animations for consistent screenshots
-    launchOptions: {
-      args: ["--disable-animations", "--disable-css-transitions"],
-    },
   },
   projects: [
     {
@@ -41,7 +37,7 @@ export default defineConfig({
   },
   snapshotDir: "./e2e/__snapshots__",
   snapshotPathTemplate:
-    "{snapshotDir}/{testFileDir}/{testFileName}-snapshots/{arg}{ext}",
+    "{snapshotDir}/{testFileDir}/{testFileName}-snapshots/{arg}-{projectName}{ext}",
   expect: {
     toHaveScreenshot: {
       maxDiffPixelRatio: 0.01,

@@ -51,19 +51,21 @@ pnpm --filter @meridian/strategies-app test:e2e:update
 ### Reviewing and Updating Baselines
 
 1. **Run the tests locally** to generate new snapshots:
+
    ```sh
    pnpm --filter @meridian/strategies-app build
    pnpm --filter @meridian/strategies-app test:e2e:update
    ```
 
-2. **Review the changes** in `e2e/__snapshots__/` — new/updated PNG baselines
-   and any `.diff.png` files showing pixel differences.
+2. **Review the changes** in `e2e/__snapshots__/` (new or updated PNG
+   baselines). Pixel differences from a failed run are written to
+   `test-results/`.
 
 3. **Commit the updated baselines** if the visual changes are intentional.
 
 4. **In CI**, the "Strategies Visual" job runs on PRs touching
-   `apps/strategies/**` or `packages/strategies/**`. It uploads any
-   `.diff.png` files as a `strategies-visual-diffs` artifact for review.
+   `apps/strategies/**` or `packages/strategies/**`. It uploads the baselines
+   and `test-results/` as a `strategies-visual-diffs` artifact for review.
    This job is **not a required check** — it surfaces visual regressions
    without blocking merges.
 
@@ -71,5 +73,5 @@ pnpm --filter @meridian/strategies-app test:e2e:update
 
 - Viewports: `chromium-desktop` (1280×720) and `chromium-mobile` (390×844)
 - Diff tolerance: `maxDiffPixelRatio: 0.01` (1% of pixels may differ)
-- Animations disabled via `--disable-animations` and injected CSS
+- Animations are disabled by `toHaveScreenshot` while capturing
 - Snapshots served via `vite preview` on port 3003
