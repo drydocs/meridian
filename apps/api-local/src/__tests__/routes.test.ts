@@ -189,6 +189,24 @@ describe("GET /api/v1/positions/:publicKey", () => {
     expect(resolvePositions).toHaveBeenCalledOnce();
   });
 
+  it("returns 503 when every vault read fails", async () => {
+    const app = buildApp();
+    vi.mocked(resolvePositions).mockImplementationOnce(
+      async (_publicKey, _network, options) => {
+        options?.onVaultError?.(new Error("vault RPC down"));
+        throw new Error("vault RPC down");
+      }
+    );
+
+    const res = await app.inject({
+      method: "GET",
+      url: `/api/v1/positions/${WALLET}`,
+    });
+    expect(res.statusCode).toBe(503);
+    expect(res.json()).toEqual({ error: "Failed to read positions" });
+    expect(res.headers.etag).toBeUndefined();
+  });
+
   it("omits ETag and does not cache partial position reads", async () => {
     const app = buildApp();
     vi.mocked(resolvePositions)
@@ -204,6 +222,7 @@ describe("GET /api/v1/positions/:publicKey", () => {
     });
     expect(partial.statusCode).toBe(200);
     expect(partial.headers.etag).toBeUndefined();
+    expect(partial.json()).toMatchObject({ incomplete: true });
 
     const complete = await app.inject({
       method: "GET",
@@ -884,7 +903,7 @@ describe("POST /api/v1/tx/quote", () => {
 describe("GET /api/v1/vaults", () => {
   it("returns 200 with vault list and recommendedVaultId", async () => {
     const app = buildApp();
-    const vault = { id: "blend-usdc-fixed", apy: 0.05 };
+    const vault = { id: "blend-usdc-fixed", asset: "USDC", apy: 0.05 };
     vi.mocked(fetchAllVaults).mockResolvedValue([vault] as never);
     vi.mocked(selectBestVault).mockReturnValue(vault as never);
 

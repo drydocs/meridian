@@ -1,3 +1,33 @@
+import fs from "node:fs";
+import path from "node:path";
+
+const root = path.resolve(
+  path.dirname(new URL(import.meta.url).pathname),
+  ".."
+);
+const config = JSON.parse(
+  fs.readFileSync(path.join(root, "vercel.json"), "utf8")
+);
+const appAdminHeaders = config.headers?.filter(
+  (entry) => entry.source === "/app/:path*" || entry.source === "/admin/:path*"
+);
+
+if (appAdminHeaders?.length !== 2) {
+  throw new Error("vercel.json is missing app/admin noindex headers");
+}
+
+for (const entry of appAdminHeaders) {
+  const robots = entry.headers?.find(
+    (header) => header.key.toLowerCase() === "x-robots-tag"
+  )?.value;
+  if (robots !== "noindex") {
+    throw new Error(
+      `Expected ${entry.source} X-Robots-Tag: noindex, got ${robots ?? "missing"}`
+    );
+  }
+}
+
+console.log("Security-header expectations passed");
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
@@ -102,11 +132,8 @@ const landingPolicy = (policies) => {
       value.includes("style-src-attr 'none'")
   );
   assert.ok(policy, "landing should receive its dedicated report-only policy");
-  assert.match(
-    policy,
-    /sha256-WdxMG\+bu8T\+Derz02Av31p3fbfeL5L\/jepusFRDcpjI=/
-  );
-  assert.match(policy, /sha256-NJ0izZB7cNaFZ4xXmpU4DPQSnBsjoIUNTUphmLjwpeU=/);
+  assert.match(policy, /sha256-qc9fugPl4gww0uHBFSmnL\+zq8WMwtW4uy8vSsIWjjZg=/);
+  assert.match(policy, /sha256-TgNfEsR1usLJis6ndzbxMfaIa5MstLm4NSxhQXfmX60=/);
   assert.match(policy, /https:\/\/fonts\.googleapis\.com/);
   assert.match(policy, /https:\/\/fonts\.gstatic\.com/);
   assert.doesNotMatch(policy, /unsafe-eval/);
@@ -126,6 +153,8 @@ const docsPolicy = (policies) => {
 
 await assertHtml("/", landingPolicy);
 await assertHtml("/index.html", landingPolicy);
+await assertHtml("/fr", landingPolicy);
+await assertHtml("/fr/", landingPolicy);
 await assertHtml("/docs/", docsPolicy);
 await assertHtml("/docs/overview/introduction", docsPolicy);
 

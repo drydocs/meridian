@@ -74,10 +74,18 @@ describe("@meridian/brand tokens and drift detection", () => {
     const violations: string[] = [];
     for (const surface of surfaces) {
       for (const file of collectFiles(surface, extensions)) {
-        if (file.includes("__tests__") || file.endsWith(".test.ts") || file.endsWith(".test.tsx")) {
+        if (
+          file.includes("__tests__") ||
+          file.endsWith(".test.ts") ||
+          file.endsWith(".test.tsx")
+        ) {
           continue;
         }
-        const content = readFileSync(file, "utf8");
+        // A theme-color meta tag cannot read a CSS variable.
+        const content = readFileSync(file, "utf8").replace(
+          /<meta name="theme-color"[^>]*>/g,
+          ""
+        );
         const matches = content.match(hexPattern);
         if (matches) {
           violations.push(
