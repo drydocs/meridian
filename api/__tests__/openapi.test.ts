@@ -205,9 +205,9 @@ describe("docs/openapi.yaml", () => {
       const shape = schema instanceof z.ZodObject ? schema.shape : {};
       return Object.entries(shape)
         .filter(([, value]) => {
-          // A field is required if it's not optional and not nullable
+          // A field is required if it's not optional. Nullable fields stay
+          // required: OpenAPI lists them in `required` with `type: [..., "null"]`.
           if (value instanceof z.ZodOptional) return false;
-          if (value instanceof z.ZodNullable) return false;
           // Check if the inner type of a nullable is optional
           if (value instanceof z.ZodNullable) {
             const inner = value.unwrap();

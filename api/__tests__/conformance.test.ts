@@ -42,6 +42,7 @@ const FIXTURE_VAULTS = [
     id: "meridian-usdc",
     name: "Meridian",
     protocol: "meridian",
+    asset: "USDC",
     label: "USDC Vault",
     apy: 5.25,
     tvl: 1234567,
@@ -52,6 +53,7 @@ const FIXTURE_VAULTS = [
     id: "blend-usdc-fixed",
     name: "Blend Capital",
     protocol: "blend",
+    asset: "USDC",
     label: "Fixed Pool",
     apy: 4.8,
     tvl: 543210,
@@ -71,8 +73,32 @@ const FIXTURE_POSITIONS = [
 ];
 
 const FIXTURE_HISTORY_SNAPSHOTS = [
-  { timestamp: "2026-11-01T00:00:00.000Z", totalUsd: 1000 },
-  { timestamp: "2026-11-02T00:00:00.000Z", totalUsd: 1025 },
+  {
+    timestamp: Date.parse("2026-11-01T00:00:00.000Z"),
+    totalValue: 1000,
+    totalEarned: 20,
+    vaults: [
+      {
+        vaultId: "meridian-usdc",
+        protocol: "meridian",
+        value: 1000,
+        earned: 20,
+      },
+    ],
+  },
+  {
+    timestamp: Date.parse("2026-11-02T00:00:00.000Z"),
+    totalValue: 1025,
+    totalEarned: 45,
+    vaults: [
+      {
+        vaultId: "meridian-usdc",
+        protocol: "meridian",
+        value: 1025,
+        earned: 45,
+      },
+    ],
+  },
 ];
 
 const FIXTURE_COORDINATOR_STATE = {
@@ -85,11 +111,14 @@ const FIXTURE_COORDINATOR_STATE = {
 
 const FIXTURE_ADMIN_ACTIONS = [
   {
-    txHash: "0000000000000000000000000000000000000000000000000000000000000001",
-    ledger: 100,
-    createdAt: "2026-11-18T12:00:00.000Z",
-    action: "rebalance",
-    details: "Rebalanced to Blend pool",
+    id: "0000000000000000000000000000000000000000000000000000000000000001-0",
+    type: "set_adapter",
+    timestamp: "2026-11-18T12:00:00.000Z",
+    transactionHash:
+      "0000000000000000000000000000000000000000000000000000000000000001",
+    sourceAccount: "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5",
+    summary: "Rebalanced to Blend pool",
+    details: {},
   },
 ];
 

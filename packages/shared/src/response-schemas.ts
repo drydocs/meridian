@@ -176,8 +176,8 @@ export const AdminHistoryResponseSchema = z.object({
   vaultId: z.string(),
   contractId: z.string(),
   actions: z.array(AdminActionSchema),
-  nextCursor: z.string().nullable().optional(),
-  updatedAt: isoDateTime.optional(),
+  nextCursor: z.string().nullable(),
+  updatedAt: isoDateTime,
 });
 
 export type AdminHistoryResponse = z.infer<typeof AdminHistoryResponseSchema>;

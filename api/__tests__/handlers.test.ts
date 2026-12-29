@@ -6,7 +6,6 @@ import {
   VaultDetailResponseSchema,
   PositionsResponseSchema,
   PositionHistoryResponseSchema,
-  KeeperHealthResponseSchema,
   VaultStateResponseSchema,
   AdminHistoryResponseSchema,
   SimulatedTransactionResponseSchema,
@@ -107,7 +106,10 @@ vi.mock("@meridian/stellar-sdk-helpers", async (importOriginal) => {
       recommendedMinimum: action === "deposit" ? "9.9" : "4.9",
       slippageBps: 50,
     })),
-    submitTx: vi.fn(async () => ({ hash: "HASH", status: "SUCCESS" })),
+    submitTx: vi.fn(async () => ({
+      hash: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+      status: "SUCCESS",
+    })),
     loadBlendAccrualKeeperConfig: vi.fn(() => ({
       network: {
         network: "testnet",
@@ -200,11 +202,33 @@ vi.mock("@meridian/stellar-sdk-helpers", async (importOriginal) => {
       failures: [],
     })),
     fetchVaultsWithCache: vi.fn(async () => ({
-      vaults: [{ id: "blend-usdc-fixed", protocol: "blend", asset: "USDC" }],
+      vaults: [
+        {
+          id: "blend-usdc-fixed",
+          name: "Blend Capital",
+          protocol: "blend",
+          asset: "USDC",
+          label: "Fixed Pool",
+          apy: 4.8,
+          tvl: 543210,
+          userBalance: 0,
+          riskLevel: "safe",
+        },
+      ],
       cached: false,
     })),
     fetchAllVaults: vi.fn(async () => [
-      { id: "blend-usdc-fixed", protocol: "blend" },
+      {
+        id: "blend-usdc-fixed",
+        name: "Blend Capital",
+        protocol: "blend",
+        asset: "USDC",
+        label: "Fixed Pool",
+        apy: 4.8,
+        tvl: 543210,
+        userBalance: 0,
+        riskLevel: "safe",
+      },
     ]),
     selectBestVault: vi.fn(() => ({ id: "blend-usdc-fixed" })),
     isVaultCacheWarm: vi.fn(() => false),
@@ -632,7 +656,7 @@ describe("POST /api/v1/tx/deposit", () => {
     expect(res.body).toEqual({
       xdr: "DEPOSIT_XDR",
       fee: "100",
-      simulationResult: "0",
+      simulationResult: "95000000",
     });
     assertSchemaResponse(
       "POST /api/v1/tx/deposit",
@@ -1021,7 +1045,10 @@ describe("POST /api/v1/tx/submit", () => {
       res
     );
     expect(res.statusCode).toBe(200);
-    expect(res.body).toEqual({ hash: "HASH", status: "SUCCESS" });
+    expect(res.body).toEqual({
+      hash: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+      status: "SUCCESS",
+    });
     assertSchemaResponse(
       "POST /api/v1/tx/submit",
       res.body,
@@ -1072,7 +1099,10 @@ describe("POST /api/v1/tx/submit Idempotency-Key", () => {
     const replay = await send(headers);
 
     expect(replay.statusCode).toBe(first.statusCode);
-    expect(replay.body).toEqual({ hash: "HASH" });
+    expect(replay.body).toEqual({
+      hash: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+      status: "SUCCESS",
+    });
     expect(submitTx).toHaveBeenCalledTimes(1);
   });
 
