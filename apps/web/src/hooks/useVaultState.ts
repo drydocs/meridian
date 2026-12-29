@@ -108,7 +108,7 @@ export function computeMinUsdcOut({
 
 export function useVaultState(vaultId?: string) {
   return useQuery({
-    queryKey: ["vault-state", vaultId],
+    queryKey: vaultId ? ["vault-state", vaultId] : ["vault-state"],
     queryFn: () => api.getPublicVaultState(vaultId),
     staleTime: STALE_TIME_MS,
     retry: 1,
