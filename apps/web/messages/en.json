@@ -320,6 +320,10 @@
   "errors": {
     "depositsPaused": "Deposits are paused. Please try again later.",
     "insufficientShares": "You don't have enough shares for this withdrawal.",
+    "zeroAmount": "Enter an amount greater than zero.",
+    "depositTooSmall": "This deposit is too small to receive any shares. Deposit a larger amount.",
+    "noSharesOutstanding": "The vault has no shares to withdraw against.",
+    "withdrawalTooSmall": "This withdrawal is too small to return any USDC. Withdraw a larger amount.",
     "withdrawalSlippage": "Withdrawal returned less than your minimum. Adjust slippage tolerance and retry.",
     "maxSharesExceeded": "That USDC amount needs more shares than the maximum allows. Try a smaller amount or try again.",
     "depositCapExceeded": "This deposit would exceed the vault's deposit cap. Try a smaller amount.",
@@ -384,6 +388,26 @@
     "audit": {
       "title": "Security Audit",
       "notYetAvailable": "No independent security audit has been completed yet. A report will be linked here once one exists."
+    },
+    "service": {
+      "title": "Service Status",
+      "vaultPaused": "Deposits are paused. The vault administrator has halted new deposits.",
+      "overall": {
+        "operational": "Operational",
+        "degraded": "Degraded",
+        "outage": "Outage"
+      },
+      "api": {
+        "label": "API",
+        "operational": "Operational",
+        "degraded": "Degraded",
+        "unreachable": "Unreachable"
+      },
+      "keeper": {
+        "lastRun": "{{duration}} ago",
+        "stale": "Stale",
+        "none": "No keeper data available."
+      }
     }
   },
 

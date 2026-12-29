@@ -90,6 +90,48 @@ vi.mock("@meridian/stellar-sdk-helpers", async (importOriginal) => ({
       slippageBps: 50,
     })
   ),
+  KNOWN_POOLS: {
+    testnet: {
+      "meridian-usdc": {
+        id: "meridian-usdc",
+        name: "Meridian",
+        protocol: "meridian",
+        label: "USDC Vault",
+        contractId: "CAIQBVLBIUWQGE6DQUHDMZ2QWI7QP6KTCN7GP2BIZ6JZC4ES47JO4SSM",
+        assetId: "CAQCFVLOBK5GIULPNZRGATJJMIZL5BSP7X5YJVMGCPTUEPFM4AVSRCJU",
+        asset: "USDC",
+      },
+      "blend-usdc-fixed": {
+        id: "blend-usdc-fixed",
+        name: "Blend Capital",
+        protocol: "blend",
+        label: "Fixed Pool",
+        contractId: "CCEBVDYM32YNYCVNRXQKDFFPISJJCV557CDZEIRBEE4NCV4KHPQ44HGF",
+        assetId: "CAQCFVLOBK5GIULPNZRGATJJMIZL5BSP7X5YJVMGCPTUEPFM4AVSRCJU",
+        asset: "USDC",
+      },
+    },
+    mainnet: {
+      "meridian-usdc": {
+        id: "meridian-usdc",
+        name: "Meridian",
+        protocol: "meridian",
+        label: "USDC Vault",
+        contractId: "CBRAD5MD7CCXNXRLRGTRKG4NNZKR3N643VUEBNJGWB2L6KLZDLFWMXHQ",
+        assetId: "CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75",
+        asset: "USDC",
+      },
+      "blend-usdc-fixed": {
+        id: "blend-usdc-fixed",
+        name: "Blend Capital",
+        protocol: "blend",
+        label: "Fixed Pool",
+        contractId: "CAJJZSGMMM3PD7N33TAPHGBUGTB43OC73HVIK2L2G6BNGGGYOSSYBXBD",
+        assetId: "CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75",
+        asset: "USDC",
+      },
+    },
+  },
 }));
 
 vi.mock("./position-tracking", () => ({
@@ -97,6 +139,7 @@ vi.mock("./position-tracking", () => ({
 }));
 
 import {
+  INTERNAL_CONTRACT_ERRORS,
   handleDepositRequest,
   handleWithdrawRequest,
   handleWithdrawAssetsRequest,
@@ -135,7 +178,11 @@ const PUBKEY = "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5";
 
 const USER_FIXABLE_MESSAGES: Record<number, string> = {
   3: "Deposits are currently paused. Try again later.",
+  4: "Enter an amount greater than zero.",
+  5: "This deposit is too small to receive any shares. Deposit a larger amount.",
+  6: "The vault has no shares to withdraw against.",
   7: "Insufficient shares for this withdrawal.",
+  8: "This withdrawal is too small to return any USDC. Withdraw a larger amount.",
   15: "Withdrawal returned less USDC than your minimum. Adjust slippage and retry.",
   18: "Slippage tolerance exceeded. Adjust slippage and retry.",
   31: "That USDC amount needs more shares than your maximum allows. Try a smaller amount or retry.",
@@ -161,7 +208,11 @@ describe.each([
     [18, 400, USER_FIXABLE_MESSAGES[18]],
     [15, 400, USER_FIXABLE_MESSAGES[15]],
     [3, 400, USER_FIXABLE_MESSAGES[3]],
+    [4, 400, USER_FIXABLE_MESSAGES[4]],
+    [5, 400, USER_FIXABLE_MESSAGES[5]],
+    [6, 400, USER_FIXABLE_MESSAGES[6]],
     [7, 400, USER_FIXABLE_MESSAGES[7]],
+    [8, 400, USER_FIXABLE_MESSAGES[8]],
     [
       17,
       500,
@@ -192,6 +243,27 @@ describe.each([
         expect(result.body).toEqual({ error: FALLBACK_MESSAGES[action] });
       }
       expect(result.error).toBe(err);
+    }
+  );
+
+  it.each([...INTERNAL_CONTRACT_ERRORS])(
+    "keeps contract error %i on the HTTP 500 fallback",
+    async (code) => {
+      vi.mocked(builder).mockRejectedValueOnce(
+        new ContractSimulationError(
+          code,
+          `HostError: Error(Contract, #${code})`
+        )
+      );
+      const result = await handler({
+        walletAddress: PUBKEY,
+        vaultId: "meridian-usdc",
+        amount: "10",
+        shares: "5",
+        riskAcknowledged: true,
+      });
+      expect(result.status).toBe(500);
+      expect(result.body).toEqual({ error: FALLBACK_MESSAGES[action] });
     }
   );
 
@@ -494,7 +566,10 @@ describe("handleWithdrawAssetsRequest", () => {
 
   it.each([
     [31, USER_FIXABLE_MESSAGES[31]],
+    [4, USER_FIXABLE_MESSAGES[4]],
+    [6, USER_FIXABLE_MESSAGES[6]],
     [7, USER_FIXABLE_MESSAGES[7]],
+    [8, USER_FIXABLE_MESSAGES[8]],
     [41, USER_FIXABLE_MESSAGES[41]],
   ] as const)(
     "maps contract error %i from the builder to HTTP 400",
@@ -611,7 +686,8 @@ describe("trustline pre-validation", () => {
     });
     expect(assertRequiredTrustlines).toHaveBeenCalledWith(
       PUBKEY,
-      expect.anything()
+      expect.anything(),
+      "USDC"
     );
   });
 });

@@ -181,7 +181,7 @@ vi.mock("@meridian/stellar-sdk-helpers", async (importOriginal) => {
       failures: [],
     })),
     fetchVaultsWithCache: vi.fn(async () => ({
-      vaults: [{ id: "blend-usdc-fixed", protocol: "blend" }],
+      vaults: [{ id: "blend-usdc-fixed", protocol: "blend", asset: "USDC" }],
       cached: false,
     })),
     fetchAllVaults: vi.fn(async () => [
@@ -232,6 +232,16 @@ vi.mock("@meridian/stellar-sdk-helpers", async (importOriginal) => {
           assetId: "CAQCFVLOBK5GIULPNZRGATJJMIZL5BSP7X5YJVMGCPTUEPFM4AVSRCJU",
           asset: "USDC",
         },
+        "blend-usdc-fixed": {
+          id: "blend-usdc-fixed",
+          name: "Blend",
+          protocol: "blend",
+          label: "USDC Fixed",
+          contractId:
+            "CBOE7JPROCMUKQ4NJWPKCLBBQGHLTGV4X3463DHK4D7KX6KWXGZETAJL",
+          assetId: "CAQCFVLOBK5GIULPNZRGATJJMIZL5BSP7X5YJVMGCPTUEPFM4AVSRCJU",
+          asset: "USDC",
+        },
       },
       mainnet: {
         "meridian-usdc": {
@@ -242,6 +252,17 @@ vi.mock("@meridian/stellar-sdk-helpers", async (importOriginal) => {
           contractId:
             "CBRAD5MD7CCXNXRLRGTRKG4NNZKR3N643VUEBNJGWB2L6KLZDLFWMXHQ",
           assetId: "CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75",
+          asset: "USDC",
+        },
+        "blend-usdc-fixed": {
+          id: "blend-usdc-fixed",
+          name: "Blend",
+          protocol: "blend",
+          label: "USDC Fixed",
+          contractId:
+            "CBRAD5MD7CCXNXRLRGTRKG4NNZKR3N643VUEBNJGWB2L6KLZDLFWMXHQ",
+          assetId: "CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75",
+          asset: "USDC",
         },
       },
     },
@@ -664,7 +685,8 @@ describe("POST /api/v1/tx/deposit", () => {
     expect(res.statusCode).toBe(200);
     expect(assertRequiredTrustlines).toHaveBeenCalledWith(
       PUBKEY,
-      expect.anything()
+      expect.anything(),
+      "USDC"
     );
     const checkedAt = vi.mocked(assertRequiredTrustlines).mock
       .invocationCallOrder[0];
@@ -1250,6 +1272,7 @@ describe("GET /api/v1/positions/:publicKey", () => {
     );
     expect(partial.statusCode).toBe(200);
     expect(partial.headers.ETag).toBeUndefined();
+    expect(partial.body).toMatchObject({ incomplete: true });
 
     const complete = makeRes();
     await positionsHandler(
@@ -1258,6 +1281,24 @@ describe("GET /api/v1/positions/:publicKey", () => {
     );
     expect(resolvePositions).toHaveBeenCalledTimes(2);
     expect(complete.headers.ETag).toMatch(/^"[a-f0-9]{64}"$/);
+  });
+
+  it("returns 503 when every vault read fails", async () => {
+    vi.mocked(resolvePositions).mockImplementationOnce(
+      async (_publicKey, _network, options) => {
+        options?.onVaultError?.(new Error("vault RPC down"));
+        throw new Error("vault RPC down");
+      }
+    );
+
+    const res = makeRes();
+    await positionsHandler(
+      fakeReq({ method: "GET", query: { publicKey: PUBKEY } }),
+      res
+    );
+    expect(res.statusCode).toBe(503);
+    expectErrorResponse(res, "Failed to read positions", "SERVICE_UNAVAILABLE");
+    expect(res.headers.ETag).toBeUndefined();
   });
 
   it("returns 304 for a matching If-None-Match value", async () => {
@@ -1406,7 +1447,7 @@ describe("GET /api/v1/keepers/snapshot", () => {
     expect(runPositionSnapshotKeeper).toHaveBeenCalledOnce();
   });
 
-  it("returns 500 when a user's snapshot fails so the cron run is observable", async () => {
+  it("returns 200 with failures in body when a user's snapshot fails (transient RPC hiccup does not fail the run)", async () => {
     vi.mocked(runPositionSnapshotKeeper).mockResolvedValueOnce({
       network: "testnet",
       tracked: 1,
@@ -1427,7 +1468,10 @@ describe("GET /api/v1/keepers/snapshot", () => {
       }),
       res
     );
-    expect(res.statusCode).toBe(500);
+    expect(res.statusCode).toBe(200);
+    const body = res.body as { failures: Array<{ error: string }> };
+    expect(body.failures).toHaveLength(1);
+    expect(body.failures[0]?.error).toBe("rpc down");
   });
 });
 

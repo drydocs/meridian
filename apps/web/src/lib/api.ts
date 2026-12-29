@@ -232,11 +232,15 @@ export const api = {
     apiFetch<{
       vaults: ApiVault[];
       recommendedVaultId: string | null;
+      recommendedVaultIds: Record<string, string | null>;
       updatedAt: string;
       cached: boolean;
     }>("/api/v1/vaults"),
   getPositions: (publicKey: string) =>
-    apiFetch<{ positions: ApiPosition[] }>(`/api/v1/positions/${publicKey}`),
+    apiFetch<{
+      positions: ApiPosition[];
+      incomplete?: boolean;
+    }>(`/api/v1/positions/${publicKey}`),
   getPositionHistory: (publicKey: string, days: number) =>
     apiFetch<{
       publicKey: string;
@@ -321,6 +325,7 @@ export const api = {
     apiFetch<{ keepers: KeeperHealthEntry[]; checkedAt: string }>(
       "/api/v1/keepers/health"
     ),
+  getReadiness: () => apiFetch<{ status: string }>("/api/v1/health/ready"),
   getPublicVaultState: () => apiFetch<VaultState>("/api/v1/vaults?view=state"),
   getVaultState: () => apiFetch<VaultState>("/api/v1/admin/vault-state"),
   getGovernanceState: () =>

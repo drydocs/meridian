@@ -154,8 +154,10 @@ export async function buildCancelMigrationTx(
 
 /**
  * Fetches all positions for `publicKey` across every registered coordinator
- * vault on the given network. Failures from any single vault are logged and
- * suppressed so partial results are always returned.
+ * vault on the given network. Failures from a single vault are logged, reported
+ * through `onVaultError`, and suppressed so partial results are still returned.
+ * When every vault read fails there is no result to return, so the function
+ * rejects with the last vault error.
  *
  * Because a failed read is indistinguishable from an empty position in the
  * returned list, pass `onVaultError` when the caller must tell the two apart
@@ -184,13 +186,20 @@ export async function resolvePositions(
   );
 
   const positions: PositionInfo[] = [];
+  let lastError: unknown;
+  let failed = 0;
   for (const result of results) {
     if (result.status === "fulfilled") {
       positions.push(...result.value);
     } else {
       console.error("[positions] fetch failed:", result.reason);
       options.onVaultError?.(result.reason);
+      lastError = result.reason;
+      failed += 1;
     }
+  }
+  if (pools.length > 0 && failed === pools.length) {
+    throw lastError;
   }
   return positions;
 }

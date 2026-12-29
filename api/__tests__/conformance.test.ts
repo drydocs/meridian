@@ -10,6 +10,7 @@ import {
 import type { VercelRequest, VercelResponse } from "@vercel/node";
 import { buildApp } from "@meridian/api-local/app";
 import type { FastifyInstance } from "fastify";
+import type { StellarNetwork } from "@meridian/stellar-sdk-helpers";
 import { resetRateLimitForTesting } from "../_lib/middleware.js";
 import { assertDocumentedResponse, loadSpec } from "./openapi-spec";
 
@@ -211,13 +212,10 @@ function normalizeBody(body: unknown): unknown {
       !isNaN(Date.parse(value))
     ) {
       normalized[key] = "[ISO_TIMESTAMP]";
-    } else if (
-      key === "latestLedger" &&
-      typeof value === "number" &&
-      "lagLedgers" in (body as Record<string, unknown>)
-    ) {
-      // The ledger window is read live from the RPC node, so the two runtimes
-      // can observe different ledgers. Only its presence is compared.
+    } else if (key === "latestLedger" && typeof value === "number") {
+      // The ledger is read live from the RPC node (both in the lag and in the
+      // cursor-window details), so the two runtimes can observe different
+      // ledgers. Only its presence is compared.
       normalized[key] = "[LEDGER]";
     } else {
       normalized[key] = normalizeBody(value);
@@ -567,6 +565,65 @@ describe("Cross-Implementation API Conformance Suite (#1298)", () => {
         });
         expect(vercel.status).toBe(400);
         expect(fastify.status).toBe(400);
+      });
+
+      it("error: returns 503 when every vault read fails", async () => {
+        const { resolvePositions } =
+          await import("@meridian/stellar-sdk-helpers");
+        // One queued mock per surface: each dispatch consumes one read.
+        const allVaultsFail = async (
+          _publicKey: string,
+          _network: StellarNetwork,
+          options?: { onVaultError?: (error: unknown) => void }
+        ) => {
+          options?.onVaultError?.(new Error("vault RPC down"));
+          throw new Error("vault RPC down");
+        };
+        vi.mocked(resolvePositions)
+          .mockImplementationOnce(allVaultsFail)
+          .mockImplementationOnce(allVaultsFail);
+        const { vercel, fastify } = await assertConformance({
+          method: "GET",
+          url: `/api/v1/positions/${FIXTURE_PUBLIC_KEY}?refresh=true`,
+        });
+        expect(vercel.status).toBe(503);
+        expect(fastify.status).toBe(503);
+        expect(vercel.headers["etag"]).toBeUndefined();
+        expect(vercel.body).toMatchObject({
+          error: {
+            code: "SERVICE_UNAVAILABLE",
+            message: "Failed to read positions",
+          },
+        });
+      });
+
+      it("partial: returns 200 with incomplete: true and no ETag when some vaults fail", async () => {
+        const { resolvePositions } =
+          await import("@meridian/stellar-sdk-helpers");
+        // One queued mock per surface: each dispatch consumes one read.
+        const oneVaultFails = async (
+          _publicKey: string,
+          _network: StellarNetwork,
+          options?: { onVaultError?: (error: unknown) => void }
+        ) => {
+          options?.onVaultError?.(new Error("vault RPC down"));
+          return FIXTURE_POSITIONS;
+        };
+        vi.mocked(resolvePositions)
+          .mockImplementationOnce(oneVaultFails)
+          .mockImplementationOnce(oneVaultFails);
+        const { vercel, fastify } = await assertConformance({
+          method: "GET",
+          url: `/api/v1/positions/${FIXTURE_PUBLIC_KEY}?refresh=true`,
+        });
+        expect(vercel.status).toBe(200);
+        expect(fastify.status).toBe(200);
+        expect(vercel.headers["etag"]).toBeUndefined();
+        expect(fastify.headers["etag"]).toBeUndefined();
+        expect(vercel.body).toEqual({
+          positions: FIXTURE_POSITIONS,
+          incomplete: true,
+        });
       });
     });
 

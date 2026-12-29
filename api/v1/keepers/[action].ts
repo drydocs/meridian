@@ -150,7 +150,8 @@ async function handleKeeperSnapshot(
       },
       logger: consoleLogger,
     });
-    const status = result.failures.length > 0 ? 500 : 200;
+    // Per-wallet failures are transient RPC hiccups. They are reported in the
+    // `failures` array and do not fail the scheduled run.
     if (result.failures.length === 0) {
       const heartbeatStore = loadKeeperHeartbeatStore(process.env, {
         logger: consoleLogger,
@@ -162,7 +163,7 @@ async function handleKeeperSnapshot(
         consoleLogger
       );
     }
-    sendResponse(req, res, status, result);
+    sendResponse(req, res, 200, result);
   } catch (err) {
     logError("snapshot_keeper.failed", req, err);
     sendResponse(req, res, 500, { error: redactedErrorMessage(err) });

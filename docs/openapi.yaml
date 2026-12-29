@@ -161,7 +161,11 @@ paths:
         "500":
           $ref: "#/components/responses/InternalError"
         "503":
-          $ref: "#/components/responses/ServiceUnavailable"
+          description: Every vault read failed, so no positions could be read, or the upstream deadline was exceeded
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /api/v1/positions/{publicKey}/history:
     get:
       operationId: getPositionHistory
@@ -219,7 +223,19 @@ paths:
               schema:
                 $ref: "#/components/schemas/SimulatedTransactionResponse"
         "400":
-          $ref: "#/components/responses/BadRequest"
+          description: |
+            Invalid input, a missing trustline, or a vault rejection the caller can
+            correct. The vault rejections are:
+
+            - `DepositsPaused` (3): Deposits are currently paused. Try again later.
+            - `ZeroAmount` (4): Enter an amount greater than zero.
+            - `DepositTooSmall` (5): This deposit is too small to receive any shares. Deposit a larger amount.
+            - `SlippageExceeded` (18): Slippage tolerance exceeded. Adjust slippage and retry.
+            - `DepositCapExceeded` (40): This deposit would exceed the vault's deposit cap. Try a smaller amount.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
         "405":
           $ref: "#/components/responses/MethodNotAllowed"
         "409":
@@ -252,7 +268,20 @@ paths:
               schema:
                 $ref: "#/components/schemas/SimulatedTransactionResponse"
         "400":
-          $ref: "#/components/responses/BadRequest"
+          description: |
+            Invalid input, a missing trustline, or a vault rejection the caller can
+            correct. The vault rejections are:
+
+            - `ZeroAmount` (4): Enter an amount greater than zero.
+            - `NoSharesOutstanding` (6): The vault has no shares to withdraw against.
+            - `InsufficientShares` (7): Insufficient shares for this withdrawal.
+            - `WithdrawalTooSmall` (8): This withdrawal is too small to return any USDC. Withdraw a larger amount.
+            - `MinAmountOutNotMet` (15): Withdrawal returned less USDC than your minimum. Adjust slippage and retry.
+            - `AdapterLiquidityInsufficient` (41): Insufficient liquidity in the underlying yield protocol for this withdrawal. Try a smaller amount or retry later.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
         "405":
           $ref: "#/components/responses/MethodNotAllowed"
         "409":
@@ -285,7 +314,20 @@ paths:
               schema:
                 $ref: "#/components/schemas/SimulatedTransactionResponse"
         "400":
-          $ref: "#/components/responses/BadRequest"
+          description: |
+            Invalid input, a missing trustline, or a vault rejection the caller can
+            correct. The vault rejections are:
+
+            - `ZeroAmount` (4): Enter an amount greater than zero.
+            - `NoSharesOutstanding` (6): The vault has no shares to withdraw against.
+            - `InsufficientShares` (7): Insufficient shares for this withdrawal.
+            - `WithdrawalTooSmall` (8): This withdrawal is too small to return any USDC. Withdraw a larger amount.
+            - `MaxSharesExceeded` (31): That USDC amount needs more shares than your maximum allows. Try a smaller amount or retry.
+            - `AdapterLiquidityInsufficient` (41): Insufficient liquidity in the underlying yield protocol for this withdrawal. Try a smaller amount or retry later.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
         "405":
           $ref: "#/components/responses/MethodNotAllowed"
         "409":
@@ -1444,6 +1486,7 @@ components:
       required:
         - vaults
         - recommendedVaultId
+        - recommendedVaultIds
         - updatedAt
         - cached
       properties:
@@ -1455,6 +1498,12 @@ components:
           type:
             - string
             - "null"
+        recommendedVaultIds:
+          type: object
+          additionalProperties:
+            type:
+              - string
+              - "null"
         updatedAt:
           type: string
           format: date-time
@@ -1473,6 +1522,9 @@ components:
           type: array
           items:
             type: object
+        incomplete:
+          type: boolean
+          description: True when at least one vault read failed. The response carries no ETag and is not cached.
     PositionHistoryResponse:
       type: object
       required:
@@ -1624,6 +1676,13 @@ components:
         walletAddress:
           type: string
           description: Stellar public key
+        asset:
+          type: string
+          enum:
+            - USDC
+            - EURC
+          default: USDC
+          description: The stablecoin asset for which to add a trustline. Defaults to USDC for backward compatibility.
     DepositRequest:
       type: object
       required:
