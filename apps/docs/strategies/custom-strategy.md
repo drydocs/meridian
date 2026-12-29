@@ -208,6 +208,8 @@ The source field names and allowed values are defined by
 `ScenarioSourceSchema`; the strategy's own keys are parsed by its registered
 definition. Use `parseScenario` before resolving the strategy so malformed
 scenario input fails with a field-qualified `ScenarioValidationError`.
+`source.maxCarryForwardMs` optionally limits how old a carried-forward price
+may be; if omitted, existing unbounded carry-forward behavior is preserved.
 
 ## 4. Run it through `runBacktest`
 
@@ -241,7 +243,11 @@ function runThresholdScenario(): {
       step: "PT1H",
     },
     assets: ["USDC"],
-    source: { price: "horizon", rate: "blend" },
+    source: {
+      price: "horizon",
+      rate: "blend",
+      maxCarryForwardMs: 3600000,
+    },
     startingCapital: "1000",
     strategy: {
       id: THRESHOLD_SPOT_ID,

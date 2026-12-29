@@ -85,6 +85,7 @@ function makeEventCounts(partial?: Partial<EventCounts>): EventCounts {
     deposits: 1,
     withdrawals: 0,
     priceFeedMisses: 2,
+    carriedForwardPriceLookups: 0,
     ...partial,
   };
 }
@@ -712,6 +713,7 @@ function simulateRun(
       deposits: 0,
       withdrawals: 0,
       priceFeedMisses: 0,
+      carriedForwardPriceLookups: 0,
     },
     finalState: {
       timestamp: ts,
@@ -1268,7 +1270,7 @@ describe("report completeness", () => {
     expect(wire.version).toBe(3);
   });
 
-  it("holds all four event-count categories", () => {
+  it("holds all event-count categories", () => {
     // Asserted through the round trip, since reading the fixture back would
     // pass even if the serializer dropped a category.
     const restored = deserializeReport(
@@ -1279,6 +1281,7 @@ describe("report completeness", () => {
           deposits: 1,
           withdrawals: 2,
           priceFeedMisses: 4,
+          carriedForwardPriceLookups: 5,
         }),
       })
     );
@@ -1288,6 +1291,20 @@ describe("report completeness", () => {
       deposits: 1,
       withdrawals: 2,
       priceFeedMisses: 4,
+      carriedForwardPriceLookups: 5,
     });
+  });
+
+  it("reads a version 3 report without a carried-forward count as zero", () => {
+    const wire = serializeReport(makeReport());
+    const legacyEventCounts = { ...wire.eventCounts };
+    Reflect.deleteProperty(legacyEventCounts, "carriedForwardPriceLookups");
+
+    const restored = deserializeReport({
+      ...wire,
+      eventCounts: legacyEventCounts,
+    });
+
+    expect(restored.eventCounts.carriedForwardPriceLookups).toBe(0);
   });
 });

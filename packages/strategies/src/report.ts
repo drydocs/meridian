@@ -52,6 +52,7 @@ export interface EventCounts {
   readonly deposits: number;
   readonly withdrawals: number;
   readonly priceFeedMisses: number;
+  readonly carriedForwardPriceLookups: number;
 }
 
 // The portfolio state at the end (or at the checkpoint) of the run.
@@ -295,7 +296,11 @@ export function deserializeReport(raw: SerializedRunReport): RunReport {
       sortinoRatio: deserializeOptionalFixed(raw.riskMetrics.sortinoRatio),
       calmarRatio: deserializeOptionalFixed(raw.riskMetrics.calmarRatio),
     },
-    eventCounts: { ...raw.eventCounts },
+    eventCounts: {
+      ...raw.eventCounts,
+      carriedForwardPriceLookups:
+        raw.eventCounts.carriedForwardPriceLookups ?? 0,
+    },
     finalState: {
       timestamp: raw.finalState.timestamp,
       holdings: holdings as Partial<Record<AssetSymbol, FixedPointDecimal>>,
@@ -552,6 +557,9 @@ export function mergeReports(
         priceFeedMisses:
           base.eventCounts.priceFeedMisses +
           continuation.eventCounts.priceFeedMisses,
+        carriedForwardPriceLookups:
+          base.eventCounts.carriedForwardPriceLookups +
+          continuation.eventCounts.carriedForwardPriceLookups,
       }
     : continuation.eventCounts;
 

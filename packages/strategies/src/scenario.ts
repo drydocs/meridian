@@ -243,6 +243,15 @@ export const ScenarioSourceSchema = z
     price: PriceSourceSchema,
     hedge: HedgeSourceSchema.optional(),
     rate: RateSourceSchema,
+    /** Maximum allowed age in milliseconds for a carried-forward price. */
+    maxCarryForwardMs: z
+      .number()
+      .int()
+      .nonnegative()
+      .refine(Number.isSafeInteger, {
+        message: "source.maxCarryForwardMs must be a non-negative safe integer",
+      })
+      .optional(),
   })
   .strict();
 

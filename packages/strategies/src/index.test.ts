@@ -9,11 +9,13 @@ import {
   UnknownAssetError,
   TimestampOutOfRangeError,
   PriceGapError,
+  StaleCarryForwardError,
   AssetSymbol,
   SimulationTimestamp,
   isUnknownAssetError,
   isTimestampOutOfRangeError,
   isPriceGapError,
+  isStaleCarryForwardError,
 } from "./index";
 
 describe("@meridian/strategies package", () => {
@@ -159,6 +161,39 @@ describe("BacktestPriceFeed", () => {
   it("returns latest price at or before requested timestamp (floor)", () => {
     const price = feed.getSpotPrice(USDC, BASE_TIMESTAMP + 1800_000);
     expect(price.toString()).toBe("1");
+  });
+
+  it("bounds and counts successful carried-forward lookups", () => {
+    const boundedFeed = BacktestPriceFeed.create(
+      {
+        USDC: [
+          { timestamp: BASE_TIMESTAMP, price: "1" },
+          { timestamp: BASE_TIMESTAMP + 3600_000, price: "2" },
+        ],
+      },
+      { maxCarryForwardMs: 30 * 60_000 }
+    );
+
+    expect(
+      boundedFeed.getSpotPrice(USDC, BASE_TIMESTAMP + 30 * 60_000).toString()
+    ).toBe("1");
+    expect(boundedFeed.carriedForwardLookups).toBe(1);
+
+    const staleTimestamp = BASE_TIMESTAMP + 30 * 60_000 + 1;
+    expect(() => boundedFeed.getSpotPrice(USDC, staleTimestamp)).toThrow(
+      StaleCarryForwardError
+    );
+    try {
+      boundedFeed.getSpotPrice(USDC, staleTimestamp);
+    } catch (error) {
+      expect(isStaleCarryForwardError(error)).toBe(true);
+      if (isStaleCarryForwardError(error)) {
+        expect(error.timestamp).toBe(staleTimestamp);
+        expect(error.maxCarryForwardMs).toBe(30 * 60_000);
+        expect(error.observationAgeMs).toBe(30 * 60_000 + 1);
+      }
+    }
+    expect(boundedFeed.carriedForwardLookups).toBe(1);
   });
 
   it("returns different prices for different assets at same timestamp", () => {

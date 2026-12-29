@@ -47,6 +47,7 @@ function makeRecord(
       totalInterest: zero,
       totalFunding: zero,
       totalFees: zero,
+      carriedForwardPriceLookups: 0,
     },
   });
 }
