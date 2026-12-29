@@ -5315,6 +5315,72 @@ mod tests {
     }
 
     #[test]
+    fn migration_status_reports_empty_pending_ready_and_cleared_states() {
+        let (env, _admin, user, usdc, _musdc, _adapter, vault) = setup();
+        vault.deposit(&user, &100_0000000_i128, &0);
+
+        // Empty state before any migration is initiated.
+        assert_eq!(vault.get_migration_status(), None);
+
+        let new_adapter_id = env.register(MockAdapter, ());
+        MockAdapterClient::new(&env, &new_adapter_id).initialize(&usdc);
+
+        let start_ledger = env.ledger().sequence();
+        vault.begin_migration(&vault.get_admin(), &new_adapter_id);
+
+        // Pending immediately after begin_migration: full cooldown remaining.
+        let status = vault
+            .get_migration_status()
+            .expect("pending migration status");
+        assert_eq!(status.snapshot, vault.get_migration_snapshot());
+        assert_eq!(status.snapshot.adapter, new_adapter_id);
+        assert_eq!(status.snapshot.ledger_seq, start_ledger);
+        assert_eq!(status.executable_ledger, start_ledger + MIN_LEDGER_GAP);
+        assert_eq!(status.remaining_ledgers, MIN_LEDGER_GAP);
+
+        // Pending partway through cooldown.
+        let elapsed = 100_u32;
+        env.ledger().with_mut(|li| li.sequence_number += elapsed);
+        let mid_status = vault
+            .get_migration_status()
+            .expect("mid-cooldown migration status");
+        assert_eq!(mid_status.executable_ledger, start_ledger + MIN_LEDGER_GAP);
+        assert_eq!(mid_status.remaining_ledgers, MIN_LEDGER_GAP - elapsed);
+
+        // Ready exactly at executable_ledger.
+        env.ledger()
+            .with_mut(|li| li.sequence_number = start_ledger + MIN_LEDGER_GAP);
+        let ready_status = vault
+            .get_migration_status()
+            .expect("ready migration status");
+        assert_eq!(
+            ready_status.executable_ledger,
+            start_ledger + MIN_LEDGER_GAP
+        );
+        assert_eq!(ready_status.remaining_ledgers, 0);
+
+        // Still ready past the earliest executable ledger (saturates at 0).
+        env.ledger().with_mut(|li| li.sequence_number += 50);
+        let past_ready = vault
+            .get_migration_status()
+            .expect("past-ready migration status");
+        assert_eq!(past_ready.executable_ledger, start_ledger + MIN_LEDGER_GAP);
+        assert_eq!(past_ready.remaining_ledgers, 0);
+
+        // Empty again after cancel_migration.
+        vault.cancel_migration(&vault.get_admin());
+        assert_eq!(vault.get_migration_status(), None);
+
+        // Empty again after a completed migrate_adapter.
+        vault.begin_migration(&vault.get_admin(), &new_adapter_id);
+        assert!(vault.get_migration_status().is_some());
+        env.ledger()
+            .with_mut(|li| li.sequence_number += MIN_LEDGER_GAP);
+        vault.migrate_adapter(&vault.get_admin(), &new_adapter_id, &0);
+        assert_eq!(vault.get_migration_status(), None);
+    }
+
+    #[test]
     fn migrate_adapter_excludes_target_pre_existing_balance_from_value_after() {
         use lossy_mock::{LossyMockAdapter, LossyMockAdapterClient};
 
