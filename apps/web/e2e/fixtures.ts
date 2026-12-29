@@ -1,4 +1,5 @@
 import { test as base, expect, type Page } from "@playwright/test";
+import { EURC_ISSUER, MUSDC_ISSUER, USDC_ISSUER } from "@meridian/shared";
 
 // A syntactically valid-looking but not-actually-funded testnet address.
 // Horizon returns 404 for it, which the app's balance/trustline checks

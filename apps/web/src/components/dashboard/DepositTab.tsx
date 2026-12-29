@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AmountInput } from "../ui/AmountInput";
 import type { ApiPosition, ApiVault } from "../../lib/api";
-import { formatUsd, parseMoneyInput } from "../../lib/format";
+import { formatCurrency, parseMoneyInput } from "../../lib/format";
 
 type DepositAmountError =
   "required" | "invalid" | "nonPositive" | "exceedsBalance";
@@ -104,7 +104,11 @@ export function DepositTab({
             <div className="flex flex-wrap items-center gap-2">
               <span className="text-xs text-gray-400">
                 {t("vaultPanel.balance")}:{" "}
-                {formatUsd(availableBalance, i18n.language)}
+                {formatCurrency(
+                  availableBalance,
+                  i18n.language,
+                  bestVault?.asset
+                )}
               </span>
               <button
                 type="button"

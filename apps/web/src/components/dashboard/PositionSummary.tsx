@@ -1,16 +1,18 @@
 import { useTranslation } from "react-i18next";
 import type { ApiPosition } from "../../lib/api";
-import { formatUsd } from "../../lib/format";
+import { formatCurrency } from "../../lib/format";
 import { DataFreshness } from "../ui/DataFreshness";
 
 interface PositionSummaryProps {
   position: ApiPosition;
+  asset?: string;
   lastUpdated?: number;
   isStale?: boolean;
 }
 
 export function PositionSummary({
   position,
+  asset = "USDC",
   lastUpdated,
   isStale = false,
 }: PositionSummaryProps) {
@@ -24,13 +26,13 @@ export function PositionSummary({
             {t("vaultPanel.yourPosition")}
           </p>
           <p className="break-words text-sm font-bold text-paper sm:text-base">
-            {formatUsd(position.deposited, i18n.language)}
+            {formatCurrency(position.deposited, i18n.language, asset)}
           </p>
         </div>
         <div className="min-w-0 sm:text-right">
           <p className="text-xs text-gray-400 mb-1">{t("vaultPanel.earned")}</p>
           <p className="break-words text-sm font-bold text-emerald-400 sm:text-base">
-            +{formatUsd(position.earned, i18n.language)}
+            +{formatCurrency(position.earned, i18n.language, asset)}
           </p>
         </div>
       </div>

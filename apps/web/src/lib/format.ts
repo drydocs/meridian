@@ -122,9 +122,21 @@ export function formatCompactUsd(value: number, locale: string): string {
  * @returns A string such as "$1,234.56" or "1 234,56 $US".
  */
 export function formatUsd(value: number, locale: string): string {
+  return formatCurrency(value, locale, "USDC");
+}
+
+/**
+ * Formats a numeric value as a localised currency string for the given asset
+ * ("EURC" -> EUR / €, everything else -> USD / $).
+ */
+export function formatCurrency(
+  value: number,
+  locale: string,
+  asset: string = "USDC"
+): string {
   return value.toLocaleString(toIntlLocale(locale), {
     style: "currency",
-    currency: "USD",
+    currency: asset === "EURC" ? "EUR" : "USD",
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   });

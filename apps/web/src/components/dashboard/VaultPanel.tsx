@@ -69,11 +69,25 @@ export function VaultPanel() {
     connected &&
     walletNetwork !== null &&
     walletNetwork !== APP_NETWORK.network;
+  const [selectedAsset, setSelectedAsset] = useState<string>(() => {
+    const param = new URLSearchParams(window.location.search)
+      .get("asset")
+      ?.toUpperCase();
+    return param || "USDC";
+  });
+  const availableAssets = vaults
+    ? Array.from(new Set(vaults.map((v) => v.asset)))
+    : [];
+  const activeAsset =
+    availableAssets.length > 0 && availableAssets.includes(selectedAsset)
+      ? selectedAsset
+      : (availableAssets[0] ?? "USDC");
   const {
     balance: availableBalance,
+    hasTrustline,
     isError: balanceError,
     refetch: refetchBalance,
-  } = useUsdcBalance();
+  } = useUsdcBalance(activeAsset);
   const {
     handleConnect,
     cancelConnect,
@@ -153,20 +167,31 @@ export function VaultPanel() {
     e.preventDefault();
   }
 
-  // Route to the server's recommendation: the highest-APY vault Meridian can
-  // actually deposit into (excludes display-only protocols and risky pools).
-  const bestVault = vaults?.find((v) => v.id === data?.recommendedVaultId);
+  // Route to the server's recommendation for the active asset: the highest-APY
+  // vault Meridian can actually deposit into (excludes display-only protocols
+  // and risky pools).
+  const recommendedIdForAsset =
+    data?.recommendedVaultIds?.[activeAsset] ?? data?.recommendedVaultId;
+  const bestVault =
+    vaults?.find(
+      (v) => v.id === recommendedIdForAsset && v.asset === activeAsset
+    ) ??
+    vaults?.find((v) => v.asset === activeAsset) ??
+    vaults?.find((v) => v.id === data?.recommendedVaultId);
   // Deposits target the recommended vault.
   const position = bestVault
     ? positions.find((p) => p.vaultId === bestVault.id)
     : undefined;
   const hasPosition =
     position && Number.isFinite(position.deposited) && position.deposited > 0;
-  // Every position the wallet holds is shown and withdrawable, whichever vault
-  // is recommended. Each withdraw is priced against that position's own vault.
-  const heldPositions = positions.filter(
-    (p) => Number.isFinite(p.deposited) && p.deposited > 0
-  );
+  // Every position the wallet holds for the active asset is shown and
+  // withdrawable, whichever vault is recommended.
+  const heldPositions = positions.filter((p) => {
+    if (!Number.isFinite(p.deposited) || p.deposited <= 0) return false;
+    if (availableAssets.length <= 1) return true;
+    const heldVault = vaults?.find((v) => v.id === p.vaultId);
+    return !heldVault || heldVault.asset === activeAsset;
+  });
 
   async function handleDeposit() {
     if (!amount || !bestVault) return;
@@ -274,6 +299,37 @@ export function VaultPanel() {
     <div className="rounded-[2rem] border border-gray-800 bg-deep overflow-hidden">
       {/* Hero — identity + stats */}
       <div className="px-4 pt-6 pb-5 sm:px-7 sm:pt-8 sm:pb-6">
+        {availableAssets.length > 1 && (
+          <div
+            role="group"
+            aria-label="Asset selector"
+            data-testid="asset-switch"
+            className="mb-5 grid grid-cols-2 rounded-full border border-gray-800 bg-night/60 p-1"
+          >
+            {availableAssets.map((assetCode) => (
+              <button
+                key={assetCode}
+                type="button"
+                data-testid={`asset-switch-${assetCode}`}
+                aria-pressed={activeAsset === assetCode}
+                onClick={() => {
+                  if (activeAsset !== assetCode) {
+                    setSelectedAsset(assetCode);
+                    setAmount("");
+                    setWithdrawAmounts({});
+                  }
+                }}
+                className={`min-h-11 rounded-full py-2 text-sm font-semibold transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-settled focus-visible:outline-none ${
+                  activeAsset === assetCode
+                    ? "bg-paper text-night"
+                    : "text-gray-400 hover:text-gray-200"
+                }`}
+              >
+                {assetCode}
+              </button>
+            ))}
+          </div>
+        )}
         {/* Stats row or empty state */}
         {vaultsLoading ? (
           <div
@@ -352,6 +408,7 @@ export function VaultPanel() {
               </div>
               <PositionSummary
                 position={held}
+                asset={heldVault?.asset ?? activeAsset}
                 lastUpdated={positionsUpdatedAt}
                 isStale={positionsStale}
               />
@@ -517,6 +574,19 @@ export function VaultPanel() {
           >
             {tab === "deposit" ? (
               <>
+                {hasTrustline === false && (
+                  <Notice
+                    tone="warning"
+                    glyph="partial"
+                    className="mb-4"
+                  >
+                    {t(
+                      activeAsset === "EURC"
+                        ? "errors.missingEurcTrustline"
+                        : "errors.missingUsdcTrustline"
+                    )}
+                  </Notice>
+                )}
                 {bestVault && (
                   <p
                     data-testid="deposit-target"
