@@ -2,6 +2,10 @@
 //! controllable mock Blend pool, wired together exactly as in production.
 
 use meridian_blend_adapter::{MeridianBlendAdapter, MeridianBlendAdapterClient, RATE_SCALAR};
+use meridian_defindex_adapter::{MeridianDefindexAdapter, MeridianDefindexAdapterClient};
+use meridian_integration_tests::mock_defindex::{
+    MockDefindexVault, MockDefindexVaultClient, PRICE_SCALE,
+};
 use meridian_mock_blend_pool::{MockBlendPool, MockBlendPoolClient};
 use meridian_musdc_token::{MusdcToken, MusdcTokenClient};
 use meridian_vault::{MeridianVault, MeridianVaultClient};
