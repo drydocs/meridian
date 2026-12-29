@@ -6,6 +6,21 @@ import type {
   TreasurySummary,
   VaultEvent,
 } from "@meridian/stellar-sdk-helpers";
+import type {
+  AdminChallengeResponse,
+  AdminHistoryResponse,
+  AdminVerifyResponse,
+  KeeperHealthResponse,
+  PositionHistoryResponse,
+  PositionsResponse,
+  QuoteResponse,
+  SimulatedTransactionResponse,
+  TrustlineTransactionResponse,
+  UnsignedTransactionResponse,
+  VaultDetailResponse,
+  VaultListResponse,
+} from "@meridian/shared";
+import type { z } from "zod";
 import {
   reportError,
   scrubSensitiveText,
@@ -51,35 +66,6 @@ export interface PositionSnapshot {
   totalEarned: number;
   vaults: VaultSnapshot[];
 }
-
-import {
-  AdminChallengeResponseSchema,
-  AdminHistoryResponseSchema,
-  AdminVerifyResponseSchema,
-  KeeperHealthResponseSchema,
-  PositionHistoryResponseSchema,
-  PositionsResponseSchema,
-  QuoteResponseSchema,
-  SimulatedTransactionResponseSchema,
-  TrustlineTransactionResponseSchema,
-  UnsignedTransactionResponseSchema,
-  VaultDetailResponseSchema,
-  VaultListResponseSchema,
-} from "@meridian/shared";
-import type {
-  AdminChallengeResponse,
-  AdminHistoryResponse,
-  AdminVerifyResponse,
-  KeeperHealthResponse,
-  PositionHistoryResponse,
-  PositionsResponse,
-  QuoteResponse,
-  SimulatedTransactionResponse,
-  TrustlineTransactionResponse,
-  UnsignedTransactionResponse,
-  VaultDetailResponse,
-  VaultListResponse,
-} from "@meridian/shared";
 
 export interface VaultState {
   protocol: string;
@@ -193,10 +179,14 @@ async function parseResponse<T>(
   return result.data;
 }
 
+// Schemas and Zod load with the first validated response, which keeps them out
+// of the initial bundle.
+type ResponseSchemas = typeof import("./responseSchemas");
+
 async function apiFetch<T>(
   path: string,
   init?: RequestInit,
-  responseSchema?: z.ZodSchema<T>
+  selectSchema?: (schemas: ResponseSchemas) => z.ZodSchema<T>
 ): Promise<T> {
   const method = (init?.method ?? "GET").toUpperCase();
   const headers = new Headers(init?.headers);
@@ -274,42 +264,40 @@ async function apiFetch<T>(
   }
 
   const json = await res.json();
-  if (responseSchema) {
-    return parseResponse(path, method, responseSchema, json);
+  if (selectSchema) {
+    const schemas = await import("./responseSchemas");
+    return parseResponse(path, method, selectSchema(schemas), json);
   }
   return json as T;
 }
-
-// Import zod for the schemas used in apiFetch
-import { z } from "zod";
 
 export const api = {
   getVaults: () =>
     apiFetch<VaultListResponse>(
       "/api/v1/vaults",
       undefined,
-      VaultListResponseSchema
+      (s) => s.VaultListResponseSchema
     ),
 
   getVaultById: (vaultId: string) =>
     apiFetch<VaultDetailResponse>(
       `/api/v1/vaults/${encodeURIComponent(vaultId)}`,
       undefined,
-      VaultDetailResponseSchema
+      (s) => s.VaultDetailResponseSchema
     ),
 
   getPositions: (publicKey: string) =>
     apiFetch<PositionsResponse>(
       `/api/v1/positions/${publicKey}`,
       undefined,
-      PositionsResponseSchema
+      (s) => s.PositionsResponseSchema
     ),
 
   getPositionHistory: (publicKey: string, days: number) =>
     apiFetch<PositionHistoryResponse>(
       `/api/v1/positions/${publicKey}/history?days=${days}`,
       undefined,
-      PositionHistoryResponseSchema
+      (s) => s.PositionHistoryResponseSchema
     ),
 
   addTrustline: (walletAddress: string) =>
@@ -319,7 +307,7 @@ export const api = {
         method: "POST",
         body: JSON.stringify({ walletAddress }),
       },
-      TrustlineTransactionResponseSchema
+      (s) => s.TrustlineTransactionResponseSchema
     ),
 
   buildDeposit: (body: {
@@ -335,7 +323,7 @@ export const api = {
         method: "POST",
         body: JSON.stringify(body),
       },
-      SimulatedTransactionResponseSchema
+      (s) => s.SimulatedTransactionResponseSchema
     ),
 
   buildWithdraw: (body: {
@@ -350,7 +338,7 @@ export const api = {
         method: "POST",
         body: JSON.stringify(body),
       },
-      SimulatedTransactionResponseSchema
+      (s) => s.SimulatedTransactionResponseSchema
     ),
 
   buildWithdrawAssets: (body: {
@@ -365,7 +353,7 @@ export const api = {
         method: "POST",
         body: JSON.stringify(body),
       },
-      SimulatedTransactionResponseSchema
+      (s) => s.SimulatedTransactionResponseSchema
     ),
 
   quoteDeposit: (body: {
@@ -379,7 +367,7 @@ export const api = {
         method: "POST",
         body: JSON.stringify({ action: "deposit", ...body }),
       },
-      QuoteResponseSchema
+      (s) => s.QuoteResponseSchema
     ),
 
   quoteWithdraw: (body: {
@@ -393,7 +381,7 @@ export const api = {
         method: "POST",
         body: JSON.stringify({ action: "withdraw", ...body }),
       },
-      QuoteResponseSchema
+      (s) => s.QuoteResponseSchema
     ),
 
   quoteWithdrawAssets: (body: {
@@ -407,7 +395,7 @@ export const api = {
         method: "POST",
         body: JSON.stringify({ action: "withdraw_assets", ...body }),
       },
-      QuoteResponseSchema
+      (s) => s.QuoteResponseSchema
     ),
 
   buildSetPaused: (body: {
@@ -421,7 +409,7 @@ export const api = {
         method: "POST",
         body: JSON.stringify(body),
       },
-      UnsignedTransactionResponseSchema
+      (s) => s.UnsignedTransactionResponseSchema
     ),
 
   submitTx: (body: { xdr: string }) =>
@@ -443,7 +431,7 @@ export const api = {
     apiFetch<KeeperHealthResponse>(
       "/api/v1/keepers/health",
       undefined,
-      KeeperHealthResponseSchema
+      (s) => s.KeeperHealthResponseSchema
     ),
   getReadiness: () => apiFetch<{ status: string }>("/api/v1/health/ready"),
   getPublicVaultState: () => apiFetch<VaultState>("/api/v1/vaults?view=state"),
@@ -468,7 +456,7 @@ export const api = {
         method: "POST",
         body: JSON.stringify({ address }),
       },
-      AdminChallengeResponseSchema
+      (s) => s.AdminChallengeResponseSchema
     ),
 
   verifyAdminChallenge: (body: {
@@ -482,14 +470,14 @@ export const api = {
         method: "POST",
         body: JSON.stringify(body),
       },
-      AdminVerifyResponseSchema
+      (s) => s.AdminVerifyResponseSchema
     ),
 
   getAdminHistory: (vaultId: string) =>
     apiFetch<AdminHistoryResponse>(
       `/api/v1/admin/history?vaultId=${encodeURIComponent(vaultId)}`,
       undefined,
-      AdminHistoryResponseSchema
+      (s) => s.AdminHistoryResponseSchema
     ),
 
   getPublicAdminHistory: (vaultId: string) =>
