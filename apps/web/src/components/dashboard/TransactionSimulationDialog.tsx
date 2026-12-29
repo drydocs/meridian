@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
+import { useTransactionQuote } from "../../hooks/useTransactionQuote";
 import { useTransactionReviewStore } from "../../store/transactionReview";
 import { getWalletConnectSessionTopic } from "../../lib/wallet";
 import { Notice } from "../ui/Notice";
@@ -29,8 +30,22 @@ export function TransactionSimulationDialog({
   awaitingMobileWallet = false,
 }: TransactionSimulationDialogProps = {}) {
   const { t, i18n } = useTranslation();
-  const { request, status, built, error, retry, confirm, cancel } =
-    useTransactionReviewStore();
+  const {
+    request,
+    status,
+    built,
+    quote,
+    blockedReason,
+    error,
+    retry,
+    setSlippageBps,
+    confirm,
+    cancel,
+  } = useTransactionReviewStore();
+  const quoteRequest = request
+    ? { ...request.quoteRequest, slippageBps: request.slippageBps }
+    : null;
+  const quoteQuery = useTransactionQuote(quoteRequest);
 
   useEffect(() => {
     if (!request) return;
@@ -91,6 +106,48 @@ export function TransactionSimulationDialog({
           </div>
         ) : null}
 
+        {status === "blocked" && blockedReason ? (
+          <p role="alert" className="mt-4 text-sm text-amber-300">
+            {blockedReason}
+          </p>
+        ) : null}
+
+        {status === "failed" && displayedQuote ? (
+          <dl className="mt-5 space-y-3 text-sm">
+            {displayedQuote.grossAssets !== null
+              ? row(
+                  t("vaultPanel.simulation.gross"),
+                  `${displayedQuote.grossAssets} USDC`
+                )
+              : null}
+            {displayedQuote.performanceFee !== null
+              ? row(
+                  t("vaultPanel.simulation.performanceFee"),
+                  `${displayedQuote.performanceFee} USDC`
+                )
+              : null}
+            {row(
+              t("vaultPanel.simulation.net"),
+              `${isDeposit ? displayedQuote.expectedShares ?? "-" : displayedQuote.expectedAssets ?? "-"} ${resultUnit}`
+            )}
+            {isDeposit
+              ? row(
+                  t("vaultPanel.simulation.depositCapHeadroom"),
+                  displayedQuote.depositCapHeadroom === null
+                    ? t("vaultPanel.simulation.uncapped")
+                    : `${displayedQuote.depositCapHeadroom} USDC`
+                )
+              : row(
+                  t("vaultPanel.simulation.availableLiquidity"),
+                  `${displayedQuote.availableLiquidity ?? "-"} USDC`
+                )}
+            {row(
+              t("vaultPanel.simulation.minimumReceived"),
+              `${displayedQuote.recommendedMinimum} ${resultUnit}`
+            )}
+          </dl>
+        ) : null}
+
         {status === "ready" && built ? (
           <dl className="mt-5 space-y-3 text-sm">
             {row(
@@ -109,14 +166,46 @@ export function TransactionSimulationDialog({
               t(
                 isDeposit
                   ? "vaultPanel.simulation.expectedShares"
-                  : "vaultPanel.simulation.expectedPayout"
+                  : "vaultPanel.simulation.net"
               ),
               `${formatStroops(built.simulationResult, i18n.language)} ${resultUnit}`
             )}
+            {displayedQuote && displayedQuote.grossAssets !== null
+              ? row(
+                  t("vaultPanel.simulation.gross"),
+                  `${displayedQuote.grossAssets} USDC`
+                )
+              : null}
+            {displayedQuote && displayedQuote.performanceFee !== null
+              ? row(
+                  t("vaultPanel.simulation.performanceFee"),
+                  `${displayedQuote.performanceFee} USDC`
+                )
+              : null}
+            {!isDeposit && displayedQuote
+              ? row(
+                  t("vaultPanel.simulation.availableLiquidity"),
+                  `${displayedQuote.availableLiquidity ?? "-"} USDC`
+                )
+              : null}
+            {!isDeposit && displayedQuote
+              ? row(
+                  t("vaultPanel.simulation.maximumWithdrawable"),
+                  `${displayedQuote.maxWithdrawable ?? "-"} USDC`
+                )
+              : null}
             {row(
               t("vaultPanel.simulation.fee"),
               `${formatStroops(built.fee, i18n.language)} XLM`
             )}
+            {displayedQuote?.depositCapHeadroom !== undefined
+              ? row(
+                  t("vaultPanel.simulation.depositCapHeadroom"),
+                  displayedQuote.depositCapHeadroom === null
+                    ? t("vaultPanel.simulation.uncapped")
+                    : `${displayedQuote.depositCapHeadroom} USDC`
+                )
+              : null}
             {isExactUsdc
               ? row(
                   t("vaultPanel.simulation.sharesToBurn"),
@@ -132,12 +221,56 @@ export function TransactionSimulationDialog({
                     ? "-"
                     : `${built.maxSharesIn} mUSDC`
                 )
-              : row(
+              : null}
+            {displayedQuote
+              ? row(
                   t("vaultPanel.simulation.minimumReceived"),
-                  request.minimumReceived === undefined
-                    ? "-"
-                    : `${request.minimumReceived} ${resultUnit}`
-                )}
+                  `${displayedQuote.recommendedMinimum} ${resultUnit}`
+                )
+              : null}
+          </dl>
+        ) : null}
+
+        {status === "blocked" && displayedQuote ? (
+          <dl className="mt-5 space-y-3 text-sm">
+            {displayedQuote.grossAssets !== null
+              ? row(
+                  t("vaultPanel.simulation.gross"),
+                  `${displayedQuote.grossAssets} USDC`
+                )
+              : null}
+            {displayedQuote.performanceFee !== null
+              ? row(
+                  t("vaultPanel.simulation.performanceFee"),
+                  `${displayedQuote.performanceFee} USDC`
+                )
+              : null}
+            {displayedQuote.expectedAssets !== undefined
+              ? row(
+                  t("vaultPanel.simulation.net"),
+                  `${displayedQuote.expectedAssets} USDC`
+                )
+              : null}
+            {!displayedQuote.isLiquidityExceeded
+              ? row(
+                  t("vaultPanel.simulation.minimumReceived"),
+                  `${displayedQuote.recommendedMinimum} USDC`
+                )
+              : null}
+            {displayedQuote.isLiquidityExceeded
+              ? row(
+                  t("vaultPanel.simulation.amount"),
+                  `${request.amount} ${request.asset}`
+                )
+              : null}
+            {row(
+              t("vaultPanel.simulation.availableLiquidity"),
+              `${displayedQuote.availableLiquidity ?? "-"} USDC`
+            )}
+            {row(
+              t("vaultPanel.simulation.maximumWithdrawable"),
+              `${displayedQuote.maxWithdrawable ?? "-"} USDC`
+            )}
           </dl>
         ) : null}
 
@@ -191,7 +324,7 @@ export function TransactionSimulationDialog({
               {t("common.retry")}
             </button>
           ) : null}
-          {status === "ready" ? (
+          {status === "ready" && built ? (
             <button
               type="button"
               data-testid="simulation-confirm"

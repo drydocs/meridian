@@ -86,6 +86,15 @@ export function formatMoneyInput(value: string, locale: string): string {
   return locale === "fr" ? value.replace(".", ",") : value;
 }
 
+/** Converts a canonical decimal amount to the protocol's 7-decimal integer unit. */
+export function moneyToStroops(value: string): bigint {
+  const [whole, fraction = ""] = value.split(".");
+  if (!/^\d+$/.test(whole) || !/^\d{0,7}$/.test(fraction)) {
+    throw new Error("Amount must be a non-negative decimal with at most 7 places");
+  }
+  return BigInt(whole) * 10_000_000n + BigInt(fraction.padEnd(7, "0"));
+}
+
 /** Formats a number using the active application locale. */
 export function formatNumber(
   value: number,

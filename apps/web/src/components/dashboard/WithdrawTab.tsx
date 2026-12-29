@@ -4,8 +4,11 @@ import type { ApiPosition, ApiVault } from "../../lib/api";
 import {
   formatMoneyInput,
   formatNumber,
+  moneyToStroops,
   parseMoneyInput,
 } from "../../lib/format";
+import { useWalletStore } from "../../store/wallet";
+import { useTransactionQuote } from "../../hooks/useTransactionQuote";
 
 /** What the amount box means: USDC to receive, or mUSDC shares to burn. */
 export type WithdrawMode = "usdc" | "shares";
@@ -55,21 +58,68 @@ export function WithdrawTab({
     ? (position?.deposited ?? 0)
     : (position?.shares ?? 0);
   const canonicalAmount = parseMoneyInput(amount, i18n.language);
-  const numericAmount = canonicalAmount ? Number(canonicalAmount) : NaN;
+  const amountStroops =
+    canonicalAmount !== null && canonicalAmount !== ""
+      ? moneyToStroops(canonicalAmount)
+      : null;
+  const limitStroops = moneyToStroops(limit.toFixed(7));
   const amountError =
     amount === ""
       ? null
-      : canonicalAmount === null || !Number.isFinite(numericAmount)
+      : amountStroops === null
         ? "invalid"
-        : numericAmount <= 0
+        : amountStroops <= 0n
           ? "nonPositive"
-          : numericAmount > limit
+          : amountStroops > limitStroops
             ? "exceedsPosition"
             : null;
   const showError = amountError !== null;
   const suffix = idSuffix ? `-${idSuffix}` : "";
   const errorId = `withdraw-amount-error${suffix}`;
   const modes: WithdrawMode[] = ["usdc", "shares"];
+  const publicKey = useWalletStore((state) => state.publicKey);
+  const isFullUsdcExit =
+    isUsdcMode &&
+    position !== undefined &&
+    canonicalAmount !== null &&
+    canonicalAmount !== "" &&
+    moneyToStroops(canonicalAmount) >=
+      moneyToStroops(position.deposited.toFixed(7));
+  const quoteRequest =
+    vault &&
+    position &&
+    publicKey &&
+    canonicalAmount !== null &&
+    canonicalAmount !== "" &&
+    !amountError
+      ? {
+          action:
+            isUsdcMode && !isFullUsdcExit ? ("withdraw_assets" as const) : ("withdraw" as const),
+          walletAddress: publicKey,
+          vaultId: vault.id,
+          ...(isUsdcMode && !isFullUsdcExit
+            ? { assets: canonicalAmount }
+            : {
+                shares: isFullUsdcExit
+                  ? position.shares.toFixed(7)
+                  : canonicalAmount,
+              }),
+        }
+      : null;
+  const quoteQuery = useTransactionQuote(quoteRequest);
+  const quoteLiquidity = quoteQuery.data?.availableLiquidity;
+  const liquidityExceeded =
+    quoteQuery.data !== undefined &&
+    quoteLiquidity !== null &&
+    quoteLiquidity !== undefined &&
+    (quoteQuery.data.isLiquidityExceeded ||
+      (quoteQuery.data.grossAssets !== null &&
+        moneyToStroops(quoteQuery.data.grossAssets) >
+          moneyToStroops(quoteLiquidity)));
+  const liquidityMessage =
+    liquidityExceeded && quoteLiquidity !== null && quoteLiquidity !== undefined
+      ? t("vaultActions.onlyWithdrawable", { amount: quoteLiquidity })
+      : null;
 
   return (
     <div className="space-y-4">
@@ -140,6 +190,15 @@ export function WithdrawTab({
                 {t(`vaultPanel.validation.${amountError}`)}
               </p>
             )}
+            {liquidityMessage ? (
+              <p
+                role="alert"
+                data-testid={`withdraw-liquidity-error${suffix}`}
+                className="mt-2 text-xs text-amber-300"
+              >
+                {liquidityMessage}
+              </p>
+            ) : null}
           </div>
           <button
             data-testid={`vault-withdraw-submit${suffix}`}
@@ -149,7 +208,9 @@ export function WithdrawTab({
               !vault ||
               isWithdrawing ||
               amountError !== null ||
-              isNetworkBlocked
+              isNetworkBlocked ||
+              liquidityExceeded ||
+              (quoteRequest !== null && quoteQuery.isFetching)
             }
             className="w-full rounded-full bg-settled hover:bg-emerald-400 disabled:bg-gray-800 disabled:text-gray-500 text-night text-base font-semibold min-h-14 transition-colors duration-150 disabled:cursor-not-allowed focus-visible:ring-2 focus-visible:ring-paper focus-visible:outline-none"
           >

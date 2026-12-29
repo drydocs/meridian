@@ -1,20 +1,19 @@
 import { useState } from "react";
-import { useQueryClient, type QueryClient } from "@tanstack/react-query";
-import { APP_NETWORK } from "@meridian/shared";
+import { useQueryClient } from "@tanstack/react-query";
+import { APP_NETWORK, DEFAULT_SLIPPAGE_BPS } from "@meridian/shared";
 import { useWalletStore } from "../store/wallet";
-import { api, type ApiPosition, type VaultState } from "../lib/api";
+import {
+  api,
+  type ApiPosition,
+  type TransactionQuoteRequest,
+} from "../lib/api";
 import { useToastStore } from "../store/toast";
 import { useSignAndSubmit } from "./useSignAndSubmit";
 import { useTrustlines } from "./useTrustlines";
 import { useBlendFaucet } from "./useBlendFaucet";
 import { usePositionPolling } from "./usePositionPolling";
 import { useTranslation } from "react-i18next";
-import { parseMoneyInput } from "../lib/format";
-import {
-  computeMinSharesOut,
-  computeMinUsdcOut,
-  fetchFreshVaultState,
-} from "./useVaultState";
+import { moneyToStroops, parseMoneyInput } from "../lib/format";
 import { useActivityStore } from "../store/activity";
 import {
   isRebuildableError,
@@ -28,33 +27,15 @@ import {
   type TransactionReviewRequest,
 } from "../store/transactionReview";
 
-/**
- * Live vault totals for pricing a slippage floor, falling back to the cached
- * read when the fresh one fails. Returns undefined when neither is available,
- * which callers must treat as "no floor can be priced" rather than submitting
- * an unprotected transaction.
- */
-async function resolveVaultState(
-  queryClient: QueryClient
-): Promise<VaultState | undefined> {
-  try {
-    const fresh = await fetchFreshVaultState();
-    queryClient.setQueryData(["vault-state"], fresh);
-    return fresh;
-  } catch (err) {
-    console.warn("[vault-actions] fresh vault state read failed", err);
-  }
-  return queryClient.getQueryData<VaultState>(["vault-state"]);
-}
-
-/**
- * The position's on-chain cost basis, which the vault needs to work out the
- * performance fee. `deposited` is the position's current value and `earned`
- * the yield above that basis, so the basis is their difference.
- */
-function estimatePrincipal(position: ApiPosition | undefined): number {
-  if (!position) return 0;
-  return Math.max(0, position.deposited - position.earned);
+async function fetchQuote(
+  queryClient: ReturnType<typeof useQueryClient>,
+  request: TransactionQuoteRequest
+) {
+  return queryClient.fetchQuery({
+    queryKey: transactionQuoteQueryKey(request),
+    queryFn: () => api.quote(request),
+    staleTime: 0,
+  });
 }
 
 // How many times one action rebuilds an expired, stale or underpriced
@@ -117,7 +98,6 @@ export function useVaultActions() {
     amount: string,
     vaultId: string,
     asset: string,
-    minSharesOut?: string,
     riskAcknowledged?: boolean
   ): Promise<boolean> {
     if (!riskAcknowledged) return false;
@@ -151,24 +131,14 @@ export function useVaultActions() {
       const depositedBefore = matchedBefore?.deposited ?? 0;
       const depositAmount = parseFloat(canonicalAmount);
 
-      // Price the floor before anything that costs a signature, so a vault
-      // state outage fails the deposit outright instead of leaving it to
-      // submit unprotected. Prefer an explicit floor (tests / callers), then
-      // live vault totals rather than the cached position share price, which
-      // lags yield accrual and understates the floor.
-      let resolvedMinSharesOut = minSharesOut;
-      if (resolvedMinSharesOut === undefined) {
-        const state = await resolveVaultState(queryClient);
-        if (!state) {
-          push("error", t("vaultActions.vaultStateUnavailable"));
-          return false;
-        }
-        resolvedMinSharesOut = computeMinSharesOut(
-          parseFloat(canonicalAmount),
-          state.totalAssets,
-          state.totalShares
-        );
-      }
+      const quoteRequest: TransactionQuoteRequest = {
+        action: "deposit",
+        walletAddress: publicKey,
+        vaultId,
+        amount: canonicalAmount,
+        slippageBps: DEFAULT_SLIPPAGE_BPS,
+      };
+      const initialQuote = await fetchQuote(queryClient, quoteRequest);
 
       // Establish any missing trustline(s) first, silently, before the user
       // has any reason to expect more than one signature — same one-click,
@@ -216,7 +186,7 @@ export function useVaultActions() {
             walletAddress: publicKey,
             vaultId,
             amount: canonicalAmount,
-            min_shares_out: resolvedMinSharesOut,
+            min_shares_out: quote.recommendedMinimum,
             riskAcknowledged: true,
           }),
         describeError: (err) =>
@@ -322,7 +292,6 @@ export function useVaultActions() {
     shares: string,
     vaultId: string,
     asset: string,
-    minUsdcOut?: string,
     mode: "shares" | "usdc" = "shares"
   ): Promise<boolean> {
     if (!publicKey || !passphrase) return false;
@@ -354,25 +323,16 @@ export function useVaultActions() {
       const sharesBefore = matchedBefore?.shares ?? Infinity;
       let withdrawnShares = parseFloat(canonicalShares);
 
-      // Price the floor from live vault totals, net of the performance fee the
-      // vault charges before it enforces the floor. Failing to price one must
-      // not submit the withdrawal unprotected, since bounding the cost of a
-      // ratio shift is the whole point of the floor.
-      let resolvedMinUsdcOut = minUsdcOut;
-      if (!exactUsdc && resolvedMinUsdcOut === undefined) {
-        const state = await resolveVaultState(queryClient);
-        if (!state) {
-          push("error", t("vaultActions.vaultStateUnavailable"));
-          return false;
-        }
-        resolvedMinUsdcOut = computeMinUsdcOut({
-          shares: parseFloat(canonicalShares),
-          totalAssets: state.totalAssets,
-          totalShares: state.totalShares,
-          principal: estimatePrincipal(matchedBefore),
-          positionShares: matchedBefore?.shares ?? 0,
-        });
-      }
+      const quoteRequest: TransactionQuoteRequest = {
+        action: exactUsdc ? "withdraw_assets" : "withdraw",
+        walletAddress: publicKey,
+        vaultId,
+        ...(exactUsdc
+          ? { assets: canonicalShares }
+          : { shares: canonicalShares }),
+        slippageBps: DEFAULT_SLIPPAGE_BPS,
+      };
+      const initialQuote = await fetchQuote(queryClient, quoteRequest);
 
       // Simulate and show the result before the wallet is asked to sign.
       const submitted = await reviewAndSubmit({
@@ -384,12 +344,16 @@ export function useVaultActions() {
         }),
         prepare: async () => {
           if (!exactUsdc) {
-            return api.buildWithdraw({
+            const built = await api.buildWithdraw({
               walletAddress: publicKey,
               vaultId,
               shares: canonicalShares,
-              min_usdc_out: resolvedMinUsdcOut,
+              min_usdc_out: quote.recommendedMinimum,
             });
+            return { status: "ready", quote, built };
+          }
+          if (!quote.recommendedMaximum || !quote.expectedShares) {
+            throw new Error("Exact withdrawal quote did not return its share cap");
           }
           // Quote first, so the review can show the shares that will burn and
           // the transaction carries a cap on them. A rebuild quotes again.
@@ -406,9 +370,13 @@ export function useVaultActions() {
           });
           withdrawnShares = parseFloat(quote.expectedShares);
           return {
-            ...built,
-            sharesToBurn: quote.expectedShares,
-            maxSharesIn: quote.recommendedMaximum,
+            status: "ready",
+            quote,
+            built: {
+              ...built,
+              sharesToBurn: quote.expectedShares,
+              maxSharesIn: quote.recommendedMaximum,
+            },
           };
         },
         describeError: (err) =>

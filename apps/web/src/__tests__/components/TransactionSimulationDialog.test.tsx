@@ -8,12 +8,31 @@ import {
 } from "../../store/transactionReview";
 
 const mockLanguage = vi.hoisted(() => ({ value: "en" }));
+const quote = vi.hoisted(() => ({
+  action: "deposit" as const,
+  expectedShares: "9.5",
+  grossAssets: "10",
+  performanceFee: "0",
+  treasuryShares: "0",
+  availableLiquidity: null,
+  depositCapHeadroom: "100",
+  maxWithdrawable: null,
+  isLiquidityExceeded: false,
+  networkFee: null,
+  recommendedMinimum: "9.4",
+  slippageBps: 50,
+  ledger: 123,
+}));
 
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({
     t: (key: string) => key,
     i18n: { language: mockLanguage.value },
   }),
+}));
+
+vi.mock("../../hooks/useTransactionQuote", () => ({
+  useTransactionQuote: () => ({ data: quote }),
 }));
 
 const BUILT: BuiltTransaction = {
@@ -26,13 +45,34 @@ const store = () => useTransactionReviewStore.getState();
 
 function open(
   operation: "deposit" | "withdraw" | "withdraw_assets",
-  prepare: () => Promise<BuiltTransaction>
+  prepare: (slippageBps: number) => Promise<BuiltTransaction>
 ) {
   let outcome!: Promise<TransactionReviewOutcome>;
   act(() => {
     outcome = store().review(
-      { operation, amount: "10", asset: "USDC", minimumReceived: "9.4" },
-      prepare,
+      {
+        operation,
+        amount: "10",
+        asset: "USDC",
+        minimumReceived: "9.4",
+        slippageBps: 50,
+        quoteRequest: {
+          action: operation,
+          walletAddress: "GTEST",
+          vaultId: "vault",
+          ...(operation === "deposit"
+            ? { amount: "10" }
+            : operation === "withdraw_assets"
+              ? { assets: "10" }
+              : { shares: "10" }),
+          slippageBps: 50,
+        },
+      },
+      async (slippageBps) => ({
+        status: "ready",
+        quote,
+        built: await prepare(slippageBps),
+      }),
       (err) => (err instanceof Error ? err.message : "failed")
     );
   });
@@ -71,6 +111,11 @@ describe("TransactionSimulationDialog", () => {
       "vaultPanel.simulation.expectedShares"
     );
     expect(dialog.textContent).toContain("9.5 mUSDC");
+    expect(dialog.textContent).toContain("vaultPanel.simulation.gross");
+    expect(dialog.textContent).toContain(
+      "vaultPanel.simulation.performanceFee"
+    );
+    expect(dialog.textContent).toContain("vaultPanel.simulation.slippage");
     expect(dialog.textContent).toContain("0.0125 XLM");
     expect(dialog.textContent).toContain("9.4 mUSDC");
     expect(dialog.textContent).not.toContain("XDR");
@@ -84,7 +129,7 @@ describe("TransactionSimulationDialog", () => {
     expect(dialog.textContent).toContain("vaultPanel.simulation.withdraw");
     expect(dialog.textContent).toContain("10 mUSDC");
     expect(dialog.textContent).toContain(
-      "vaultPanel.simulation.expectedPayout"
+      "vaultPanel.simulation.net"
     );
     expect(dialog.textContent).toContain("4.95 USDC");
   });
@@ -102,14 +147,14 @@ describe("TransactionSimulationDialog", () => {
     expect(dialog.textContent).toContain("vaultPanel.simulation.withdraw");
     expect(dialog.textContent).toContain("10 USDC");
     expect(dialog.textContent).toContain(
-      "vaultPanel.simulation.expectedPayout"
+      "vaultPanel.simulation.net"
     );
     expect(dialog.textContent).toContain("10 USDC");
     expect(dialog.textContent).toContain("vaultPanel.simulation.sharesToBurn");
     expect(dialog.textContent).toContain("9.6 mUSDC");
     expect(dialog.textContent).toContain("vaultPanel.simulation.maximumShares");
     expect(dialog.textContent).toContain("9.648 mUSDC");
-    expect(dialog.textContent).not.toContain(
+    expect(dialog.textContent).toContain(
       "vaultPanel.simulation.minimumReceived"
     );
   });
@@ -121,6 +166,25 @@ describe("TransactionSimulationDialog", () => {
 
     const dialog = await screen.findByTestId("transaction-simulation-dialog");
     expect(dialog.textContent).toContain("9,5");
+  });
+
+  it("re-quotes when the user selects a slippage preset", async () => {
+    render(<TransactionSimulationDialog />);
+    const prepare = vi.fn(async () => BUILT);
+    const outcome = open("deposit", prepare);
+    await screen.findByTestId("simulation-confirm");
+
+    expect(
+      screen.getByTestId("simulation-slippage-50").getAttribute("aria-pressed")
+    ).toBe("true");
+    fireEvent.click(screen.getByTestId("simulation-slippage-100"));
+
+    await vi.waitFor(() =>
+      expect(store().request?.slippageBps).toBe(100)
+    );
+    expect(prepare).toHaveBeenLastCalledWith(100);
+    act(() => store().cancel());
+    await expect(outcome).resolves.toMatchObject({ xdr: null });
   });
 
   it("falls back to the raw value when a stroop amount is not numeric", async () => {

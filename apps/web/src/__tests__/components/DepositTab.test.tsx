@@ -2,11 +2,20 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, fireEvent } from "@testing-library/react";
 import { DepositTab } from "../../components/dashboard/DepositTab";
 
+const quoteState = vi.hoisted(() => ({
+  data: undefined as { depositCapHeadroom: string | null } | undefined,
+  isFetching: false,
+}));
+
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({
     t: (key: string) => key,
     i18n: { language: "en" },
   }),
+}));
+
+vi.mock("../../hooks/useTransactionQuote", () => ({
+  useTransactionQuote: () => quoteState,
 }));
 
 const VAULT = {
@@ -43,6 +52,7 @@ function renderDepositTab(
 
 beforeEach(() => {
   vi.clearAllMocks();
+  quoteState.data = undefined;
 });
 
 describe("DepositTab", () => {
@@ -57,6 +67,15 @@ describe("DepositTab", () => {
 
     expect(screen.getByTestId("vault-deposit-submit")).toBeDefined();
     expect(screen.getByText("vaultPanel.deposit")).toBeDefined();
+  });
+
+  it("shows the contract-quoted deposit cap headroom", () => {
+    quoteState.data = { depositCapHeadroom: "12" };
+    renderDepositTab();
+
+    expect(screen.getByTestId("deposit-cap-headroom").textContent).toContain(
+      "12 USDC"
+    );
   });
 
   it("calls onSubmit when the deposit button is clicked", () => {

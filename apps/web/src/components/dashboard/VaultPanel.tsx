@@ -21,7 +21,11 @@ import { RiskDisclosureModal } from "../onboarding/RiskDisclosureModal";
 import { PairingDialog } from "../onboarding/PairingDialog";
 import { useTranslation } from "react-i18next";
 import { PROTOCOL_LABEL } from "../../lib/protocolLabels";
-import { formatApy, parseMoneyInput } from "../../lib/format";
+import {
+  formatApy,
+  moneyToStroops,
+  parseMoneyInput,
+} from "../../lib/format";
 import { DataFreshness } from "../ui/DataFreshness";
 import { Notice } from "../ui/Notice";
 import { ApyDial } from "../ui/ApyDial";
@@ -178,15 +182,12 @@ export function VaultPanel() {
   }
 
   async function executeDeposit(vault: NonNullable<typeof bestVault>) {
-    // Slippage floors are computed in useVaultActions from a fresh on-chain
-    // vault state read at tx-build time. Do not derive them from cached
-    // position.deposited / position.shares — that share price can lag yield
-    // accrual and cause unnecessary SlippageExceeded reverts.
+    // The transaction action uses the server quote, not the cached position
+    // share price, to set its minimum output.
     const ok = await deposit(
       amount,
       vault.id,
       vault.asset,
-      undefined,
       hasAcceptedRiskDisclosure()
     );
     if (ok) {
@@ -206,7 +207,10 @@ export function VaultPanel() {
     if (
       canonicalAmount === null ||
       canonicalAmount === "" ||
-      Number(canonicalAmount) > (mode === "usdc" ? held.deposited : held.shares)
+      moneyToStroops(canonicalAmount) >
+        moneyToStroops(
+          (mode === "usdc" ? held.deposited : held.shares).toFixed(7)
+        )
     ) {
       return;
     }
@@ -214,13 +218,13 @@ export function VaultPanel() {
     // a full exit burns every share and leaves no dust behind.
     const isFullExit =
       mode === "usdc" &&
-      Number(canonicalAmount) >= Number(held.deposited.toFixed(7));
+      moneyToStroops(canonicalAmount) >=
+        moneyToStroops(held.deposited.toFixed(7));
     const ok = isFullExit
       ? await withdraw(
           held.shares.toFixed(7),
           vault.id,
           vault.asset,
-          undefined,
           "shares"
         )
       : mode === "usdc"
@@ -228,10 +232,9 @@ export function VaultPanel() {
             canonicalAmount,
             vault.id,
             vault.asset,
-            undefined,
             "usdc"
           )
-        : await withdraw(canonicalAmount, vault.id, vault.asset, undefined);
+        : await withdraw(canonicalAmount, vault.id, vault.asset);
     if (ok) {
       setWithdrawAmounts((prev) => ({ ...prev, [held.vaultId]: "" }));
       refetchBalance();
@@ -250,7 +253,6 @@ export function VaultPanel() {
         activity.amount,
         activity.vaultId,
         activity.asset,
-        undefined,
         hasAcceptedRiskDisclosure()
       );
     } else if (heldPositions.some((p) => p.vaultId === activity.vaultId)) {
@@ -263,7 +265,6 @@ export function VaultPanel() {
           activity.amount,
           activity.vaultId,
           activity.asset,
-          undefined,
           "usdc"
         );
       }

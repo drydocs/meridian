@@ -2,19 +2,48 @@ import { describe, it, expect, vi, afterEach } from "vitest";
 import {
   useTransactionReviewStore,
   type BuiltTransaction,
+  type ReviewPreparation,
 } from "../../store/transactionReview";
+import type { TransactionQuote } from "../../lib/api";
 
 const REQUEST = {
   operation: "deposit",
   amount: "10",
   asset: "USDC",
   minimumReceived: "9.5",
+  slippageBps: 50,
+  quoteRequest: {
+    action: "deposit",
+    walletAddress: "GTEST",
+    vaultId: "vault",
+    amount: "10",
+    slippageBps: 50,
+  },
 } as const;
 
 const built = (xdr: string): BuiltTransaction => ({
   xdr,
   fee: "100",
   simulationResult: "95000000",
+});
+const quote: TransactionQuote = {
+  action: "deposit",
+  grossAssets: "10",
+  performanceFee: "0",
+  treasuryShares: "0",
+  availableLiquidity: null,
+  depositCapHeadroom: null,
+  maxWithdrawable: null,
+  isLiquidityExceeded: false,
+  networkFee: null,
+  ledger: 1,
+  recommendedMinimum: "9.5",
+  slippageBps: 50,
+};
+const ready = (transaction: BuiltTransaction): ReviewPreparation => ({
+  status: "ready",
+  quote,
+  built: transaction,
 });
 
 const state = () => useTransactionReviewStore.getState();
@@ -27,7 +56,7 @@ describe("useTransactionReviewStore", () => {
   it("resolves with the XDR once the simulated transaction is confirmed", async () => {
     const outcome = state().review(
       REQUEST,
-      async () => built("XDR"),
+      async () => ready(built("XDR")),
       describeError
     );
     expect(state().status).toBe("preparing");
@@ -40,17 +69,17 @@ describe("useTransactionReviewStore", () => {
   });
 
   it("does not confirm before the simulation is ready", async () => {
-    let finish!: (tx: BuiltTransaction) => void;
+    let finish!: (result: ReviewPreparation) => void;
     const outcome = state().review(
       REQUEST,
-      () => new Promise<BuiltTransaction>((resolve) => (finish = resolve)),
+      () => new Promise<ReviewPreparation>((resolve) => (finish = resolve)),
       describeError
     );
 
     state().confirm();
     expect(state().request).not.toBeNull();
 
-    finish(built("XDR"));
+    finish(ready(built("XDR")));
     await vi.waitFor(() => expect(state().status).toBe("ready"));
     state().cancel();
     await expect(outcome).resolves.toEqual({ xdr: null, error: null });
@@ -77,9 +106,11 @@ describe("useTransactionReviewStore", () => {
 
   it("simulates again on retry and shows the new result", async () => {
     const prepare = vi
-      .fn<() => Promise<BuiltTransaction>>()
+      .fn<() => Promise<ReviewPreparation>>()
       .mockRejectedValueOnce(new Error("boom"))
-      .mockResolvedValueOnce({ ...built("XDR_2"), simulationResult: "1" });
+      .mockResolvedValueOnce(
+        ready({ ...built("XDR_2"), simulationResult: "1" })
+      );
     const outcome = state().review(REQUEST, prepare, describeError);
     await vi.waitFor(() => expect(state().status).toBe("failed"));
 
@@ -93,7 +124,7 @@ describe("useTransactionReviewStore", () => {
   });
 
   it("ignores retry unless the simulation failed", async () => {
-    const prepare = vi.fn(async () => built("XDR"));
+    const prepare = vi.fn(async () => ready(built("XDR")));
     void state().review(REQUEST, prepare, describeError);
     await vi.waitFor(() => expect(state().status).toBe("ready"));
 
@@ -105,12 +136,12 @@ describe("useTransactionReviewStore", () => {
   it("treats a review replaced by a newer one as cancelled", async () => {
     const first = state().review(
       REQUEST,
-      async () => built("FIRST"),
+      async () => ready(built("FIRST")),
       describeError
     );
     const second = state().review(
       { ...REQUEST, amount: "20" },
-      async () => built("SECOND"),
+      async () => ready(built("SECOND")),
       describeError
     );
 
@@ -122,11 +153,11 @@ describe("useTransactionReviewStore", () => {
   });
 
   it("drops the result of a simulation that was superseded by a retry", async () => {
-    const resolvers: Array<(tx: BuiltTransaction) => void> = [];
+    const resolvers: Array<(result: ReviewPreparation) => void> = [];
     const rejecters: Array<(err: Error) => void> = [];
     const prepare = vi.fn(
       () =>
-        new Promise<BuiltTransaction>((resolve, reject) => {
+        new Promise<ReviewPreparation>((resolve, reject) => {
           resolvers.push(resolve);
           rejecters.push(reject);
         })
@@ -138,20 +169,20 @@ describe("useTransactionReviewStore", () => {
     expect(state().status).toBe("preparing");
 
     // A late result from the first attempt must not overwrite the second.
-    resolvers[0]!(built("STALE"));
+    resolvers[0]!(ready(built("STALE")));
     await Promise.resolve();
     expect(state().status).toBe("preparing");
 
-    resolvers[1]!(built("FRESH"));
+    resolvers[1]!(ready(built("FRESH")));
     await vi.waitFor(() => expect(state().built?.xdr).toBe("FRESH"));
   });
 
   it("drops a failure from a simulation that was superseded by a retry", async () => {
     const rejecters: Array<(err: Error) => void> = [];
-    const resolvers: Array<(tx: BuiltTransaction) => void> = [];
+    const resolvers: Array<(result: ReviewPreparation) => void> = [];
     const prepare = vi.fn(
       () =>
-        new Promise<BuiltTransaction>((resolve, reject) => {
+        new Promise<ReviewPreparation>((resolve, reject) => {
           resolvers.push(resolve);
           rejecters.push(reject);
         })
@@ -164,7 +195,7 @@ describe("useTransactionReviewStore", () => {
     rejecters[0]!(new Error("late failure"));
     await Promise.resolve();
     expect(state().status).toBe("preparing");
-    resolvers[1]!(built("FRESH"));
+    resolvers[1]!(ready(built("FRESH")));
     await vi.waitFor(() => expect(state().status).toBe("ready"));
   });
 

@@ -46,6 +46,9 @@ vi.mock("../../hooks/usePositions", () => ({ usePositions: vi.fn() }));
 vi.mock("../../hooks/useVaultActions", () => ({ useVaultActions: vi.fn() }));
 vi.mock("../../hooks/useWalletConnect", () => ({ useWalletConnect: vi.fn() }));
 vi.mock("../../hooks/useUsdcBalance", () => ({ useUsdcBalance: vi.fn() }));
+vi.mock("../../hooks/useTransactionQuote", () => ({
+  useTransactionQuote: () => ({ data: undefined, isFetching: false }),
+}));
 
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({

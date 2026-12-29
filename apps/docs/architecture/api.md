@@ -272,11 +272,12 @@ Prices a deposit or withdrawal without building a transaction.
   "action": "deposit",
   "walletAddress": "G...",
   "vaultId": "blend-usdc-variable",
-  "amount": "100.00"
+  "amount": "100.00",
+  "slippageBps": 50
 }
 ```
 
-`action` is `deposit`, `withdraw` or `withdraw_assets`. A deposit requires `amount`, a withdrawal requires `shares`, and a `withdraw_assets` quote requires `assets`, the exact USDC to receive. Missing or malformed fields return `400`.
+`action` is `deposit`, `withdraw` or `withdraw_assets`. A deposit requires `amount`, a withdrawal requires `shares`, and a `withdraw_assets` quote requires `assets`, the exact USDC to receive. Optional `slippageBps` must be an integer from 0 to 500; when omitted it defaults to 50. Missing or malformed fields return `400`.
 
 **Response**
 
@@ -286,12 +287,19 @@ Prices a deposit or withdrawal without building a transaction.
   "expectedShares": "98.5",
   "recommendedMinimum": "98.0075",
   "slippageBps": 50,
-  "fee": "0",
+  "grossAssets": "100",
+  "performanceFee": "0",
+  "treasuryShares": "0",
+  "availableLiquidity": null,
+  "depositCapHeadroom": null,
+  "maxWithdrawable": null,
+  "isLiquidityExceeded": false,
+  "networkFee": null,
   "ledger": 123456
 }
 ```
 
-A withdrawal returns `expectedAssets` in place of `expectedShares`, and `fee` is the performance fee in USDC. A `withdraw_assets` quote returns both: `expectedShares` is what the vault will burn, read from a simulation that caps the burn at the wallet's whole balance, `recommendedMinimum` is `assets` less 1 stroop, and `recommendedMaximum` is the share cap the withdraw route applies by default, `expectedShares` plus `slippageBps` rounded up and capped at the balance. Its `fee` is `"0"`. `recommendedMinimum` is the expected output reduced by `slippageBps`. A paused vault returns `400` for deposits. The quote is a simulation at the reported `ledger`, so it can differ from the executed result.
+A withdrawal returns `expectedAssets` in place of `expectedShares`, plus the contract's `grossAssets`, `performanceFee`, and `treasuryShares`. `availableLiquidity` is the current adapter liquidity and `maxWithdrawable` is the lesser of the whole position's gross value and that liquidity. A `withdraw_assets` request above available liquidity returns `isLiquidityExceeded: true` before simulating a transaction; its gross amount and fee fields are `null` because no executable quote exists. Other quotes return `isLiquidityExceeded: false` unless a share withdrawal's gross amount exceeds available liquidity. A `withdraw_assets` quote returns both expected values: `expectedShares` is what the vault will burn, read from a simulation that caps the burn at the wallet's whole balance; `recommendedMinimum` is `assets` less 1 stroop; and `recommendedMaximum` is the share cap the withdraw route applies by default, `expectedShares` plus `slippageBps` rounded up and capped at the balance. For deposits, `depositCapHeadroom` is the remaining total-assets cap, or `null` when uncapped; it is `null` for withdrawals. Liquidity and max-withdrawable fields are `null` for deposits. `networkFee` is `null` because a quote does not build a transaction. The quote is a simulation at the reported `ledger`, so it can differ from the executed result.
 
 ### `POST /api/v1/tx/add-trustline`
 
