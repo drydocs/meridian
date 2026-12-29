@@ -6,6 +6,7 @@ import {
 } from "../lib/risk-format";
 import type { MetricResult, RunRiskMetrics } from "../lib/risk-series";
 import type { RunRecord } from "../lib/run-history";
+import { scenarioStrategyLabel } from "../lib/scenario-form";
 
 interface RiskRowProps {
   readonly id: string;
@@ -108,11 +109,11 @@ export function ComparisonView({
         <div className="panel comparison" data-testid="comparison-runs">
           {records.map((record) => (
             <article className="comparison-run" key={record.id}>
-              <h3>
-                {record.scenario.strategy.id}@{record.scenario.strategy.version}
-              </h3>
+              <h3>{scenarioStrategyLabel(record.scenario)}</h3>
               <p data-testid="comparison-params">
-                {describeParams(record.scenario.strategy.params)}
+                {record.scenario.strategy
+                  ? describeParams(record.scenario.strategy.params)
+                  : "Parameters set per composition member"}
               </p>
               <p>
                 {record.scenario.window.start} to {record.scenario.window.end}

@@ -5,7 +5,12 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
 import type { RawSelfRepayingLoanConfig } from "./config";
+import { serializeComposedAttribution } from "./composition/backtest-runner";
 import { Decimal } from "./decimal";
+import { executeScenario } from "./execute-scenario";
+import type { HistoricalRow } from "./historical-loader";
+import { scenarioClock } from "./regime-scenarios";
+import { parseScenario } from "./scenario";
 import {
   SelfRepayingLoanStrategy,
   type SelfRepayingLoanState,
@@ -161,5 +166,104 @@ describe("Golden Scenario Determinism", () => {
     ) as RunSnapshot[];
 
     expect(actualSnapshots).toEqual(expectedSnapshots);
+  });
+
+  const composedGoldenPath = path.join(
+    currentDir,
+    "../test-fixtures/composed-scenario-golden.json"
+  );
+
+  it("matches the recorded attribution for a fixed composed scenario", async () => {
+    const scenario = parseScenario({
+      schemaVersion: 3,
+      window: {
+        start: "2024-01-01T00:00:00Z",
+        end: "2024-01-01T04:00:00Z",
+        step: "PT1H",
+      },
+      assets: ["USDC", "EURC"],
+      source: { price: "horizon", rate: "blend" },
+      costs: { swapFeeRate: "0.001", networkFee: "0" },
+      startingCapital: "10000",
+      composition: {
+        members: [
+          {
+            id: "usdc-sleeve",
+            strategy: {
+              id: "buy-and-hold",
+              version: "1.0.0",
+              params: { asset: "USDC" },
+            },
+            allocation: "0.6",
+          },
+          {
+            id: "eurc-sleeve",
+            strategy: {
+              id: "buy-and-hold",
+              version: "1.0.0",
+              params: { asset: "EURC" },
+            },
+            allocation: "0.4",
+          },
+        ],
+      },
+      seed: "composed-golden-v3",
+    });
+
+    const clock = scenarioClock(scenario);
+    const usdcPrices = ["1.00", "1.00", "1.00", "1.00", "1.00"];
+    const eurcPrices = ["1.08", "1.09", "1.10", "1.11", "1.12"];
+    const historicalData: HistoricalRow[] = [];
+    for (let i = 0; i <= clock.stepCount; i += 1) {
+      const timestamp = clock.timestampAt(i);
+      historicalData.push(
+        { asset: "USDC", timestamp, price: usdcPrices[i]!, kind: "price" },
+        { asset: "EURC", timestamp, price: eurcPrices[i]!, kind: "price" },
+        { asset: "blend", timestamp, rate: "0.05", kind: "rate" }
+      );
+    }
+
+    const outcome = await executeScenario(scenario, {
+      clock,
+      historicalData,
+      defiLlamaPools: [],
+    });
+    expect(outcome.ok).toBe(true);
+    if (!outcome.ok) throw new Error(outcome.error.message);
+    expect(outcome.value.attribution).toBeDefined();
+
+    const actual = {
+      finalValue: outcome.value.result.finalValue.toString(),
+      totalFees: outcome.value.result.totalFees.toString(),
+      attribution: JSON.parse(
+        serializeComposedAttribution(outcome.value.attribution!)
+      ) as unknown,
+    };
+
+    if (process.env.UPDATE_GOLDEN === "true") {
+      if (process.env.CI) {
+        throw new Error(
+          "Refusing to regenerate the golden fixture under CI. Run UPDATE_GOLDEN=true locally and review the diff before committing it."
+        );
+      }
+
+      fs.mkdirSync(path.dirname(composedGoldenPath), { recursive: true });
+      fs.writeFileSync(
+        composedGoldenPath,
+        JSON.stringify(actual, null, 2) + "\n",
+        "utf-8"
+      );
+    }
+
+    expect(
+      fs.existsSync(composedGoldenPath),
+      `Golden fixture file missing at ${composedGoldenPath}. To generate intentionally, run UPDATE_GOLDEN=true pnpm test.`
+    ).toBe(true);
+
+    const expected = JSON.parse(
+      fs.readFileSync(composedGoldenPath, "utf-8")
+    ) as unknown;
+
+    expect(actual).toEqual(expected);
   });
 });

@@ -29,11 +29,20 @@ interface ScannerStrategy {
   readonly buildParams: StrategyParamBuilder;
 }
 
+function singleStrategyParams(
+  scenario: Scenario
+): Readonly<Record<string, string>> {
+  if (scenario.strategy === undefined) {
+    throw new Error("The opportunity scanner needs a single-strategy scenario");
+  }
+  return scenario.strategy.params;
+}
+
 const PARAM_BUILDERS: Readonly<Record<string, StrategyParamBuilder>> = {
   [BUY_AND_HOLD_ID]: (scenario) => ({
     asset: scenario.assets[0] ?? "",
   }),
-  [DELTA_NEUTRAL_ID]: (scenario) => scenario.strategy.params,
+  [DELTA_NEUTRAL_ID]: singleStrategyParams,
 };
 
 const SUPPORTED_STRATEGIES: readonly ScannerStrategy[] =
@@ -143,7 +152,7 @@ function executeOpportunitySpec(
     const resolved = resolveStrategy(
       BUY_AND_HOLD_ID,
       spec.strategyVersion,
-      scenario.strategy.params,
+      singleStrategyParams(scenario),
       { priceFeed: prices }
     );
     return runBacktest({
@@ -156,7 +165,7 @@ function executeOpportunitySpec(
     const resolved = resolveStrategy(
       DELTA_NEUTRAL_ID,
       spec.strategyVersion,
-      scenario.strategy.params,
+      singleStrategyParams(scenario),
       { priceFeed: prices }
     );
     return runBacktest({

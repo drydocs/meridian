@@ -61,6 +61,7 @@ const PARAM = REGIME_PARAM_KEYS;
 
 /** Returns true when `scenario` carries synthetic regime parameters. */
 export function isRegimeScenario(scenario: Scenario): boolean {
+  if (!scenario.strategy) return false;
   return Object.prototype.hasOwnProperty.call(
     scenario.strategy.params,
     REGIME_PARAM_KEYS.regime
@@ -191,7 +192,7 @@ export function buildRegimeScenario(
 }
 
 function param(scenario: Scenario, key: string): string {
-  const value = scenario.strategy.params[key];
+  const value = scenario.strategy?.params[key];
   if (value === undefined) {
     throw new Error(`scenario strategy.params is missing "${key}"`);
   }
@@ -267,7 +268,7 @@ export function scenarioDeltaNeutralConfig(
   hedgeFeed?: PriceFeed
 ): DeltaNeutralConfig {
   return {
-    id: `${scenario.strategy.id}:${param(scenario, PARAM.regime)}`,
+    id: `${scenario.strategy?.id ?? "composed"}:${param(scenario, PARAM.regime)}`,
     asset: scenarioAsset(scenario),
     targetLeverage: FixedPointDecimal.fromString(
       param(scenario, PARAM.targetLeverage)

@@ -110,14 +110,86 @@ describe("run history storage", () => {
 
     expect(loaded.dropped).toBe(false);
     expect(loaded.records).toHaveLength(1);
-    expect(loaded.records[0]?.scenario.strategy.id).toBe(
-      record.scenario.strategy.id
+    expect(loaded.records[0]?.scenario.strategy?.id).toBe(
+      record.scenario.strategy?.id
     );
     expect(loaded.records[0]?.result.finalValue.toString()).toBe("110");
     expect(loaded.records[0]?.result.snapshots[1]?.value.toString()).toBe(
       "110"
     );
     expect(loaded.records[0]?.riskMetrics).toEqual(record.riskMetrics);
+  });
+
+  it("preserves composed attribution across save and reload", () => {
+    const baseRun = makeRun("110");
+    const runWithAttribution: ScenarioRun = {
+      ...baseRun,
+      attribution: {
+        totalPnl: FixedPointDecimal.fromString("10"),
+        totalFees: FixedPointDecimal.fromString("0.5"),
+        members: [
+          {
+            id: "alpha",
+            initialCapital: FixedPointDecimal.fromString("60"),
+            snapshots: [
+              {
+                index: 0,
+                timestamp: 1704067200000,
+                value: FixedPointDecimal.fromString("60"),
+                pnl: FixedPointDecimal.fromString("0"),
+              },
+              {
+                index: 1,
+                timestamp: 1704070800000,
+                value: FixedPointDecimal.fromString("66"),
+                pnl: FixedPointDecimal.fromString("6"),
+              },
+            ],
+            finalValue: FixedPointDecimal.fromString("66"),
+            pnlContribution: FixedPointDecimal.fromString("6"),
+            totalFees: FixedPointDecimal.fromString("0.3"),
+          },
+          {
+            id: "beta",
+            initialCapital: FixedPointDecimal.fromString("40"),
+            snapshots: [
+              {
+                index: 0,
+                timestamp: 1704067200000,
+                value: FixedPointDecimal.fromString("40"),
+                pnl: FixedPointDecimal.fromString("0"),
+              },
+              {
+                index: 1,
+                timestamp: 1704070800000,
+                value: FixedPointDecimal.fromString("44"),
+                pnl: FixedPointDecimal.fromString("4"),
+              },
+            ],
+            finalValue: FixedPointDecimal.fromString("44"),
+            pnlContribution: FixedPointDecimal.fromString("4"),
+            totalFees: FixedPointDecimal.fromString("0.2"),
+          },
+        ],
+      },
+    };
+    const record = createRunRecord(
+      runWithAttribution,
+      new Date("2025-01-03T00:00:00.000Z")
+    );
+    saveRunHistory([record]);
+
+    const loaded = loadRunHistory();
+    expect(loaded.dropped).toBe(false);
+    expect(loaded.records).toHaveLength(1);
+    const restored = loaded.records[0]?.attribution;
+    expect(restored).toBeDefined();
+    expect(restored?.totalPnl.toString()).toBe("10");
+    expect(restored?.totalFees.toString()).toBe("0.5");
+    expect(restored?.members).toHaveLength(2);
+    expect(restored?.members[0]?.id).toBe("alpha");
+    expect(restored?.members[0]?.pnlContribution.toString()).toBe("6");
+    expect(restored?.members[1]?.finalValue.toString()).toBe("44");
   });
 
   it("evicts the oldest run when the store exceeds its cap", () => {

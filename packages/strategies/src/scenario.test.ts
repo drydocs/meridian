@@ -76,7 +76,7 @@ describe("ScenarioSchema", () => {
     });
 
     expect(scenario.schemaVersion).toBe(SCENARIO_SCHEMA_VERSION);
-    expect(scenario.strategy.params).toEqual({});
+    expect(scenario.strategy?.params).toEqual({});
   });
 
   it("defaults missing costs to zero and accepts version 1 scenarios", () => {
@@ -384,7 +384,6 @@ describe("ScenarioSchema strictness and required fields", () => {
       "assets",
       "source",
       "startingCapital",
-      "strategy",
       "seed",
     ]) {
       expect(message).toContain(field);
@@ -453,5 +452,121 @@ describe("formatScenarioError", () => {
     expect(result.success).toBe(false);
     if (result.success) throw new Error("expected parse to fail");
     expect(formatScenarioError(result.error)).toContain("(root)");
+  });
+});
+
+describe("Scenario composition (v3)", () => {
+  const { strategy: _unusedStrategy, ...BASE_WITHOUT_STRATEGY } = VALID_INPUT;
+
+  const COMPOSED_INPUT = {
+    ...BASE_WITHOUT_STRATEGY,
+    schemaVersion: 3,
+    assets: ["USDC", "EURC"],
+    composition: {
+      members: [
+        {
+          id: "usdc-core",
+          strategy: {
+            id: "buy-and-hold",
+            version: "1.0.0",
+            params: { asset: "USDC" },
+          },
+          allocation: "0.6",
+        },
+        {
+          id: "eurc-core",
+          strategy: {
+            id: "buy-and-hold",
+            version: "1.0.0",
+            params: { asset: "EURC" },
+          },
+          allocation: "0.4",
+        },
+      ],
+    },
+  };
+
+  it("still parses version 1 and version 2 scenarios", () => {
+    const v1 = parseScenario({ ...VALID_INPUT, schemaVersion: 1 });
+    const v2 = parseScenario({ ...VALID_INPUT, schemaVersion: 2 });
+    expect(v1.schemaVersion).toBe(1);
+    expect(v2.schemaVersion).toBe(2);
+  });
+
+  it("parses a version 3 composed scenario with optional constraints and drift", () => {
+    const parsed = parseScenario({
+      ...COMPOSED_INPUT,
+      composition: {
+        ...COMPOSED_INPUT.composition,
+        constraints: {
+          mode: "clamp",
+          maxMemberWeight: "0.8",
+          maxAggregateExposure: "0.9",
+          maxMemberCount: 4,
+          minCashBuffer: "0.05",
+        },
+        drift: {
+          threshold: "0.05",
+          calendarIntervalMs: 86_400_000,
+        },
+      },
+    });
+    expect(parsed.schemaVersion).toBe(3);
+    expect(parsed.composition?.members).toHaveLength(2);
+    expect(parsed.composition?.constraints?.mode).toBe("clamp");
+    expect(parsed.composition?.drift?.threshold).toBe("0.05");
+  });
+
+  it("rejects allocations that do not sum to 1", () => {
+    const message = failureTextFor({
+      ...COMPOSED_INPUT,
+      composition: {
+        members: [
+          { ...COMPOSED_INPUT.composition.members[0]!, allocation: "0.5" },
+          { ...COMPOSED_INPUT.composition.members[1]!, allocation: "0.3" },
+        ],
+      },
+    });
+    expect(message).toContain("composition.members");
+    expect(message).toContain("sum to 1");
+  });
+
+  it("rejects duplicate member ids", () => {
+    const message = failureTextFor({
+      ...COMPOSED_INPUT,
+      composition: {
+        members: [
+          { ...COMPOSED_INPUT.composition.members[0]!, id: "dup" },
+          { ...COMPOSED_INPUT.composition.members[1]!, id: "dup" },
+        ],
+      },
+    });
+    expect(message).toContain("duplicate member id");
+  });
+
+  it("rejects member ids containing /", () => {
+    const message = failureTextFor({
+      ...COMPOSED_INPUT,
+      composition: {
+        members: [
+          { ...COMPOSED_INPUT.composition.members[0]!, id: "core/usdc" },
+          COMPOSED_INPUT.composition.members[1]!,
+        ],
+      },
+    });
+    expect(message).toContain('must not contain "/"');
+  });
+
+  it("rejects a scenario declaring both strategy and composition", () => {
+    const message = failureTextFor({
+      ...VALID_INPUT,
+      composition: COMPOSED_INPUT.composition,
+    });
+    expect(message).toContain("cannot declare both strategy and composition");
+  });
+
+  it("rejects a scenario declaring neither strategy nor composition", () => {
+    const message = failureTextFor(BASE_WITHOUT_STRATEGY);
+    expect(message).toContain("must declare either strategy or composition");
   });
 });

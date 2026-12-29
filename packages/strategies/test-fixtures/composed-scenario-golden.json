@@ -1,0 +1,88 @@
+{
+  "finalValue": "10127.3609142",
+  "totalFees": "20.0474075",
+  "attribution": {
+    "totalPnl": "127.3609142",
+    "totalFees": "20.0474075",
+    "members": [
+      {
+        "id": "usdc-sleeve",
+        "initialCapital": "6000",
+        "snapshots": [
+          {
+            "index": 0,
+            "timestamp": 1704067200000,
+            "value": "5994.03",
+            "pnl": "-5.97"
+          },
+          {
+            "index": 1,
+            "timestamp": 1704070800000,
+            "value": "5994.0301371",
+            "pnl": "-5.9698629"
+          },
+          {
+            "index": 2,
+            "timestamp": 1704074400000,
+            "value": "5994.0302743",
+            "pnl": "-5.9697257"
+          },
+          {
+            "index": 3,
+            "timestamp": 1704078000000,
+            "value": "5994.0304115",
+            "pnl": "-5.9695885"
+          },
+          {
+            "index": 4,
+            "timestamp": 1704081600000,
+            "value": "5994.0305487",
+            "pnl": "-5.9694513"
+          }
+        ],
+        "finalValue": "5988.0605487",
+        "pnlContribution": "-11.9394513",
+        "totalFees": "11.94"
+      },
+      {
+        "id": "eurc-sleeve",
+        "initialCapital": "4000",
+        "snapshots": [
+          {
+            "index": 0,
+            "timestamp": 1704067200000,
+            "value": "3996.02",
+            "pnl": "-3.98"
+          },
+          {
+            "index": 1,
+            "timestamp": 1704070800000,
+            "value": "4032.8719432",
+            "pnl": "32.8719432"
+          },
+          {
+            "index": 2,
+            "timestamp": 1704074400000,
+            "value": "4069.7238865",
+            "pnl": "69.7238865"
+          },
+          {
+            "index": 3,
+            "timestamp": 1704078000000,
+            "value": "4106.5758297",
+            "pnl": "106.5758297"
+          },
+          {
+            "index": 4,
+            "timestamp": 1704081600000,
+            "value": "4143.427773",
+            "pnl": "143.427773"
+          }
+        ],
+        "finalValue": "4139.3003655",
+        "pnlContribution": "139.3003655",
+        "totalFees": "8.1074075"
+      }
+    ]
+  }
+}

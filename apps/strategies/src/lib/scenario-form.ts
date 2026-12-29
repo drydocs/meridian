@@ -1,13 +1,26 @@
 import {
   BUY_AND_HOLD_ID,
   DELTA_NEUTRAL_ID,
+  FixedPointDecimal,
   MARKET_REGIMES,
   STRATEGY_DEFINITIONS,
+  STROOPS_PER_UNIT,
   buildRegimeScenario,
 } from "@meridian/strategies";
-import type { MarketRegime } from "@meridian/strategies";
+import type { MarketRegime, Scenario } from "@meridian/strategies";
 import { regimeMarket } from "./scenario-run";
 import type { SyntheticMarket } from "./scenario-run";
+
+export type ScenarioMode = "single" | "composition";
+
+export interface CompositionMemberFormValues {
+  readonly id: string;
+  readonly allocation: string;
+  readonly strategyId: string;
+  readonly strategyVersion: string;
+  readonly params: Readonly<Record<string, string>>;
+  readonly paramsText: string;
+}
 
 /** Raw, editable form state. Every field is a string until `parseScenario`. */
 export interface ScenarioFormValues {
@@ -21,12 +34,14 @@ export interface ScenarioFormValues {
   readonly rateSource: string;
   readonly startingCapital: string;
   readonly seed: string;
+  readonly mode: ScenarioMode;
   readonly strategyId: string;
   readonly strategyVersion: string;
   /** Params of a strategy listed in {@link STRATEGY_PARAM_FIELDS}. */
   readonly params: Readonly<Record<string, string>>;
   /** `key=value` lines for a registered strategy without param labels. */
   readonly paramsText: string;
+  readonly members: readonly CompositionMemberFormValues[];
   readonly cashRateAnnual: string;
 }
 
@@ -87,7 +102,7 @@ export function defaultParams(
 ): Record<string, string> {
   if (strategyId === BUY_AND_HOLD_ID) return { asset };
   if (strategyId === DELTA_NEUTRAL_ID) {
-    const params = buildRegimeScenario(regime).strategy.params;
+    const params = buildRegimeScenario(regime).strategy?.params ?? {};
     return {
       asset,
       targetLeverage: params[REGIME_STRATEGY_PARAM.targetLeverage] ?? "",
@@ -116,6 +131,71 @@ export function registeredStrategyIds(): string[] {
   return Array.from(new Set(STRATEGY_DEFINITIONS.map((d) => d.id)));
 }
 
+const NON_NEGATIVE_DECIMAL = /^\d+(?:\.\d{1,7})?$/;
+
+export interface AllocationSumCheck {
+  readonly sum: string | null;
+  readonly valid: boolean;
+}
+
+/**
+ * Computes the exact fixed-point sum of member allocations and whether they
+ * sum to 1. Returns `{ sum: null, valid: false }` if any allocation is not a
+ * valid non-negative 7-decimal string.
+ */
+export function checkAllocationSum(
+  members: readonly CompositionMemberFormValues[]
+): AllocationSumCheck {
+  if (members.length === 0) {
+    return { sum: "0", valid: false };
+  }
+  let total = 0n;
+  for (const member of members) {
+    const raw = member.allocation.trim();
+    if (!NON_NEGATIVE_DECIMAL.test(raw)) {
+      return { sum: null, valid: false };
+    }
+    const stroops = FixedPointDecimal.fromString(raw).toStroops();
+    if (stroops > STROOPS_PER_UNIT) {
+      return { sum: null, valid: false };
+    }
+    total += stroops;
+  }
+  return {
+    sum: FixedPointDecimal.fromStroops(total).toString(),
+    valid: total === STROOPS_PER_UNIT,
+  };
+}
+
+export function defaultMember(
+  index: number,
+  regime: MarketRegime,
+  asset: string,
+  allocation = "0.5",
+  strategyId: string = registeredStrategyIds()[0] ?? ""
+): CompositionMemberFormValues {
+  return {
+    id: `member-${index + 1}`,
+    allocation,
+    strategyId,
+    strategyVersion: registeredVersion(strategyId) ?? "",
+    params: defaultParams(strategyId, regime, asset),
+    paramsText: "",
+  };
+}
+
+/** Human-readable label for a scenario's strategy or composition. */
+export function scenarioStrategyLabel(scenario: Scenario): string {
+  if (scenario.composition) {
+    const count = scenario.composition.members.length;
+    return `composition (${count} ${count === 1 ? "member" : "members"})`;
+  }
+  if (scenario.strategy) {
+    return `${scenario.strategy.id}@${scenario.strategy.version}`;
+  }
+  return "unknown";
+}
+
 /**
  * Form values for a regime preset: the window, asset, capital and seed of the
  * engine's regime scenario, with the strategy taken from the registry.
@@ -136,10 +216,15 @@ export function presetValues(
     rateSource: scenario.source.rate,
     startingCapital: scenario.startingCapital,
     seed: scenario.seed,
+    mode: "single",
     strategyId,
     strategyVersion: registeredVersion(strategyId) ?? "",
     params: defaultParams(strategyId, regime, asset),
     paramsText: "",
+    members: [
+      defaultMember(0, regime, asset, "0.5", strategyId),
+      defaultMember(1, regime, asset, "0.5", strategyId),
+    ],
     cashRateAnnual: DEFAULT_CASH_RATE_ANNUAL,
   };
 }
@@ -157,12 +242,29 @@ export function parseAssetList(value: string): string[] {
     .filter((asset) => asset.length > 0);
 }
 
+function buildStrategyInput(
+  strategyId: string,
+  strategyVersion: string,
+  params: Readonly<Record<string, string>>,
+  paramsText: string
+) {
+  return {
+    id: strategyId.trim(),
+    version: strategyVersion.trim(),
+    params: hasParamFields(strategyId)
+      ? Object.fromEntries(
+          Object.entries(params).map(([key, value]) => [key, value.trim()])
+        )
+      : parseParamLines(paramsText),
+  };
+}
+
 /**
  * The untrusted scenario object handed to `parseScenario`. Nothing is coerced
  * or defaulted here, so the engine's validator sees exactly what was typed.
  */
 export function toScenarioInput(values: ScenarioFormValues): unknown {
-  return {
+  const base = {
     window: {
       start: values.windowStart.trim(),
       end: values.windowEnd.trim(),
@@ -171,19 +273,35 @@ export function toScenarioInput(values: ScenarioFormValues): unknown {
     assets: parseAssetList(values.assets),
     source: { price: values.priceSource, rate: values.rateSource },
     startingCapital: values.startingCapital.trim(),
-    strategy: {
-      id: values.strategyId.trim(),
-      version: values.strategyVersion.trim(),
-      params: hasParamFields(values.strategyId)
-        ? Object.fromEntries(
-            Object.entries(values.params).map(([key, value]) => [
-              key,
-              value.trim(),
-            ])
-          )
-        : parseParamLines(values.paramsText),
-    },
     seed: values.seed,
+  };
+
+  if (values.mode === "composition") {
+    return {
+      ...base,
+      composition: {
+        members: values.members.map((member) => ({
+          id: member.id.trim(),
+          allocation: member.allocation.trim(),
+          strategy: buildStrategyInput(
+            member.strategyId,
+            member.strategyVersion,
+            member.params,
+            member.paramsText
+          ),
+        })),
+      },
+    };
+  }
+
+  return {
+    ...base,
+    strategy: buildStrategyInput(
+      values.strategyId,
+      values.strategyVersion,
+      values.params,
+      values.paramsText
+    ),
   };
 }
 
