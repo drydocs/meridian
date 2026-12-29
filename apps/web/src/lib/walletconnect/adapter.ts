@@ -1,3 +1,4 @@
+import type SignClient from "@walletconnect/sign-client";
 import { APP_NETWORK } from "@meridian/shared";
 import {
   PING_TIMEOUT_MS,
@@ -7,41 +8,15 @@ import {
   type WalletCallOptions,
 } from "../walletErrors";
 import {
+  clearStoredTopic,
   getSignClient,
+  getStoredTopic,
+  isAuthorized as hasLiveSession,
   isWalletConnectConfigured,
-  type WalletConnectSignClient,
+  setStoredTopic,
+  STELLAR_SIGN_METHOD,
 } from "./client";
-import {
-  accountFromSession,
-  chainIdForNetwork,
-  requiredNamespaces,
-} from "./stellar";
-
-export const WALLETCONNECT_SESSION_STORAGE_KEY =
-  "meridian-walletconnect-session";
-
-function readStoredSessionTopic(): string | null {
-  if (typeof window === "undefined") return null;
-  try {
-    return window.localStorage.getItem(WALLETCONNECT_SESSION_STORAGE_KEY);
-  } catch {
-    return null;
-  }
-}
-
-function clearSessionTopic(): void {
-  if (typeof window === "undefined") return;
-  try {
-    window.localStorage.removeItem(WALLETCONNECT_SESSION_STORAGE_KEY);
-  } catch {
-    // Storage unavailable; nothing to clear.
-  }
-}
-
-function storeSessionTopic(topic: string): void {
-  if (typeof window === "undefined") return;
-  window.localStorage.setItem(WALLETCONNECT_SESSION_STORAGE_KEY, topic);
-}
+import { accountFromSession, chainIdForNetwork } from "./stellar";
 
 export class WalletConnectWallet implements WalletAdapter {
   async isInstalled(): Promise<boolean> {
@@ -50,7 +25,7 @@ export class WalletConnectWallet implements WalletAdapter {
 
   async isAuthorized(): Promise<boolean> {
     if (!isWalletConnectConfigured()) return false;
-    return readStoredSessionTopic() !== null;
+    return hasLiveSession();
   }
 
   async connect(options: WalletCallOptions = {}): Promise<string> {
@@ -60,7 +35,13 @@ export class WalletConnectWallet implements WalletAdapter {
 
     const client = await getSignClient();
     const { uri, approval } = await client.connect({
-      requiredNamespaces: requiredNamespaces(APP_NETWORK.network),
+      requiredNamespaces: {
+        stellar: {
+          methods: [STELLAR_SIGN_METHOD],
+          chains: [chainIdForNetwork(APP_NETWORK.network)],
+          events: [],
+        },
+      },
     });
 
     if (uri) {
@@ -79,17 +60,17 @@ export class WalletConnectWallet implements WalletAdapter {
       );
     }
 
-    storeSessionTopic(session.topic);
+    setStoredTopic(session.topic);
     return address;
   }
 
   async disconnect(): Promise<void> {
-    const topic = readStoredSessionTopic();
-    clearSessionTopic();
+    const topic = getStoredTopic();
+    clearStoredTopic();
     if (topic === null) return;
     try {
       const client = await getSignClient();
-      await client.disconnect?.({
+      await client.disconnect({
         topic,
         reason: { code: 6000, message: "User disconnected" },
       });
@@ -107,7 +88,7 @@ export class WalletConnectWallet implements WalletAdapter {
       throw new Error("Network passphrase does not match the app network");
     }
 
-    const topic = readStoredSessionTopic();
+    const topic = getStoredTopic();
     if (topic === null) {
       throw new Error("Wallet is not connected");
     }
@@ -118,15 +99,16 @@ export class WalletConnectWallet implements WalletAdapter {
     return withWalletDeadline(
       "sign",
       async () => {
-        const result = await client.request({
+        const result = await client.request<unknown>({
           topic,
           chainId: chainIdForNetwork(APP_NETWORK.network),
-          request: { method: "stellar_signXDR", params: { xdr } },
+          request: { method: STELLAR_SIGN_METHOD, params: { xdr } },
         });
-        if (typeof result?.signedXDR !== "string") {
+        const signed = (result as { signedXDR?: unknown } | null)?.signedXDR;
+        if (typeof signed !== "string") {
           throw new Error("WalletConnect returned no signed transaction");
         }
-        return result.signedXDR;
+        return signed;
       },
       options
     );
@@ -138,7 +120,7 @@ export class WalletConnectWallet implements WalletAdapter {
  * fast as "not connected" instead of hanging until the sign deadline.
  */
 async function assertSessionAlive(
-  client: WalletConnectSignClient,
+  client: SignClient,
   topic: string,
   options: WalletCallOptions
 ): Promise<void> {

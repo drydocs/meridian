@@ -1,7 +1,9 @@
+import type SignClient from "@walletconnect/sign-client";
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { APP_NETWORK, STELLAR_NETWORKS } from "@meridian/shared";
 
-vi.mock("../../lib/walletconnect/client", () => ({
+vi.mock("../../lib/walletconnect/client", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../lib/walletconnect/client")>()),
   isWalletConnectConfigured: vi.fn(),
   getSignClient: vi.fn(),
 }));
@@ -9,13 +11,9 @@ vi.mock("../../lib/walletconnect/client", () => ({
 import {
   isWalletConnectConfigured,
   getSignClient,
-  type WalletConnectSession,
-  type WalletConnectSignClient,
+  WC_TOPIC_KEY as WALLETCONNECT_SESSION_STORAGE_KEY,
 } from "../../lib/walletconnect/client";
-import {
-  WalletConnectWallet,
-  WALLETCONNECT_SESSION_STORAGE_KEY,
-} from "../../lib/walletconnect/adapter";
+import { WalletConnectWallet } from "../../lib/walletconnect/adapter";
 import { chainIdForNetwork } from "../../lib/walletconnect/stellar";
 import {
   PING_TIMEOUT_MS,
@@ -23,21 +21,24 @@ import {
   WalletTimeoutError,
 } from "../../lib/wallet";
 
+type WalletConnectSession = {
+  topic: string;
+  namespaces: Record<string, { accounts: string[] }>;
+};
+
 const VALID_ADDRESS =
   "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5";
 const OTHER_NETWORK = APP_NETWORK.network === "testnet" ? "mainnet" : "testnet";
 const APP_CHAIN_ID = chainIdForNetwork(APP_NETWORK.network);
 const OTHER_CHAIN_ID = chainIdForNetwork(OTHER_NETWORK);
 
-function createFakeClient(
-  overrides: Partial<WalletConnectSignClient> = {}
-): WalletConnectSignClient {
+function createFakeClient(overrides: Record<string, unknown> = {}): SignClient {
   return {
     connect: vi.fn(),
     ping: vi.fn().mockResolvedValue(undefined),
     request: vi.fn(),
     ...overrides,
-  };
+  } as unknown as SignClient;
 }
 
 beforeEach(() => {
