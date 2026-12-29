@@ -20,6 +20,7 @@
     "installed": "Installé",
     "install": "Installer",
     "openWalletApp": "Ouvrir le portefeuille",
+    "mobileWallet": "Portefeuille mobile",
     "pairingTitle": "Scanner pour connecter",
     "pairingDescription": "Scannez ce code QR avec votre application de portefeuille mobile pour vous connecter.",
     "pairingQrAlt": "Code QR d'appairage WalletConnect",
@@ -507,6 +508,13 @@
         "body": "Retrait de {{amount}} USDC depuis {{vaultName}}."
       }
     }
+  },
+
+  "notFound": {
+    "title": "Page introuvable",
+    "description": "La page que vous recherchez n'existe pas ou a peut-être été déplacée.",
+    "backToDashboard": "Retour au tableau de bord",
+    "home": "Accueil"
   },
 
   "a11y": {

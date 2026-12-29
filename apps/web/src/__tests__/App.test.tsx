@@ -131,7 +131,7 @@ describe("App focus management and skip link", () => {
 
     const notFoundHeading = screen.getByRole("heading", {
       level: 1,
-      name: "Page not found",
+      name: "notFound.title",
     });
     expect(document.activeElement).toBe(notFoundHeading);
     expect(notFoundHeading.getAttribute("tabindex")).toBe("-1");

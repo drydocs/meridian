@@ -1,0 +1,30 @@
+{
+  "description": "Allowlisted non-translated user-facing literals in apps/web/src. Every entry must include a non-empty reason explaining why the literal belongs outside the message catalogues.",
+  "entries": [
+    {
+      "file": "apps/web/src/App.tsx",
+      "text": "FR",
+      "reason": "ISO 639-1 target language code displayed on the language switcher button."
+    },
+    {
+      "file": "apps/web/src/App.tsx",
+      "text": "EN",
+      "reason": "ISO 639-1 target language code displayed on the language switcher button."
+    },
+    {
+      "file": "apps/web/src/pages/ActivityPage.tsx",
+      "text": "FR",
+      "reason": "ISO 639-1 target language code displayed on the language switcher button."
+    },
+    {
+      "file": "apps/web/src/pages/ActivityPage.tsx",
+      "text": "EN",
+      "reason": "ISO 639-1 target language code displayed on the language switcher button."
+    },
+    {
+      "file": "apps/web/src/pages/NotFound.tsx",
+      "text": "404",
+      "reason": "HTTP status code; identical across locales."
+    }
+  ]
+}
