@@ -108,23 +108,17 @@ export function ReadinessChecklist({
 
   function renderUsdcDetail() {
     if (isLoading) {
-      return (
-        <span className="text-gray-400">{t("readiness.checking")}</span>
-      );
+      return <span className="text-gray-400">{t("readiness.checking")}</span>;
     }
     if (isError || !data) {
-      return (
-        <span className="text-amber-300">{t("readiness.unknown")}</span>
-      );
+      return <span className="text-amber-300">{t("readiness.unknown")}</span>;
     }
 
     const { heldBalance, sellingLiabilities, availableBalance } = data.usdc;
     if (sellingLiabilities > 0) {
       return (
         <span
-          className={
-            availableBalance > 0 ? "text-gray-300" : "text-amber-300"
-          }
+          className={availableBalance > 0 ? "text-gray-300" : "text-amber-300"}
         >
           {t("readiness.usdcOpenOffers", {
             held: formatReadinessNumber(sellingLiabilities),
@@ -135,9 +129,7 @@ export function ReadinessChecklist({
     }
 
     if (heldBalance === 0) {
-      return (
-        <span className="text-red-300">{t("readiness.usdcZero")}</span>
-      );
+      return <span className="text-red-300">{t("readiness.usdcZero")}</span>;
     }
 
     return (
@@ -151,19 +143,13 @@ export function ReadinessChecklist({
 
   function renderXlmDetail() {
     if (isLoading) {
-      return (
-        <span className="text-gray-400">{t("readiness.checking")}</span>
-      );
+      return <span className="text-gray-400">{t("readiness.checking")}</span>;
     }
     if (isError || !data) {
-      return (
-        <span className="text-amber-300">{t("readiness.unknown")}</span>
-      );
+      return <span className="text-amber-300">{t("readiness.unknown")}</span>;
     }
     if (data.xlm.isReady) {
-      return (
-        <span className="text-emerald-400">{t("readiness.ready")}</span>
-      );
+      return <span className="text-emerald-400">{t("readiness.ready")}</span>;
     }
     return (
       <span className="text-red-300">
@@ -176,19 +162,13 @@ export function ReadinessChecklist({
 
   function renderTrustlineDetail(hasTrustline: boolean) {
     if (isLoading) {
-      return (
-        <span className="text-gray-400">{t("readiness.checking")}</span>
-      );
+      return <span className="text-gray-400">{t("readiness.checking")}</span>;
     }
     if (isError || !data) {
-      return (
-        <span className="text-amber-300">{t("readiness.unknown")}</span>
-      );
+      return <span className="text-amber-300">{t("readiness.unknown")}</span>;
     }
     if (hasTrustline) {
-      return (
-        <span className="text-emerald-400">{t("readiness.ready")}</span>
-      );
+      return <span className="text-emerald-400">{t("readiness.ready")}</span>;
     }
     return (
       <span className="text-red-300">{t("readiness.trustlineMissing")}</span>

@@ -54,8 +54,46 @@ export interface MockWalletOptions {
   signBehavior?: "approve" | "decline";
 }
 
+export const MOCK_WC_URI =
+  "wc:e2e-meridian-pairing@2?relay-protocol=irn&symKey=0000000000000000000000000000000000000000000000000000000000000000";
+
+export interface RecordedWalletConnectRequest {
+  topic: string;
+  chainId: string;
+  request: {
+    method: string;
+    params: Record<string, unknown>;
+  };
+}
+
+export interface RecordedWalletConnectDisconnect {
+  topic: string;
+  reason: {
+    code: number;
+    message: string;
+  };
+}
+
+export interface MockWalletConnectOptions {
+  uri?: string;
+  address?: string;
+  network?: "mainnet" | "testnet";
+  signBehavior?: "approve" | "decline";
+}
+
+export interface MockWalletConnectController {
+  uri: string;
+  approveSession: () => Promise<void>;
+  rejectSession: (message?: string) => Promise<void>;
+  getRequests: () => Promise<RecordedWalletConnectRequest[]>;
+  getDisconnects: () => Promise<RecordedWalletConnectDisconnect[]>;
+}
+
 type Fixtures = {
   mockWallet: (opts?: MockWalletOptions) => Promise<void>;
+  mockWalletConnect: (
+    opts?: MockWalletConnectOptions
+  ) => Promise<MockWalletConnectController>;
 };
 
 export const test = base.extend<Fixtures>({
@@ -97,6 +135,168 @@ export const test = base.extend<Fixtures>({
         },
         { installed, authorized, address, signBehavior, network }
       );
+    });
+  },
+  mockWalletConnect: async ({ page }, use) => {
+    await use(async (opts = {}) => {
+      const uri = opts.uri ?? MOCK_WC_URI;
+      const address = opts.address ?? TEST_ADDRESS;
+      const network = opts.network ?? DEFAULT_E2E_NETWORK;
+      const signBehavior = opts.signBehavior ?? "decline";
+      const chainId =
+        network === "testnet" ? "stellar:testnet" : "stellar:pubnet";
+
+      await page.addInitScript(
+        (init: {
+          uri: string;
+          address: string;
+          chainId: string;
+          signBehavior: "approve" | "decline";
+        }) => {
+          type Session = {
+            topic: string;
+            namespaces: {
+              stellar: {
+                accounts: string[];
+                methods: string[];
+                events: string[];
+              };
+            };
+          };
+          const w = window as unknown as {
+            __E2E_WALLETCONNECT__?: unknown;
+            __E2E_WC_STATE__?: {
+              requests: Array<{
+                topic: string;
+                chainId: string;
+                request: { method: string; params: Record<string, unknown> };
+              }>;
+              disconnects: Array<{
+                topic: string;
+                reason: { code: number; message: string };
+              }>;
+              approve?: () => void;
+              reject?: (message?: string) => void;
+              sessions: Session[];
+            };
+          };
+
+          const state: NonNullable<typeof w.__E2E_WC_STATE__> = {
+            requests: [],
+            disconnects: [],
+            sessions: [],
+          };
+          w.__E2E_WC_STATE__ = state;
+
+          w.__E2E_WALLETCONNECT__ = {
+            connect: async () => {
+              const approval = () =>
+                new Promise<Session>((resolve, reject) => {
+                  state.approve = () => {
+                    const session: Session = {
+                      topic: "e2e-wc-topic",
+                      namespaces: {
+                        stellar: {
+                          accounts: [`${init.chainId}:${init.address}`],
+                          methods: ["stellar_signXDR"],
+                          events: [],
+                        },
+                      },
+                    };
+                    state.sessions.push(session);
+                    resolve(session);
+                  };
+                  state.reject = (message = "User rejected pairing") => {
+                    reject(new Error(message));
+                  };
+                });
+              return { uri: init.uri, approval };
+            },
+            ping: async () => undefined,
+            request: async (params: {
+              topic: string;
+              chainId: string;
+              request: { method: string; params: Record<string, unknown> };
+            }) => {
+              state.requests.push(params);
+              if (init.signBehavior === "decline") {
+                throw new Error("User declined access");
+              }
+              const xdr =
+                typeof params.request.params.xdr === "string"
+                  ? params.request.params.xdr
+                  : "";
+              return { signedXDR: `MOCK_WC_SIGNED:${xdr}` };
+            },
+            disconnect: async (params: {
+              topic: string;
+              reason: { code: number; message: string };
+            }) => {
+              state.disconnects.push(params);
+              state.sessions = state.sessions.filter(
+                (s) => s.topic !== params.topic
+              );
+            },
+          };
+        },
+        { uri, address, chainId, signBehavior }
+      );
+
+      return {
+        uri,
+        approveSession: async () => {
+          await page.evaluate(() => {
+            const state = (
+              window as unknown as {
+                __E2E_WC_STATE__?: { approve?: () => void };
+              }
+            ).__E2E_WC_STATE__;
+            if (!state?.approve) {
+              throw new Error(
+                "No pending WalletConnect session approval to approve"
+              );
+            }
+            state.approve();
+          });
+        },
+        rejectSession: async (message?: string) => {
+          await page.evaluate((msg) => {
+            const state = (
+              window as unknown as {
+                __E2E_WC_STATE__?: { reject?: (m?: string) => void };
+              }
+            ).__E2E_WC_STATE__;
+            if (!state?.reject) {
+              throw new Error(
+                "No pending WalletConnect session approval to reject"
+              );
+            }
+            state.reject(msg);
+          }, message);
+        },
+        getRequests: async () =>
+          page.evaluate(
+            () =>
+              (
+                window as unknown as {
+                  __E2E_WC_STATE__?: {
+                    requests: RecordedWalletConnectRequest[];
+                  };
+                }
+              ).__E2E_WC_STATE__?.requests ?? []
+          ),
+        getDisconnects: async () =>
+          page.evaluate(
+            () =>
+              (
+                window as unknown as {
+                  __E2E_WC_STATE__?: {
+                    disconnects: RecordedWalletConnectDisconnect[];
+                  };
+                }
+              ).__E2E_WC_STATE__?.disconnects ?? []
+          ),
+      };
     });
   },
 });

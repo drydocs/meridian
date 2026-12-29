@@ -79,7 +79,10 @@ export function DepositTab({
         readiness.riskDisclosureAccepted
       )
     : [];
-  const isReadinessBlocked = blockingItems.length > 0;
+  // Submitting opens the risk disclosure, so it alone must not disable it.
+  const isReadinessBlocked = blockingItems.some(
+    (key) => key !== "riskDisclosure"
+  );
 
   function handleMax() {
     if (availableBalance === undefined) return;
@@ -155,7 +158,7 @@ export function DepositTab({
           </p>
         )}
       </div>
-      {isReadinessBlocked && (
+      {blockingItems.length > 0 && (
         <p
           data-testid="deposit-blocked-reason"
           role="status"

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { MUSDC_ISSUER, USDC_ISSUER } from "@meridian/shared";
+import { APP_NETWORK, MUSDC_ISSUER, USDC_ISSUER } from "@meridian/shared";
 import { useWalletStore } from "../store/wallet";
 import { fetchBalances, type HorizonAccount } from "../lib/horizonAccount";
 
@@ -152,7 +152,8 @@ export async function fetchDepositReadiness(
 }
 
 export function useDepositReadiness(): UseDepositReadinessResult {
-  const { publicKey, network } = useWalletStore();
+  const { publicKey } = useWalletStore();
+  const network = APP_NETWORK.network;
   const [status, setStatus] = useState<ReadinessFetchStatus>(
     publicKey ? "loading" : "idle"
   );

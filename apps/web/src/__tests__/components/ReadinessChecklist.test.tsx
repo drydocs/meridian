@@ -89,7 +89,9 @@ describe("ReadinessChecklist", () => {
     renderChecklist();
 
     expect(
-      screen.getByTestId("readiness-item-usdcBalance").getAttribute("data-state")
+      screen
+        .getByTestId("readiness-item-usdcBalance")
+        .getAttribute("data-state")
     ).toBe("ready");
     expect(
       screen
@@ -146,7 +148,9 @@ describe("ReadinessChecklist", () => {
 
     expect(screen.getByText("Send USDC to your wallet first.")).toBeDefined();
     expect(
-      screen.getByTestId("readiness-item-usdcBalance").getAttribute("data-state")
+      screen
+        .getByTestId("readiness-item-usdcBalance")
+        .getAttribute("data-state")
     ).toBe("blocked");
   });
 
@@ -168,7 +172,9 @@ describe("ReadinessChecklist", () => {
     ).toBeDefined();
     expect(screen.queryByText("Send USDC to your wallet first.")).toBeNull();
     expect(
-      screen.getByTestId("readiness-item-usdcBalance").getAttribute("data-state")
+      screen
+        .getByTestId("readiness-item-usdcBalance")
+        .getAttribute("data-state")
     ).toBe("blocked");
   });
 
@@ -190,7 +196,9 @@ describe("ReadinessChecklist", () => {
     ).toBeDefined();
     expect(screen.queryByText("Send USDC to your wallet first.")).toBeNull();
     expect(
-      screen.getByTestId("readiness-item-usdcBalance").getAttribute("data-state")
+      screen
+        .getByTestId("readiness-item-usdcBalance")
+        .getAttribute("data-state")
     ).toBe("ready");
   });
 
@@ -220,7 +228,9 @@ describe("ReadinessChecklist", () => {
     renderChecklist({ status: "loading", data: undefined });
 
     expect(
-      screen.getByTestId("readiness-item-usdcBalance").getAttribute("data-state")
+      screen
+        .getByTestId("readiness-item-usdcBalance")
+        .getAttribute("data-state")
     ).toBe("loading");
     expect(screen.queryByText("Send USDC to your wallet first.")).toBeNull();
     expect(screen.queryByTestId("readiness-retry")).toBeNull();
@@ -231,7 +241,9 @@ describe("ReadinessChecklist", () => {
     renderChecklist({ status: "error", data: undefined, onRetry });
 
     expect(
-      screen.getByTestId("readiness-item-usdcBalance").getAttribute("data-state")
+      screen
+        .getByTestId("readiness-item-usdcBalance")
+        .getAttribute("data-state")
     ).toBe("unknown");
     expect(screen.queryByText("Send USDC to your wallet first.")).toBeNull();
 

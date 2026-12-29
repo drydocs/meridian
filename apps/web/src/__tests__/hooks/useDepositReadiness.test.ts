@@ -20,7 +20,6 @@ beforeEach(() => {
   useWalletStore.setState({
     connected: false,
     publicKey: null,
-    network: "testnet",
   });
 });
 
@@ -85,7 +84,8 @@ describe("parseDepositReadiness", () => {
     expect(result.usdc.heldBalance).toBe(10);
     expect(result.usdc.sellingLiabilities).toBe(7);
     expect(result.usdc.availableBalance).toBe(3);
-    expect(result.musdc.hasTrustline).toBe(false);
+    // No mUSDC issuer is configured, so no trustline is required for it.
+    expect(result.musdc.hasTrustline).toBe(!TESTNET_MUSDC);
   });
 
   it("computes needed XLM when below 1 XLM above reserve", () => {
@@ -109,7 +109,6 @@ describe("useDepositReadiness", () => {
     useWalletStore.setState({
       connected: true,
       publicKey: "GABC",
-      network: "testnet",
     });
 
     vi.mocked(fetchBalances).mockRejectedValueOnce(new Error("Horizon down"));
