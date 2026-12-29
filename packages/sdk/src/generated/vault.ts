@@ -920,8 +920,11 @@ export interface Client {
    * entry time, and current asset value) at a consistent ledger snapshot.
    * 
    * If the address holds no shares, returns zeroed values without trapping.
+   * Fails with `AdapterReportedNoAssets` when the address holds shares but
+   * the adapter reports no assets, or propagates any `convert_to_assets`
+   * error.
    */
-  get_position_summary: ({address}: {address: string}, options?: MethodOptions) => Promise<AssembledTransaction<PositionSummary>>
+  get_position_summary: ({address}: {address: string}, options?: MethodOptions) => Promise<AssembledTransaction<Result<PositionSummary>>>
 
   /**
    * Construct and simulate a get_total_deposit_cap transaction. Returns an `AssembledTransaction` object which will have a `result` field containing the result of the simulation. If this transaction changes contract state, you will need to call `signAndSend()` on the returned object.
@@ -1016,7 +1019,7 @@ export class Client extends ContractClient {
         "AAAAAAAAAO9QZXJtaXNzaW9ubGVzcyBlbnRyeSBwb2ludCB0aGF0IGV4dGVuZHMgdGhlIFRUTCBvZiBpbnN0YW5jZSBzdG9yYWdlCmFuZCB0aGUgcG9zaXRpb24gcmVjb3JkcyBmb3IgYGFkZHJlc3NgLiBBbnlvbmUgY2FuIGNhbGwgaXQsIHNvCm9mZi1jaGFpbiBrZWVwZXJzIG9yIHRoZSB1c2VyIHRoZW1zZWx2ZXMgY2FuIGtlZXAgYSBwb3NpdGlvbiBhbGl2ZQp3aXRob3V0IG5lZWRpbmcgYSBzaWduYXR1cmUgb24gdGhlIHZhdWx0LgAAAAATZXh0ZW5kX3Bvc2l0aW9uX3R0bAAAAAABAAAAAAAAAAdhZGRyZXNzAAAAABMAAAAA",
         "AAAAAAAAAEhSZXR1cm5zIHdoZXRoZXIgYGFkYXB0ZXJgIGlzIGN1cnJlbnRseSBhcHByb3ZlZCBmb3Igb3BlcmF0b3IgbWlncmF0aW9ucy4AAAATaXNfYWRhcHRlcl9hcHByb3ZlZAAAAAABAAAAAAAAAAdhZGFwdGVyAAAAABMAAAABAAAAAQ==",
         "AAAAAAAAAHxUaGUgcGVuZGluZyBtaWdyYXRpb24sIGl0cyBlYXJsaWVzdCBleGVjdXRhYmxlIGxlZGdlciBhbmQgdGhlIGxlZGdlcnMKcmVtYWluaW5nICgwID0gcmVhZHkpLiBgTm9uZWAgd2hlbiBub3RoaW5nIGlzIHBlbmRpbmcuAAAAFGdldF9taWdyYXRpb25fc3RhdHVzAAAAAAAAAAEAAAPoAAAH0AAAAA9NaWdyYXRpb25TdGF0dXMA",
-        "AAAAAAAAANhSZXR1cm5zIGFuIGFnZ3JlZ2F0ZSBzdW1tYXJ5IG9mIGFuIGFkZHJlc3MncyBwb3NpdGlvbiAoc2hhcmVzLCBwcmluY2lwYWwsCmVudHJ5IHRpbWUsIGFuZCBjdXJyZW50IGFzc2V0IHZhbHVlKSBhdCBhIGNvbnNpc3RlbnQgbGVkZ2VyIHNuYXBzaG90LgoKSWYgdGhlIGFkZHJlc3MgaG9sZHMgbm8gc2hhcmVzLCByZXR1cm5zIHplcm9lZCB2YWx1ZXMgd2l0aG91dCB0cmFwcGluZy4AAAAUZ2V0X3Bvc2l0aW9uX3N1bW1hcnkAAAABAAAAAAAAAAdhZGRyZXNzAAAAABMAAAABAAAH0AAAAA9Qb3NpdGlvblN1bW1hcnkA",
+        "AAAAAAAAAWtSZXR1cm5zIGFuIGFnZ3JlZ2F0ZSBzdW1tYXJ5IG9mIGFuIGFkZHJlc3MncyBwb3NpdGlvbiAoc2hhcmVzLCBwcmluY2lwYWwsCmVudHJ5IHRpbWUsIGFuZCBjdXJyZW50IGFzc2V0IHZhbHVlKSBhdCBhIGNvbnNpc3RlbnQgbGVkZ2VyIHNuYXBzaG90LgoKSWYgdGhlIGFkZHJlc3MgaG9sZHMgbm8gc2hhcmVzLCByZXR1cm5zIHplcm9lZCB2YWx1ZXMgd2l0aG91dCB0cmFwcGluZy4KRmFpbHMgd2l0aCBgQWRhcHRlclJlcG9ydGVkTm9Bc3NldHNgIHdoZW4gdGhlIGFkZHJlc3MgaG9sZHMgc2hhcmVzIGJ1dAp0aGUgYWRhcHRlciByZXBvcnRzIG5vIGFzc2V0cywgb3IgcHJvcGFnYXRlcyBhbnkgYGNvbnZlcnRfdG9fYXNzZXRzYAplcnJvci4AAAAAFGdldF9wb3NpdGlvbl9zdW1tYXJ5AAAAAQAAAAAAAAAHYWRkcmVzcwAAAAATAAAAAQAAA+kAAAfQAAAAD1Bvc2l0aW9uU3VtbWFyeQAAAAfQAAAADUNvbnRyYWN0RXJyb3IAAAA=",
         "AAAAAAAAAEhSZXR1cm5zIHRoZSBjdXJyZW50IHRvdGFsIGRlcG9zaXQgY2FwIGluIFVTREMgc3Ryb29wcywgb3IgMCBpZiB1bmNhcHBlZC4AAAAVZ2V0X3RvdGFsX2RlcG9zaXRfY2FwAAAAAAAAAAAAAAEAAAAL",
         "AAAAAAAAALdBZG1pbi1vbmx5OiBzZXRzIHRoZSBtYXhpbXVtIHRvdGFsIGFzc2V0IGFtb3VudCB0aGUgdmF1bHQgd2lsbCBhY2NlcHQgYWNyb3NzIGFsbCBkZXBvc2l0cy4KQSBjYXAgb2YgMCBtZWFucyB1bmNhcHBlZC4gRXhwcmVzc2VkIGluIHRoZSBzYW1lIHVuaXRzIGFzIGBnZXRfdG90YWxfYXNzZXRzYCAoVVNEQyBzdHJvb3BzKS4AAAAAFXNldF90b3RhbF9kZXBvc2l0X2NhcAAAAAAAAAEAAAAAAAAAA2NhcAAAAAALAAAAAQAAA+kAAAPtAAAAAAAAB9AAAAANQ29udHJhY3RFcnJvcgAAAA==",
         "AAAAAAAAAJxSZXR1cm5zIHRoZSBjdXJyZW50IG1pZ3JhdGlvbiBzbmFwc2hvdCwgaWYgb25lIGhhcyBiZWVuIHJlY29yZGVkIGJ5CmBiZWdpbl9taWdyYXRpb25gLiBPZmYtY2hhaW4gY2FsbGVycyBjYW4gdXNlIHRoaXMgdG8gdmVyaWZ5IHRoZQpjb29sZG93biBpcyBwcm9ncmVzc2luZy4AAAAWZ2V0X21pZ3JhdGlvbl9zbmFwc2hvdAAAAAAAAAAAAAEAAAPpAAAH0AAAABFNaWdyYXRpb25TbmFwc2hvdAAAAAAAB9AAAAANQ29udHJhY3RFcnJvcgAAAA==",
@@ -1073,7 +1076,7 @@ export class Client extends ContractClient {
         extend_position_ttl: this.txFromJSON<null>,
         is_adapter_approved: this.txFromJSON<boolean>,
         get_migration_status: this.txFromJSON<Option<MigrationStatus>>,
-        get_position_summary: this.txFromJSON<PositionSummary>,
+        get_position_summary: this.txFromJSON<Result<PositionSummary>>,
         get_total_deposit_cap: this.txFromJSON<i128>,
         set_total_deposit_cap: this.txFromJSON<Result<void>>,
         get_migration_snapshot: this.txFromJSON<Result<MigrationSnapshot>>,

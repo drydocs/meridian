@@ -14,14 +14,19 @@ export async function handleGetVaults(): Promise<RouteResult> {
         () => fetchVaultsWithCache(APP_NETWORK.network),
         "vault list"
       );
-    const best = selectBestVault(vaults, {
-      defindexConfigured: isDefindexConfigured(),
-    });
+    const defindexConfigured = isDefindexConfigured();
+    const assets = Array.from(new Set(vaults.map((v) => v.asset)));
+    const recommendedVaultIds: Record<string, string | null> = {};
+    for (const asset of assets) {
+      const best = selectBestVault(vaults, { asset, defindexConfigured });
+      recommendedVaultIds[asset] = best?.id ?? null;
+    }
     return {
       status: 200,
       body: {
         vaults,
-        recommendedVaultId: best?.id ?? null,
+        recommendedVaultId: recommendedVaultIds["USDC"] ?? null,
+        recommendedVaultIds,
         updatedAt: new Date().toISOString(),
         cached,
         ...(stale && { stale: true }),
