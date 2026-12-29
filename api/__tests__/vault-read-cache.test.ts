@@ -113,3 +113,128 @@ describe("GET /api/v1/vaults/:vaultId on testnet (#1051)", () => {
     expect(res.headers["Cache-Control"]).toBe("no-store");
   });
 });
+
+describe("GET /api/v1/vaults shared cache entries (#1772)", () => {
+  const REST_URL = "https://vault-read-cache-test.upstash.io";
+  const VAULT = {
+    id: "meridian-usdc",
+    protocol: "meridian",
+    asset: "USDC",
+    name: "Meridian",
+    label: "USDC Vault",
+    apy: 5,
+    tvl: 1000,
+    userBalance: 0,
+    riskLevel: "safe",
+  };
+  const { apy: _apy, ...VAULT_WITHOUT_APY } = VAULT;
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  /**
+   * Serves `entries` as the Redis contents. The breaker is open, so the
+   * handler treats upstream as down and goes from the primary entry straight
+   * to the shadow entry.
+   */
+  async function setup(
+    entries: (keys: {
+      primary: string;
+      shadow: string;
+    }) => Record<string, unknown>
+  ) {
+    delete process.env.STELLAR_NETWORK;
+    vi.resetModules();
+    // The rate limiter reads the credentials at import and the vault cache on
+    // every call, so importing first keeps the limiter off the fake store.
+    const { default: handler } = await import("../v1/vaults/index");
+    vi.stubEnv("UPSTASH_REDIS_REST_URL", REST_URL);
+    vi.stubEnv("UPSTASH_REDIS_REST_TOKEN", "test-token");
+    const helpers = await import("@meridian/stellar-sdk-helpers");
+    // resetModules does not reach the built package, so drop its L1 cache.
+    helpers.clearVaultCache();
+    const store: Record<string, string> = {
+      [helpers.vaultBreakerKey("mainnet")]: "3",
+    };
+    const seeded = entries({
+      primary: helpers.vaultCacheKey("mainnet"),
+      shadow: helpers.vaultShadowKey("mainnet"),
+    });
+    for (const [key, value] of Object.entries(seeded)) {
+      store[key] = JSON.stringify(value);
+    }
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: unknown, init?: RequestInit) => {
+        if (String(url) !== REST_URL) throw new Error("upstream down");
+        const [command, key] = JSON.parse(String(init?.body)) as string[];
+        const result = command === "TTL" ? 3000 : (store[key!] ?? null);
+        return new Response(JSON.stringify({ result }), { status: 200 });
+      })
+    );
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const getVaults = async () => {
+      const res = makeRes();
+      await handler(fakeReq({ method: "GET", query: {} }), res);
+      return res;
+    };
+    return { helpers, errorSpy, getVaults };
+  }
+
+  it("serves a valid primary entry", async () => {
+    const { getVaults } = await setup(({ primary }) => ({
+      [primary]: [VAULT],
+    }));
+
+    const res = await getVaults();
+
+    expect(res.statusCode).toBe(200);
+    expect(res.body).toMatchObject({ vaults: [VAULT], cached: true });
+  });
+
+  it("ignores lists written under an earlier key version", async () => {
+    const { helpers } = await setup(() => ({
+      "vault-cache:mainnet": [VAULT],
+      "vault-cache-shadow:mainnet": [VAULT],
+      "vault-cache:v0:mainnet": [VAULT],
+      "vault-cache-shadow:v0:mainnet": [VAULT],
+    }));
+
+    expect(await helpers.getCachedVaults("mainnet")).toBeNull();
+    expect(await helpers.getCachedVaultsStale("mainnet")).toBeNull();
+  });
+
+  it("skips a primary entry with a malformed element, logs it once, and serves the valid shadow entry during an outage", async () => {
+    const { errorSpy, getVaults } = await setup(({ primary, shadow }) => ({
+      [primary]: [VAULT, VAULT_WITHOUT_APY],
+      [shadow]: [VAULT],
+    }));
+
+    const res = await getVaults();
+
+    expect(res.statusCode).toBe(200);
+    expect(res.body).toMatchObject({
+      vaults: [VAULT],
+      cached: false,
+      stale: true,
+      cacheAgeSeconds: 600,
+    });
+    const logged = errorSpy.mock.calls.filter(([message]) =>
+      String(message).includes("[vault-cache]")
+    );
+    expect(logged).toHaveLength(1);
+    expect(String(logged[0]![0])).toContain("1.apy");
+  });
+
+  it("never serves a shadow entry with a malformed element", async () => {
+    const { helpers, errorSpy } = await setup(({ shadow }) => ({
+      [shadow]: [VAULT, VAULT_WITHOUT_APY],
+    }));
+
+    expect(await helpers.getCachedVaultsStale("mainnet")).toBeNull();
+    expect(errorSpy).toHaveBeenCalledOnce();
+  });
+});
