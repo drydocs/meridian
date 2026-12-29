@@ -241,7 +241,7 @@ describe("walletconnect/client", () => {
   });
 
   // -------------------------------------------------------------------------
-  // getAddress / getNetwork — passive, no client.request
+  // Passive getAddress and getNetwork reads that never call client.request
   // -------------------------------------------------------------------------
 
   describe("getAddress", () => {

@@ -155,6 +155,7 @@ export const test = base.extend<Fixtures>({
         }) => {
           type Session = {
             topic: string;
+            expiry: number;
             namespaces: {
               stellar: {
                 accounts: string[];
@@ -195,6 +196,7 @@ export const test = base.extend<Fixtures>({
                   state.approve = () => {
                     const session: Session = {
                       topic: "e2e-wc-topic",
+                      expiry: Math.floor(Date.now() / 1000) + 3600,
                       namespaces: {
                         stellar: {
                           accounts: [`${init.chainId}:${init.address}`],
@@ -213,6 +215,9 @@ export const test = base.extend<Fixtures>({
               return { uri: init.uri, approval };
             },
             ping: async () => undefined,
+            session: { getAll: () => state.sessions },
+            on: () => undefined,
+            off: () => undefined,
             request: async (params: {
               topic: string;
               chainId: string;

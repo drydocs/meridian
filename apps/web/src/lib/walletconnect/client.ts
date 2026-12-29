@@ -35,6 +35,20 @@ const PROJECT_ID: string =
   (import.meta as unknown as { env?: Record<string, string | undefined> }).env
     ?.VITE_WALLETCONNECT_PROJECT_ID ?? "";
 
+declare global {
+  interface Window {
+    /** Injected by Playwright e2e runs only; never present in production. */
+    __E2E_WALLETCONNECT__?: SignClient;
+  }
+}
+
+function e2eSignClient(): SignClient | undefined {
+  if (!import.meta.env.PROD && typeof window !== "undefined") {
+    return window.__E2E_WALLETCONNECT__;
+  }
+  return undefined;
+}
+
 // ---------------------------------------------------------------------------
 // Stored topic helpers
 // ---------------------------------------------------------------------------
@@ -99,6 +113,8 @@ let clientPromise: Promise<SignClient> | null = null;
 
 /** Returns the singleton Sign Client, creating it on first call. */
 export async function getSignClient(): Promise<SignClient> {
+  const mock = e2eSignClient();
+  if (mock) return mock;
   if (clientPromise) return clientPromise;
   clientPromise = (async () => {
     const { SignClient: SC } = await import("@walletconnect/sign-client");
@@ -318,5 +334,6 @@ export async function disconnect(): Promise<void> {
 
 /** True when a WalletConnect project ID is configured for this build. */
 export function isWalletConnectConfigured(): boolean {
+  if (e2eSignClient()) return true;
   return typeof PROJECT_ID === "string" && PROJECT_ID.trim().length > 0;
 }

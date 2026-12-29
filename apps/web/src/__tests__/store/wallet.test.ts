@@ -67,8 +67,8 @@ describe("useWalletStore", () => {
   });
 
   it("disconnect clears the store state before calling the adapter (#1597)", async () => {
-    // Arrange: when the adapter's disconnect resolves, the store must already
-    // be cleared — not still showing the old key.
+    // Arrange: record what the store holds when the adapter's disconnect runs.
+    // The old key must already be gone by then.
     const { wallet } = await import("../../lib/wallet");
     let storeStateAtAdapterDisconnect: {
       publicKey: unknown;
