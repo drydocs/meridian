@@ -51,6 +51,7 @@ export * from "./registry";
 export * from "./composition/capital-allocation";
 export * from "./composition/correlation-matrix";
 export * from "./composition/constraint-engine";
+export * from "./composition/dependency-cascade";
 
 export * from "./scenario-sources";
 export * from "./execute-scenario";
