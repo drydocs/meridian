@@ -6,6 +6,9 @@
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
+  "bin": {
+    "meridian-sim": "./dist/cli/index.js"
+  },
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
@@ -25,9 +28,9 @@
     "build": "tsc",
     "test": "vitest run --passWithNoTests",
     "coverage": "vitest run --coverage --passWithNoTests",
-    "lint": "eslint src examples scripts",
+    "lint": "eslint src examples",
     "typecheck": "tsc --noEmit -p tsconfig.typecheck.json",
-    "example": "tsx scripts/run-example.ts"
+    "example": "node dist/cli/index.js run examples/buy-and-hold.scenario.json --history examples/usdc-history.json"
   },
   "dependencies": {
     "@meridian/shared": "workspace:*",
