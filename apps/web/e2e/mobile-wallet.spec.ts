@@ -56,6 +56,7 @@ test.describe("mobile wallet (WalletConnect v2)", () => {
       route.fulfill({
         json: {
           balances: [
+            { asset_type: "native", balance: "100.0000000" },
             {
               asset_type: "credit_alphanum4",
               asset_code: "USDC",

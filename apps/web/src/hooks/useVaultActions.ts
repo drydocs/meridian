@@ -69,6 +69,7 @@ export function useVaultActions() {
   const { push } = useToastStore();
   const [isDepositing, setIsDepositing] = useState(false);
   const [isWithdrawing, setIsWithdrawing] = useState(false);
+  const [isAddingTrustline, setIsAddingTrustline] = useState(false);
   // True only while the wallet signature is pending, so the UI shows the
   // cancel control at the point where aborting actually helps.
   const [isSigning, setIsSigning] = useState(false);
@@ -499,11 +500,22 @@ export function useVaultActions() {
     }
   }
 
+  async function handleAddTrustline(): Promise<boolean> {
+    setIsAddingTrustline(true);
+    try {
+      return await addTrustline();
+    } finally {
+      setIsAddingTrustline(false);
+    }
+  }
+
   return {
     deposit,
     withdraw,
+    addTrustline: handleAddTrustline,
     isDepositing,
     isWithdrawing,
+    isAddingTrustline,
     isSigning,
     awaitingMobileWallet,
     cancelPending: cancelSign,

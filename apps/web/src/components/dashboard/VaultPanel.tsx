@@ -7,7 +7,7 @@ import { useTransactionReviewStore } from "../../store/transactionReview";
 import { APP_NETWORK } from "@meridian/shared";
 import { useWalletConnect } from "../../hooks/useWalletConnect";
 import { useRiskDisclosure } from "../../hooks/useRiskDisclosure";
-import { useUsdcBalance } from "../../hooks/useUsdcBalance";
+import { useDepositReadiness } from "../../hooks/useDepositReadiness";
 import {
   getWalletConnectSessionTopic,
   getWalletMeta,
@@ -70,10 +70,15 @@ export function VaultPanel() {
     walletNetwork !== null &&
     walletNetwork !== APP_NETWORK.network;
   const {
-    balance: availableBalance,
-    isError: balanceError,
+    status: readinessStatus,
+    data: readinessData,
     refetch: refetchBalance,
-  } = useUsdcBalance();
+  } = useDepositReadiness();
+  const availableBalance =
+    readinessStatus === "ready"
+      ? readinessData?.usdc.availableBalance
+      : undefined;
+  const balanceError = readinessStatus === "error";
   const {
     handleConnect,
     cancelConnect,
@@ -95,8 +100,10 @@ export function VaultPanel() {
   const {
     deposit,
     withdraw,
+    addTrustline,
     isDepositing,
     isWithdrawing,
+    isAddingTrustline,
     isSigning,
     awaitingMobileWallet,
     cancelPending,
@@ -134,6 +141,20 @@ export function VaultPanel() {
   // with no way to ever see or accept it. Both gates now share the same
   // useRiskDisclosure hook (#814) rather than duplicating its state/logic.
   const depositRiskDisclosure = useRiskDisclosure();
+  // Read on each render: the connect gate can persist acceptance after this
+  // panel has mounted.
+  const riskDisclosureAccepted = hasAcceptedRiskDisclosure();
+
+  async function handleAddTrustline() {
+    const ok = await addTrustline();
+    if (ok) {
+      refetchBalance();
+    }
+  }
+
+  function handleOpenRiskDisclosure() {
+    void depositRiskDisclosure.requireAcceptance(() => {});
+  }
 
   function onAmountKeyDown(e: React.KeyboardEvent<HTMLInputElement>) {
     if (e.ctrlKey || e.metaKey || e.altKey) return;
@@ -540,6 +561,15 @@ export function VaultPanel() {
                   availableBalance={availableBalance}
                   isBalanceError={balanceError}
                   onRetryBalance={refetchBalance}
+                  readiness={{
+                    status: readinessStatus,
+                    data: readinessData,
+                    riskDisclosureAccepted,
+                    onRetry: refetchBalance,
+                    onAddTrustline: () => void handleAddTrustline(),
+                    isAddingTrustline,
+                    onOpenRiskDisclosure: handleOpenRiskDisclosure,
+                  }}
                 />
                 {isDepositing && awaitingMobileWallet && (
                   <Notice

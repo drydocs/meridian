@@ -6,7 +6,7 @@ import { useVaults } from "../../hooks/useVaults";
 import { usePositions } from "../../hooks/usePositions";
 import { useVaultActions } from "../../hooks/useVaultActions";
 import { useWalletConnect } from "../../hooks/useWalletConnect";
-import { useUsdcBalance } from "../../hooks/useUsdcBalance";
+import { useDepositReadiness } from "../../hooks/useDepositReadiness";
 import { APP_NETWORK } from "@meridian/shared";
 
 const refetchPositions = vi.fn();
@@ -45,7 +45,10 @@ vi.mock("../../hooks/useVaults", () => ({ useVaults: vi.fn() }));
 vi.mock("../../hooks/usePositions", () => ({ usePositions: vi.fn() }));
 vi.mock("../../hooks/useVaultActions", () => ({ useVaultActions: vi.fn() }));
 vi.mock("../../hooks/useWalletConnect", () => ({ useWalletConnect: vi.fn() }));
-vi.mock("../../hooks/useUsdcBalance", () => ({ useUsdcBalance: vi.fn() }));
+vi.mock("../../hooks/useDepositReadiness", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../hooks/useDepositReadiness")>()),
+  useDepositReadiness: vi.fn(),
+}));
 
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({
@@ -53,6 +56,29 @@ vi.mock("react-i18next", () => ({
     i18n: { language: "en" },
   }),
 }));
+
+function mockBalance(balance: number, refetch = vi.fn()) {
+  vi.mocked(useDepositReadiness).mockReturnValue({
+    status: "ready",
+    data: {
+      usdc: {
+        hasTrustline: true,
+        heldBalance: balance,
+        sellingLiabilities: 0,
+        availableBalance: balance,
+      },
+      musdc: { hasTrustline: true },
+      xlm: {
+        balance: 10,
+        reserve: 1,
+        availableForFees: 9,
+        isReady: true,
+        needed: 0,
+      },
+    },
+    refetch,
+  });
+}
 
 function mockVaultsLoaded() {
   vi.mocked(useVaults).mockReturnValue({
@@ -104,8 +130,9 @@ beforeEach(() => {
   } as unknown as ReturnType<typeof useVaultActions>);
   mockConnect({});
   // Default: no balance information — DepositTab's guard is skipped.
-  vi.mocked(useUsdcBalance).mockReturnValue({
-    balance: undefined,
+  vi.mocked(useDepositReadiness).mockReturnValue({
+    status: "loading",
+    data: undefined,
     refetch: vi.fn(),
   });
 });
@@ -583,10 +610,7 @@ describe("VaultPanel — withdraw", () => {
 
 describe("VaultPanel — over-balance deposit guard (#1063)", () => {
   it("disables deposit submit and shows the error when the amount exceeds the wallet balance", () => {
-    vi.mocked(useUsdcBalance).mockReturnValue({
-      balance: 10,
-      refetch: vi.fn(),
-    });
+    mockBalance(10);
 
     render(<VaultPanel />);
 
@@ -604,10 +628,7 @@ describe("VaultPanel — over-balance deposit guard (#1063)", () => {
   });
 
   it("keeps submit enabled when the amount is within the wallet balance", () => {
-    vi.mocked(useUsdcBalance).mockReturnValue({
-      balance: 100,
-      refetch: vi.fn(),
-    });
+    mockBalance(100);
     render(<VaultPanel />);
 
     const amountInput = screen.getByPlaceholderText("0.00");
@@ -625,7 +646,7 @@ describe("VaultPanel — over-balance deposit guard (#1063)", () => {
     // which is exactly the bug #1063 describes. So we assert the error
     // message is shown when balance < amount. That can only happen if the
     // prop is actually passed.
-    vi.mocked(useUsdcBalance).mockReturnValue({ balance: 5, refetch: vi.fn() });
+    mockBalance(5);
     render(<VaultPanel />);
 
     fireEvent.change(screen.getByPlaceholderText("0.00"), {
@@ -676,7 +697,7 @@ describe("VaultPanel — refetches USDC balance after a successful deposit (#106
 
   it("calls refetchBalance() when the deposit succeeds", async () => {
     const refetch = vi.fn();
-    vi.mocked(useUsdcBalance).mockReturnValue({ balance: 100, refetch });
+    mockBalance(100, refetch);
     render(<VaultPanel />);
 
     // Type a valid amount
@@ -707,7 +728,7 @@ describe("VaultPanel — refetches USDC balance after a successful deposit (#106
 
   it("does not refetch when the deposit fails", async () => {
     const refetch = vi.fn();
-    vi.mocked(useUsdcBalance).mockReturnValue({ balance: 100, refetch });
+    mockBalance(100, refetch);
     deposit.mockResolvedValueOnce(false);
     render(<VaultPanel />);
 
