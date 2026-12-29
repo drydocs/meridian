@@ -1,0 +1,50 @@
+name: Synthetic Checks
+
+permissions: {}
+
+on:
+  schedule:
+    - cron: "*/10 * * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  synthetic-check:
+    name: Synthetic check (${{ matrix.network }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - network: testnet
+            web_url: ${{ vars.TESTNET_WEB_URL }}
+            api_base_url: ${{ vars.TESTNET_API_BASE_URL }}
+          - network: mainnet
+            web_url: ${{ vars.MAINNET_WEB_URL }}
+            api_base_url: ${{ vars.MAINNET_API_BASE_URL }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Run synthetic checks
+        env:
+          WEB_URL: ${{ matrix.web_url }}
+          API_BASE_URL: ${{ matrix.api_base_url }}
+          SYNTHETIC_PUBLIC_KEY: ${{ vars.SYNTHETIC_PUBLIC_KEY }}
+        run: |
+          pnpm tsx scripts/synthetic-check.ts \
+            --web-url "$WEB_URL" \
+            --api-base-url "$API_BASE_URL"
