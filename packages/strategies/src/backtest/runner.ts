@@ -46,6 +46,14 @@ export interface ExecutionConfig {
  */
 export type { VenueYieldRate };
 
+/**
+ * A single annualized cash rate observation at a simulation timestamp.
+ */
+export interface CashRatePoint {
+  readonly timestamp: SimulationTimestamp;
+  readonly annualRate: FixedPointDecimal;
+}
+
 export interface AccrualConfig {
   /** Rate earned on idle cash. */
   readonly cashRatePerSecond?: FixedPointDecimal;
@@ -54,6 +62,14 @@ export interface AccrualConfig {
    * Accrues against a 365-day year to avoid fractional stroop truncation.
    */
   readonly cashRateAnnual?: FixedPointDecimal;
+  /**
+   * Timestamped series of annualized cash rates, ordered ascending by
+   * `timestamp`. Applied with last-observation-carried-forward (LOCF): for
+   * each tick interval `[intervalStart, timestamp]`, the runner uses the most
+   * recent observation at or before `intervalStart`. Takes precedence over
+   * `cashRateAnnual` and `cashRatePerSecond` when non-empty.
+   */
+  readonly cashRateSeries?: readonly CashRatePoint[];
   /**
    * Funding on each open position's marked notional, signed per #864: a
    * positive rate is paid by longs and received by shorts.
@@ -213,7 +229,7 @@ export function runBacktest<
           elapsedMilliseconds: elapsed,
           borrowPositions: [],
           fundingPositions: fundingPositions(portfolio, market, config.accrual),
-          cashInterest: cashInterest(config.accrual),
+          cashInterest: cashInterest(config.accrual, previous),
         }
       );
       remainders = {
@@ -434,11 +450,39 @@ function fundingPositions(
   return positions;
 }
 
-/** The configured cash rate, or nothing when the run earns none. */
+/**
+ * Resolves the cash interest rate for the tick interval starting at
+ * `intervalStart`.
+ *
+ * When `cashRateSeries` is provided, applies last-observation-carried-forward
+ * (LOCF): selects the most recent observation with `timestamp <= intervalStart`.
+ * Falls back to `cashRateAnnual` and then `cashRatePerSecond` when no series
+ * is configured.
+ */
 function cashInterest(
-  accrual: AccrualConfig | undefined
+  accrual: AccrualConfig | undefined,
+  intervalStart: SimulationTimestamp
 ): CashInterestAccrual | undefined {
   if (accrual === undefined) return undefined;
+  const series = accrual.cashRateSeries;
+  if (series !== undefined && series.length > 0) {
+    let lo = 0;
+    let hi = series.length - 1;
+    let found = -1;
+    while (lo <= hi) {
+      const mid = (lo + hi) >>> 1;
+      if (series[mid]!.timestamp <= intervalStart) {
+        found = mid;
+        lo = mid + 1;
+      } else {
+        hi = mid - 1;
+      }
+    }
+    if (found >= 0) {
+      return { annualRate: series[found]!.annualRate };
+    }
+    return undefined;
+  }
   if (accrual.cashRateAnnual !== undefined) {
     return { annualRate: accrual.cashRateAnnual };
   }
