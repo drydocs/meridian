@@ -33,6 +33,7 @@ import { startScenarioRun } from "../lib/run-client";
 import type { StartedScenarioRun } from "../lib/run-client";
 import { runRiskMetrics } from "../lib/risk-series";
 import { RiskMetricsPanel } from "../components/RiskMetricsPanel";
+import { RunChartsPanel } from "../components/RunCharts";
 import type { ScenarioRun, ScenarioRunError } from "../lib/scenario-run";
 
 export interface SingleRunViewProps {
@@ -811,6 +812,13 @@ export function SingleRunView({
 
       {riskMetrics && error === null && (
         <RiskMetricsPanel riskMetrics={riskMetrics} />
+      )}
+
+      {run && error === null && (
+        <RunChartsPanel
+          snapshots={run.result.snapshots}
+          initialCash={run.result.initialCash}
+        />
       )}
     </div>
   );
