@@ -1,3 +1,13 @@
+import { MAX_ADMIN_SLIPPAGE_BPS } from "./generated/contract-constants";
+
+export {
+  BPS_DENOMINATOR,
+  MAX_ADMIN_SLIPPAGE_BPS,
+  MIN_LEDGER_GAP,
+  OFFSET,
+  PERFORMANCE_FEE_BPS,
+} from "./generated/contract-constants";
+
 export const DEFAULT_ALLOWED_ORIGIN = "https://usemeridian.vercel.app";
 
 // Maximum JSON request body size accepted by both deployed and local API
@@ -137,19 +147,6 @@ export const CONTRACT_ADDRESSES = {
     },
   },
 } as const;
-
-// Hard ceiling on migrate_adapter's max_slippage_bps, mirrored from
-// packages/contracts/vault/src/storage.rs MAX_ADMIN_SLIPPAGE_BPS.
-// If you change this value, change it in that file too (and vice-versa):
-// the two are in different languages and build systems so they can't be
-// kept in sync automatically.
-export const MAX_ADMIN_SLIPPAGE_BPS = 500;
-
-// Ledgers `migrate_adapter` must wait after `begin_migration`, mirrored from
-// MIN_LEDGER_GAP in packages/contracts/vault/src/storage.rs (~1 day at 5s per
-// ledger). Same caveat as MAX_ADMIN_SLIPPAGE_BPS: the two cannot be kept in
-// sync automatically, so change them together.
-export const MIN_LEDGER_GAP = 17_280;
 
 // Withdrawal performance fee, mirrored from PERFORMANCE_FEE_BPS in
 // packages/contracts/vault/src/lib.rs. Compiled into the vault WASM, so

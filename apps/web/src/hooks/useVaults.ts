@@ -3,10 +3,12 @@ import { api, isClientError, type ApiVault } from "../lib/api";
 
 export interface VaultsResult {
   vaults: ApiVault[];
-  // Server-chosen best routable vault (highest APY among depositable, non-risky
-  // pools), or null when nothing is routable.
+  // Server-chosen best routable USDC vault (highest APY among depositable,
+  // non-risky pools), or null when nothing is routable.
   recommendedVaultId: string | null;
-  recommendedVaultIds?: Partial<Record<string, string>>;
+  // Server-chosen best routable vault per asset, or null for an asset with no
+  // routable vault.
+  recommendedVaultIds: Record<string, string | null>;
 }
 
 export function useVaults() {

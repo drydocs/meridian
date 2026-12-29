@@ -74,9 +74,10 @@ describe("executeScenario", () => {
     expect(outcome.value.strategy.strategy.name).toBe(BUY_AND_HOLD_ID);
     expect(outcome.value.strategy.config).toEqual({ asset: "USDC" });
     expect(outcome.value.sources.prices).toBeDefined();
-    expect(outcome.value.sources.accrual?.cashRateAnnual?.toString()).toBe(
-      "0.05"
-    );
+    expect(outcome.value.sources.accrual?.cashRateSeries).toHaveLength(5);
+    expect(
+      outcome.value.sources.accrual?.cashRateSeries?.[0]?.annualRate.toString()
+    ).toBe("0.05");
     expect(outcome.value.result.strategyName).toBe(BUY_AND_HOLD_ID);
     expect(outcome.value.result.snapshots).toHaveLength(5);
     expect(outcome.value.result.initialCash.toString()).toBe("10000");
