@@ -137,6 +137,46 @@ zero maximum drawdown.
 `calmarRatio` as `null` instead of throwing when their denominator is zero, and
 accepts `minimumAcceptableReturn` and `periodsPerYear` options.
 
+## Liquidity stress
+
+`liquidityStress` measures how large a position is next to the depth of the
+market it sits in. A 5% APY on a market with $10,000 of liquidity is worse for a
+$100,000 deposit than 4% on a market with $10,000,000 of liquidity, and this is
+the number that shows it.
+
+```text
+liquidity stress = position value / market liquidity
+```
+
+Both inputs are stroop-based `FixedPointDecimal` values in the same reference
+asset, taken from the market model rather than a protocol SDK. The ratio is a
+`FixedPointDecimal` truncated toward zero: `0.05` means the position is 5% of
+the market, `1` means it is as large as the whole market.
+
+The ratio maps to a typed level against configurable cut-offs. Each cut-off
+belongs to the higher level:
+
+| Level      | Default range (ratio) |
+| ---------- | --------------------- |
+| `low`      | below `0.05`          |
+| `elevated` | `0.05` up to `0.2`    |
+| `high`     | `0.2` and above       |
+
+The defaults are `DEFAULT_LIQUIDITY_STRESS_THRESHOLDS`. Pass your own
+`{ elevated, high }` cut-offs to `liquidityStress` or `liquidityStressLevel`;
+they must satisfy `0 < elevated < high`.
+
+`liquidityStress` returns `{ ok: true, value: { ratio, level } }`, or
+`{ ok: false, error }` with a `LiquidityStressError` whose `code` is
+`non-positive-liquidity` (zero or negative liquidity, instead of a division by
+zero), `negative-position` or `invalid-thresholds`.
+
+Every run report carries the ratio as `riskMetrics.liquidityStress`. Pass
+`marketLiquidity` to `buildRunReport` and the ratio is the final portfolio value
+(negative equity counts as no position) over that figure; without it the field
+is `null`. Version 3 reports written before the field existed read back with
+`null`. Use `liquidityStressLevel(ratio)` to get the level of a stored ratio.
+
 ## Worked fixed-point example
 
 Take daily portfolio values `1`, `0.98`, `0.9849`, `0.9996735` and `1.03966044`.

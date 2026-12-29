@@ -14,6 +14,9 @@ import { XorShift64 } from "./rng";
 // `valueAtRisk`, `conditionalValueAtRisk`, `downsideDeviation`, `sortinoRatio`
 // and `calmarRatio`. A version 2 report carries none of them, so it is rejected
 // rather than read back with metrics it never recorded.
+// `riskMetrics.liquidityStress` (#1775) was added within version 3 without a
+// bump: it is nullable, and a version 3 report written before it existed reads
+// back with `null` ("not measured"), which is exactly what such a run recorded.
 export const REPORT_FORMAT_VERSION = 3 as const;
 export type ReportFormatVersion = typeof REPORT_FORMAT_VERSION;
 
@@ -44,6 +47,10 @@ export interface ReportRiskMetrics {
   // Calmar ratio, or null when the maximum drawdown is zero and the ratio has
   // no denominator. See `calmarRatio`.
   readonly calmarRatio: FixedPointDecimal | null;
+  // Liquidity stress ratio: final position value over the market liquidity the
+  // run was given, or null when no market liquidity figure was supplied. See
+  // `liquidityStress` for the levels and their cut-offs.
+  readonly liquidityStress: FixedPointDecimal | null;
 }
 
 // Counts of discrete events that happened during the run.
@@ -113,6 +120,8 @@ interface SerializedRiskMetrics {
   // null when the ratio has no denominator, as on `ReportRiskMetrics`.
   sortinoRatio: string | null;
   calmarRatio: string | null;
+  // Absent in version 3 reports written before #1775; read back as null.
+  liquidityStress?: string | null;
 }
 
 interface SerializedPortfolioState {
@@ -230,6 +239,9 @@ export function serializeReport(report: RunReport): SerializedRunReport {
       downsideDeviation: serializeFixed(report.riskMetrics.downsideDeviation),
       sortinoRatio: serializeOptionalFixed(report.riskMetrics.sortinoRatio),
       calmarRatio: serializeOptionalFixed(report.riskMetrics.calmarRatio),
+      liquidityStress: serializeOptionalFixed(
+        report.riskMetrics.liquidityStress
+      ),
     },
     eventCounts: { ...report.eventCounts },
     finalState: {
@@ -294,6 +306,10 @@ export function deserializeReport(raw: SerializedRunReport): RunReport {
       downsideDeviation: deserializeFixed(raw.riskMetrics.downsideDeviation),
       sortinoRatio: deserializeOptionalFixed(raw.riskMetrics.sortinoRatio),
       calmarRatio: deserializeOptionalFixed(raw.riskMetrics.calmarRatio),
+      liquidityStress:
+        raw.riskMetrics.liquidityStress === undefined
+          ? null
+          : deserializeOptionalFixed(raw.riskMetrics.liquidityStress),
     },
     eventCounts: { ...raw.eventCounts },
     finalState: {
@@ -557,7 +573,8 @@ export function mergeReports(
 
   // For merged risk metrics we take the worst of the two drawdowns and the
   // continuation's volatility / sharpeProxy and tail and downside metrics
-  // (VaR, CVaR, downside deviation, Sortino, Calmar), since the continuation
+  // (VaR, CVaR, downside deviation, Sortino, Calmar) and liquidity stress,
+  // which is measured on the final position, since the continuation
   // reflects the most recent regime. Callers that need a mathematically combined
   // metric should recompute from raw timeseries; this merge is best-effort.
   // `maxDrawdown` is a non-negative ratio (0 = no drawdown, 1 = total loss),
@@ -589,6 +606,7 @@ export function mergeReports(
       downsideDeviation: continuation.riskMetrics.downsideDeviation,
       sortinoRatio: continuation.riskMetrics.sortinoRatio,
       calmarRatio: continuation.riskMetrics.calmarRatio,
+      liquidityStress: continuation.riskMetrics.liquidityStress,
     },
     eventCounts,
     finalState: continuation.finalState,
