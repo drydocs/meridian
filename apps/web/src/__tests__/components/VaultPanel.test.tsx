@@ -6,7 +6,7 @@ import { useVaults } from "../../hooks/useVaults";
 import { usePositions } from "../../hooks/usePositions";
 import { useVaultActions } from "../../hooks/useVaultActions";
 import { useWalletConnect } from "../../hooks/useWalletConnect";
-import { useAssetBalance } from "../../hooks/useAssetBalance";
+import { useUsdcBalance } from "../../hooks/useUsdcBalance";
 import { APP_NETWORK } from "@meridian/shared";
 
 const refetchPositions = vi.fn();
@@ -45,7 +45,7 @@ vi.mock("../../hooks/useVaults", () => ({ useVaults: vi.fn() }));
 vi.mock("../../hooks/usePositions", () => ({ usePositions: vi.fn() }));
 vi.mock("../../hooks/useVaultActions", () => ({ useVaultActions: vi.fn() }));
 vi.mock("../../hooks/useWalletConnect", () => ({ useWalletConnect: vi.fn() }));
-vi.mock("../../hooks/useAssetBalance", () => ({ useAssetBalance: vi.fn() }));
+vi.mock("../../hooks/useUsdcBalance", () => ({ useUsdcBalance: vi.fn() }));
 
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({
@@ -90,7 +90,6 @@ beforeEach(() => {
   useWalletStore.setState({
     publicKey: "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5",
     connected: true,
-    network: APP_NETWORK.network,
     walletNetwork: APP_NETWORK.network,
   });
   mockVaultsLoaded();
@@ -105,7 +104,7 @@ beforeEach(() => {
   } as unknown as ReturnType<typeof useVaultActions>);
   mockConnect({});
   // Default: no balance information — DepositTab's guard is skipped.
-  vi.mocked(useAssetBalance).mockReturnValue({
+  vi.mocked(useUsdcBalance).mockReturnValue({
     balance: undefined,
     refetch: vi.fn(),
   });
@@ -148,7 +147,7 @@ describe("VaultPanel — disconnected", () => {
     useWalletStore.setState({ publicKey: null, connected: false });
     render(<VaultPanel />);
 
-    expect(screen.getByText("vaultPanel.connectWallet")).toBeDefined();
+    expect(screen.getByText("vaultPanel.connectUSDC")).toBeDefined();
     expect(screen.queryByText("vaultPanel.deposit")).toBeNull();
   });
 
@@ -584,7 +583,7 @@ describe("VaultPanel — withdraw", () => {
 
 describe("VaultPanel — over-balance deposit guard (#1063)", () => {
   it("disables deposit submit and shows the error when the amount exceeds the wallet balance", () => {
-    vi.mocked(useAssetBalance).mockReturnValue({
+    vi.mocked(useUsdcBalance).mockReturnValue({
       balance: 10,
       refetch: vi.fn(),
     });
@@ -605,7 +604,7 @@ describe("VaultPanel — over-balance deposit guard (#1063)", () => {
   });
 
   it("keeps submit enabled when the amount is within the wallet balance", () => {
-    vi.mocked(useAssetBalance).mockReturnValue({
+    vi.mocked(useUsdcBalance).mockReturnValue({
       balance: 100,
       refetch: vi.fn(),
     });
@@ -626,7 +625,7 @@ describe("VaultPanel — over-balance deposit guard (#1063)", () => {
     // which is exactly the bug #1063 describes. So we assert the error
     // message is shown when balance < amount. That can only happen if the
     // prop is actually passed.
-    vi.mocked(useAssetBalance).mockReturnValue({ balance: 5, refetch: vi.fn() });
+    vi.mocked(useUsdcBalance).mockReturnValue({ balance: 5, refetch: vi.fn() });
     render(<VaultPanel />);
 
     fireEvent.change(screen.getByPlaceholderText("0.00"), {
@@ -668,7 +667,7 @@ describe("VaultPanel — network mismatch", () => {
   });
 });
 
-describe("VaultPanel — refetches asset balance after a successful deposit (#1063)", () => {
+describe("VaultPanel — refetches USDC balance after a successful deposit (#1063)", () => {
   beforeEach(() => {
     // Accept the risk-disclosure so `depositRiskDisclosure.requireAcceptance`
     // runs the callback immediately instead of holding it for a modal.
@@ -677,7 +676,7 @@ describe("VaultPanel — refetches asset balance after a successful deposit (#10
 
   it("calls refetchBalance() when the deposit succeeds", async () => {
     const refetch = vi.fn();
-    vi.mocked(useAssetBalance).mockReturnValue({ balance: 100, refetch });
+    vi.mocked(useUsdcBalance).mockReturnValue({ balance: 100, refetch });
     render(<VaultPanel />);
 
     // Type a valid amount
@@ -708,7 +707,7 @@ describe("VaultPanel — refetches asset balance after a successful deposit (#10
 
   it("does not refetch when the deposit fails", async () => {
     const refetch = vi.fn();
-    vi.mocked(useAssetBalance).mockReturnValue({ balance: 100, refetch });
+    vi.mocked(useUsdcBalance).mockReturnValue({ balance: 100, refetch });
     deposit.mockResolvedValueOnce(false);
     render(<VaultPanel />);
 
@@ -733,5 +732,69 @@ describe("VaultPanel hero", () => {
     expect(screen.queryByText("vaultPanel.tvl")).toBeNull();
     expect(screen.queryByText("vaultPanel.route")).toBeNull();
     expect(screen.queryByText("vaultPanel.network")).toBeNull();
+  });
+});
+
+describe("VaultPanel mobile wallet signing notice", () => {
+  const originalMatchMedia = window.matchMedia;
+
+  function mockPointerCoarse(matches: boolean) {
+    window.matchMedia = vi.fn().mockImplementation((query: string) => ({
+      matches: query === "(pointer: coarse)" ? matches : false,
+      media: query,
+      onchange: null,
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      dispatchEvent: vi.fn(),
+    }));
+  }
+
+  function mockPendingDeposit(awaitingMobileWallet: boolean) {
+    vi.mocked(useVaultActions).mockReturnValue({
+      deposit,
+      withdraw,
+      isDepositing: true,
+      isWithdrawing: false,
+      isSigning: true,
+      awaitingMobileWallet,
+      cancelPending: vi.fn(),
+    } as ReturnType<typeof useVaultActions>);
+  }
+
+  beforeEach(() => {
+    window.matchMedia = originalMatchMedia;
+    window.localStorage.removeItem("meridian-wc-session-topic");
+  });
+
+  it("shows the notice for walletconnect and hides it for another wallet", () => {
+    mockPendingDeposit(false);
+    const { rerender } = render(<VaultPanel />);
+    expect(screen.queryByTestId("mobile-wallet-notice")).toBeNull();
+
+    mockPendingDeposit(true);
+    rerender(<VaultPanel />);
+    expect(screen.getByTestId("mobile-wallet-notice")).toBeTruthy();
+  });
+
+  it("shows Open wallet app only under (pointer: coarse) when a session topic exists", () => {
+    mockPendingDeposit(true);
+    mockPointerCoarse(true);
+    window.localStorage.setItem("meridian-wc-session-topic", "topic-xyz");
+
+    const { unmount } = render(<VaultPanel />);
+    expect(screen.getByText("walletConnect.openWalletApp")).toBeTruthy();
+    unmount();
+
+    window.localStorage.removeItem("meridian-wc-session-topic");
+    const { unmount: unmountNoTopic } = render(<VaultPanel />);
+    expect(screen.queryByText("walletConnect.openWalletApp")).toBeNull();
+    unmountNoTopic();
+
+    mockPointerCoarse(false);
+    window.localStorage.setItem("meridian-wc-session-topic", "topic-xyz");
+    render(<VaultPanel />);
+    expect(screen.queryByText("walletConnect.openWalletApp")).toBeNull();
   });
 });

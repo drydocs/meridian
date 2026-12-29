@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 
 vi.mock("@meridian/stellar-sdk-helpers", async (importOriginal) => {
   const actual =
@@ -18,6 +18,20 @@ vi.mock("@meridian/stellar-sdk-helpers", async (importOriginal) => {
       totalAssets: 1050,
       paused: false,
     })),
+    listConfiguredAdapterIds: vi.fn(actual.listConfiguredAdapterIds),
+    fetchGovernanceState: vi.fn(async () => ({
+      migration: {
+        adapter: "CKNOWN",
+        snapshotAssets: "100",
+        ledgerSeq: 10,
+        executableLedger: 17_290,
+        currentLedger: 20,
+        status: "cooling",
+      },
+      pendingAdmin: null,
+      totalDepositCap: "0",
+      depositCap: "0",
+    })),
     getKeeperHeartbeat: vi.fn(async () => null),
     loadKeeperHeartbeatStore: vi.fn(() => ({})),
   };
@@ -30,6 +44,7 @@ vi.mock("./admin-auth", () => ({
 }));
 
 import {
+  handleGetGovernanceState,
   handleGetKeeperHealth,
   handleGetPublicVaultState,
   handleGetTreasurySummary,
@@ -37,26 +52,124 @@ import {
 } from "./admin";
 import { APP_NETWORK } from "@meridian/shared";
 import {
+  createInMemoryKeeperHeartbeatStore,
   fetchCoordinatorState,
+  fetchGovernanceState,
   fetchTreasurySummary,
   getKeeperHeartbeat,
   KNOWN_POOLS,
+  recordKeeperHeartbeat,
+  listConfiguredAdapterIds,
 } from "@meridian/stellar-sdk-helpers";
 import { verifyAdmin } from "./admin-auth";
 
 beforeEach(() => vi.clearAllMocks());
 
 describe("handleGetKeeperHealth", () => {
-  it("reports both keepers as unhealthy when no heartbeat has ever been recorded", async () => {
+  it("reports all keepers as unhealthy when no heartbeat has ever been recorded", async () => {
     vi.mocked(getKeeperHeartbeat).mockResolvedValue(null);
-    const result = await handleGetKeeperHealth();
+    const result = await handleGetKeeperHealth({ env: {} });
     expect(result.status).toBe(200);
     const body = result.body as { keepers: Array<Record<string, unknown>> };
-    expect(body.keepers).toHaveLength(2);
+    expect(body.keepers.map((k) => k.id)).toEqual([
+      "accrual",
+      "migration",
+      "snapshot",
+      "ttl",
+    ]);
     for (const keeper of body.keepers) {
       expect(keeper.lastSuccessMs).toBeNull();
       expect(keeper.healthy).toBe(false);
     }
+  });
+
+  it("includes alert only when MERIDIAN_ALERT_WEBHOOK_URL is set and enforces 10-minute overdue threshold with a fixed clock", async () => {
+    const store = createInMemoryKeeperHeartbeatStore();
+    const logger = { info: vi.fn(), warn: vi.fn(), error: vi.fn() };
+    const t0 = 1_700_000_000_000;
+    await recordKeeperHeartbeat(
+      store,
+      "alert",
+      APP_NETWORK.network,
+      logger,
+      t0
+    );
+    await recordKeeperHeartbeat(
+      store,
+      "snapshot",
+      APP_NETWORK.network,
+      logger,
+      t0
+    );
+
+    vi.mocked(getKeeperHeartbeat).mockImplementation((s, id, net) =>
+      s.get(`meridian:keeper:heartbeat:${id}:${net}`)
+    );
+
+    const env = {
+      MERIDIAN_ALERT_WEBHOOK_URL: "https://hooks.example.com/alert",
+    };
+
+    const fresh = await handleGetKeeperHealth({
+      env,
+      store,
+      now: () => t0 + 9 * 60_000,
+    });
+    const freshKeepers = (
+      fresh.body as {
+        keepers: Array<{
+          id: string;
+          lastSuccessMs: number | null;
+          healthy: boolean;
+        }>;
+      }
+    ).keepers;
+    expect(freshKeepers.map((k) => k.id)).toEqual([
+      "accrual",
+      "migration",
+      "alert",
+      "snapshot",
+      "ttl",
+    ]);
+    expect(freshKeepers.find((k) => k.id === "alert")).toMatchObject({
+      lastSuccessMs: t0,
+      healthy: true,
+    });
+    expect(freshKeepers.find((k) => k.id === "snapshot")).toMatchObject({
+      lastSuccessMs: t0,
+      healthy: true,
+    });
+
+    const staleAlert = await handleGetKeeperHealth({
+      env,
+      store,
+      now: () => t0 + 10 * 60_000 + 1,
+    });
+    const staleAlertKeepers = (
+      staleAlert.body as {
+        keepers: Array<{ id: string; healthy: boolean }>;
+      }
+    ).keepers;
+    expect(staleAlertKeepers.find((k) => k.id === "alert")?.healthy).toBe(
+      false
+    );
+    expect(staleAlertKeepers.find((k) => k.id === "snapshot")?.healthy).toBe(
+      true
+    );
+
+    const staleSnapshot = await handleGetKeeperHealth({
+      env,
+      store,
+      now: () => t0 + 2 * 60 * 60_000 + 1,
+    });
+    const staleSnapshotKeepers = (
+      staleSnapshot.body as {
+        keepers: Array<{ id: string; healthy: boolean }>;
+      }
+    ).keepers;
+    expect(staleSnapshotKeepers.find((k) => k.id === "snapshot")?.healthy).toBe(
+      false
+    );
   });
 
   it("reports a keeper healthy when its last success is within schedule", async () => {
@@ -230,6 +343,74 @@ describe("handleGetPublicVaultState", () => {
         pools[key] = val;
       }
     }
+  });
+});
+
+describe("handleGetGovernanceState", () => {
+  afterEach(() => {
+    delete process.env.MERIDIAN_ADAPTER_BLEND_ID;
+  });
+
+  it("returns the governance state and recognises a configured target", async () => {
+    process.env.MERIDIAN_ADAPTER_BLEND_ID = "CKNOWN";
+    const result = await handleGetGovernanceState("Bearer valid-token");
+    expect(result.status).toBe(200);
+    expect(result.body).toMatchObject({
+      migration: { adapter: "CKNOWN", adapterRecognised: true },
+    });
+  });
+
+  it("flags a target that is not a configured adapter", async () => {
+    process.env.MERIDIAN_ADAPTER_BLEND_ID = "COTHER";
+    const result = await handleGetGovernanceState("Bearer valid-token");
+    expect(result.body).toMatchObject({
+      migration: { adapterRecognised: false },
+    });
+  });
+
+  it("flags every target when the adapter config is ambiguous", async () => {
+    // Two env names for one protocol make the keeper's loader throw.
+    vi.mocked(listConfiguredAdapterIds).mockImplementationOnce(() => {
+      throw new Error("both resolve to the same migration candidate");
+    });
+    const result = await handleGetGovernanceState("Bearer valid-token");
+    expect(result.status).toBe(200);
+    expect(result.body).toMatchObject({
+      migration: { adapterRecognised: false },
+    });
+  });
+
+  it("passes a null migration through", async () => {
+    vi.mocked(fetchGovernanceState).mockResolvedValueOnce({
+      migration: null,
+      pendingAdmin: "GNOMINEE",
+      totalDepositCap: "5",
+      depositCap: "5",
+    });
+    const result = await handleGetGovernanceState("Bearer valid-token");
+    expect(result.body).toMatchObject({
+      migration: null,
+      pendingAdmin: "GNOMINEE",
+    });
+  });
+
+  it.each([
+    [401, "Admin authentication required"],
+    [403, "Admin access required"],
+  ])(
+    "returns the %i auth error without reading the chain",
+    async (status, error) => {
+      vi.mocked(verifyAdmin).mockResolvedValueOnce({ status, body: { error } });
+      const result = await handleGetGovernanceState("Bearer bad");
+      expect(result.status).toBe(status);
+      expect(fetchGovernanceState).not.toHaveBeenCalled();
+    }
+  );
+
+  it("returns 503 when the on-chain read fails", async () => {
+    vi.mocked(fetchGovernanceState).mockRejectedValueOnce(new Error("rpc"));
+    const result = await handleGetGovernanceState("Bearer valid-token");
+    expect(result.status).toBe(503);
   });
 });
 

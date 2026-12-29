@@ -1,6 +1,7 @@
 import type { VercelRequest, VercelResponse } from "@vercel/node";
 import {
   createAdminChallenge,
+  handleGetGovernanceState,
   handleGetProtectedAdminHistory,
   handleGetTreasurySummary,
   handleGetVaultState,
@@ -62,15 +63,23 @@ async function handleAdmin(
     return;
   }
 
+  if (resource === "governance") {
+    const result = await handleGetGovernanceState(req.headers.authorization);
+    if (result.error) logError("admin.governance_failed", req, result.error);
+    res.setHeader("Cache-Control", "no-store");
+    sendResponse(req, res, result.status, result.body);
+    return;
+  }
+
   if (resource === "treasury") {
-    if (requireGetMethod(req, res)) return;
     const result = await handleGetTreasurySummary(
       req.headers.authorization,
       req.query
     );
     if (result.error) logError("admin.treasury_failed", req, result.error);
     res.setHeader("Cache-Control", "no-store");
-    return sendResponse(req, res, result.status, result.body);
+    sendResponse(req, res, result.status, result.body);
+    return;
   }
 
   if (resource === "history") {
@@ -110,7 +119,12 @@ export default defineHandler({
     let allowedMethods: string[];
     if (resource === "challenge" || resource === "verify") {
       allowedMethods = ["POST"];
-    } else if (resource === "vault-state" || resource === "history") {
+    } else if (
+      resource === "vault-state" ||
+      resource === "governance" ||
+      resource === "treasury" ||
+      resource === "history"
+    ) {
       allowedMethods = ["GET"];
     } else {
       allowedMethods = ["GET", "POST"];

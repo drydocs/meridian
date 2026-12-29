@@ -1,5 +1,7 @@
 import type {
   ApiVault,
+  GovernanceMigration,
+  GovernanceState,
   PositionInfo,
   TreasurySummary,
   VaultEvent,
@@ -16,11 +18,20 @@ export type ApiPosition = PositionInfo;
 export type {
   TreasuryFeeRow,
   TreasurySummary,
-  VaultEvent,
 } from "@meridian/stellar-sdk-helpers";
 
+/** The governance read with the server's check of the target adapter added. */
+export type AdminGovernanceState = Omit<GovernanceState, "migration"> & {
+  migration:
+    | (GovernanceMigration & {
+        /** False when the target is not a configured MERIDIAN_ADAPTER_*. */
+        adapterRecognised: boolean;
+      })
+    | null;
+};
+
 export interface KeeperHealthEntry {
-  id: "accrual" | "migration";
+  id: "accrual" | "migration" | "alert" | "snapshot" | "ttl";
   intervalMs: number;
   lastSuccessMs: number | null;
   healthy: boolean;
@@ -49,15 +60,44 @@ export interface VaultState {
   paused: boolean;
 }
 
+type DistributiveOmit<T, K extends PropertyKey> = T extends unknown
+  ? Omit<T, K>
+  : never;
+
+export type SerializedVaultEvent = DistributiveOmit<VaultEvent, "timestamp"> & {
+  timestamp?: string | Date | null;
+};
+
+export interface VaultEventsResponse {
+  vaultId?: string;
+  events: SerializedVaultEvent[];
+  nextCursor?: string | null;
+  latestLedger?: number | null;
+}
+
+export interface GetVaultEventsParams {
+  vaultId: string;
+  fromLedger?: number;
+  account?: string;
+}
+
 const API_BASE = import.meta.env.VITE_API_URL ?? "";
 
 export class ApiRequestError extends Error {
+  /** Machine-readable error code the API sent, such as `TX_EXPIRED`. */
+  readonly code: string | undefined;
+  /** Decoded transaction result the API sent with `TX_FAILED`. */
+  readonly resultCode: string | undefined;
+
   constructor(
     message: string,
-    readonly context: ApiErrorContext
+    readonly context: ApiErrorContext,
+    extra: { code?: string | undefined; resultCode?: string | undefined } = {}
   ) {
     super(message);
     this.name = "ApiRequestError";
+    this.code = extra.code;
+    this.resultCode = extra.resultCode;
   }
 }
 
@@ -133,6 +173,8 @@ async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
   if (!res.ok) {
     const body: unknown = await res.json().catch(() => null);
     let msg = res.statusText;
+    let code: string | undefined;
+    let resultCode: string | undefined;
     if (body !== null && typeof body === "object") {
       const b = body as Record<string, unknown>;
       if (typeof b.error === "string") {
@@ -142,9 +184,12 @@ async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
         if (typeof errObj.message === "string") {
           msg = errObj.message;
         }
+        if (typeof errObj.code === "string") code = errObj.code;
       } else if (typeof b.message === "string") {
         msg = b.message;
       }
+      if (code === undefined && typeof b.code === "string") code = b.code;
+      if (typeof b.resultCode === "string") resultCode = b.resultCode;
     }
     msg = msg || `Request failed (${res.status})`;
     if (
@@ -153,12 +198,16 @@ async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
     ) {
       clearAdminToken();
     }
-    const apiError = new ApiRequestError(msg, {
-      method,
-      path: apiPath(path),
-      status: res.status,
-      category: httpErrorCategory(res.status),
-    });
+    const apiError = new ApiRequestError(
+      msg,
+      {
+        method,
+        path: apiPath(path),
+        status: res.status,
+        category: httpErrorCategory(res.status),
+      },
+      { code, resultCode }
+    );
     (apiError as ApiRequestError & { status?: number }).status = res.status;
     reportError(apiError, { category: "api", api: apiError.context });
     throw apiError;
@@ -171,21 +220,25 @@ export const api = {
     apiFetch<{
       vaults: ApiVault[];
       recommendedVaultId: string | null;
+      recommendedVaultIds: Record<string, string | null>;
       updatedAt: string;
       cached: boolean;
     }>("/api/v1/vaults"),
   getPositions: (publicKey: string) =>
-    apiFetch<{ positions: ApiPosition[] }>(`/api/v1/positions/${publicKey}`),
+    apiFetch<{
+      positions: ApiPosition[];
+      incomplete?: boolean;
+    }>(`/api/v1/positions/${publicKey}`),
   getPositionHistory: (publicKey: string, days: number) =>
     apiFetch<{
       publicKey: string;
       days: number;
       snapshots: PositionSnapshot[];
     }>(`/api/v1/positions/${publicKey}/history?days=${days}`),
-  addTrustline: (walletAddress: string, asset?: string) =>
+  addTrustline: (walletAddress: string) =>
     apiFetch<{ xdr: string }>("/api/v1/tx/add-trustline", {
       method: "POST",
-      body: JSON.stringify({ walletAddress, asset }),
+      body: JSON.stringify({ walletAddress }),
     }),
   buildDeposit: (body: {
     walletAddress: string;
@@ -262,18 +315,25 @@ export const api = {
       method: "POST",
       body: JSON.stringify(body),
     }),
+  getTxStatus: (hash: string) =>
+    apiFetch<{
+      status: "SUCCESS" | "FAILED" | "NOT_FOUND";
+      hash: string;
+    }>(`/api/v1/tx/${encodeURIComponent(hash)}`),
   getKeeperHealth: () =>
     apiFetch<{ keepers: KeeperHealthEntry[]; checkedAt: string }>(
       "/api/v1/keepers/health"
     ),
-  getPublicVaultState: (vaultId?: string) =>
-    apiFetch<VaultState>(
-      `/api/v1/vaults?view=state${vaultId ? `&vault=${encodeURIComponent(vaultId)}` : ""}`
-    ),
-  getVaultState: (vaultId?: string) =>
-    apiFetch<VaultState>(
-      `/api/v1/admin/vault-state${vaultId ? `?vault=${encodeURIComponent(vaultId)}` : ""}`
-    ),
+  getReadiness: () => apiFetch<{ status: string }>("/api/v1/health/ready"),
+  getPublicVaultState: () => apiFetch<VaultState>("/api/v1/vaults?view=state"),
+  getVaultState: () => apiFetch<VaultState>("/api/v1/admin/vault-state"),
+  getGovernanceState: () =>
+    apiFetch<AdminGovernanceState>("/api/v1/admin/governance"),
+  buildCancelMigration: (body: { walletAddress: string; vaultId: string }) =>
+    apiFetch<{ xdr: string; fee: string }>("/api/v1/tx/cancel-migration", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
   getTreasurySummary: (cursor?: string) =>
     apiFetch<TreasurySummary>(
       cursor === undefined
@@ -327,23 +387,14 @@ export const api = {
       }>;
       updatedAt: string;
     }>(`/api/v1/vaults?view=history&vaultId=${encodeURIComponent(vaultId)}`),
-  getVaultEvents: (vaultId: string, options?: {
-    fromLedger?: number;
-    limit?: number;
-    account?: string;
-    type?: string;
-    cursor?: string;
-  }) => {
+  getVaultEvents: ({ vaultId, fromLedger, account }: GetVaultEventsParams) => {
     const params = new URLSearchParams({ view: "events", vaultId });
-    if (options?.fromLedger !== undefined) params.set("fromLedger", String(options.fromLedger));
-    if (options?.limit !== undefined) params.set("limit", String(options.limit));
-    if (options?.account) params.set("account", options.account);
-    if (options?.type) params.set("type", options.type);
-    if (options?.cursor) params.set("cursor", options.cursor);
-    return apiFetch<{
-      events: VaultEvent[];
-      nextCursor?: string | null;
-      updatedAt: string;
-    }>(`/api/v1/vaults?${params.toString()}`);
+    if (fromLedger !== undefined) {
+      params.set("fromLedger", String(fromLedger));
+    }
+    if (account !== undefined) {
+      params.set("account", account);
+    }
+    return apiFetch<VaultEventsResponse>(`/api/v1/vaults?${params.toString()}`);
   },
 };

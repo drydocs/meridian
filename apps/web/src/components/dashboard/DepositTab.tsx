@@ -118,7 +118,7 @@ export function DepositTab({
           ) : null}
         </div>
         <AmountInput
-          currency={bestVault?.asset ?? "USDC"}
+          currency="USDC"
           value={amount}
           onChange={(v) => {
             setClearedByUser(v === "");

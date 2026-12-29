@@ -6,14 +6,13 @@ import {
 } from "../../hooks/useTrustlines";
 import { useWalletStore } from "../../store/wallet";
 import { useToastStore } from "../../store/toast";
-import { USDC_ISSUER, EURC_ISSUER, MUSDC_ISSUER, APP_NETWORK } from "@meridian/shared";
+import { USDC_ISSUER, MUSDC_ISSUER, APP_NETWORK } from "@meridian/shared";
 
 const KEY = "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5";
 // Pulled from the source of truth rather than hardcoded, so these fixtures
 // don't drift out of sync the next time the vault (and its mUSDC issuer) is
 // redeployed, as happened with the previous hardcoded value in #514.
 const BLEND_TESTNET_USDC_ISSUER = USDC_ISSUER.testnet;
-const BLEND_TESTNET_EURC_ISSUER = EURC_ISSUER.testnet;
 const MUSDC_TESTNET_ISSUER = MUSDC_ISSUER.testnet;
 
 vi.mock("../../lib/wallet", async (importOriginal) => {
@@ -49,7 +48,7 @@ vi.mock("react-i18next", () => {
 import { api } from "../../lib/api";
 import { wallet } from "../../lib/wallet";
 
-function bothUsdcTrustlinesHorizonResponse() {
+function bothTrustlinesHorizonResponse() {
   return new Response(
     JSON.stringify({
       balances: [
@@ -57,28 +56,6 @@ function bothUsdcTrustlinesHorizonResponse() {
           asset_type: "credit_alphanum4",
           asset_code: "USDC",
           asset_issuer: BLEND_TESTNET_USDC_ISSUER,
-          balance: "100.0000000",
-        },
-        {
-          asset_type: "credit_alphanum4",
-          asset_code: "MUSDC",
-          asset_issuer: MUSDC_TESTNET_ISSUER,
-          balance: "0.0000000",
-        },
-      ],
-    }),
-    { status: 200 }
-  );
-}
-
-function bothEurcTrustlinesHorizonResponse() {
-  return new Response(
-    JSON.stringify({
-      balances: [
-        {
-          asset_type: "credit_alphanum4",
-          asset_code: "EURC",
-          asset_issuer: BLEND_TESTNET_EURC_ISSUER,
           balance: "100.0000000",
         },
         {
@@ -109,27 +86,7 @@ function missingMusdcTrustlineHorizonResponse() {
   );
 }
 
-function missingEurcMusdcTrustlineHorizonResponse() {
-  return new Response(
-    JSON.stringify({
-      balances: [
-        {
-          asset_type: "credit_alphanum4",
-          asset_code: "EURC",
-          asset_issuer: BLEND_TESTNET_EURC_ISSUER,
-          balance: "100.0000000",
-        },
-      ],
-    }),
-    { status: 200 }
-  );
-}
-
 function missingUsdcTrustlineHorizonResponse() {
-  return new Response(JSON.stringify({ balances: [] }), { status: 200 });
-}
-
-function missingEurcTrustlineHorizonResponse() {
   return new Response(JSON.stringify({ balances: [] }), { status: 200 });
 }
 
@@ -137,13 +94,12 @@ beforeEach(() => {
   useWalletStore.setState({
     publicKey: KEY,
     connected: true,
-    network: "testnet",
   });
   useToastStore.setState({ toasts: [] });
   vi.clearAllMocks();
   vi.stubGlobal(
     "fetch",
-    vi.fn(async () => bothUsdcTrustlinesHorizonResponse())
+    vi.fn(async () => bothTrustlinesHorizonResponse())
   );
 });
 
@@ -151,9 +107,9 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe("useTrustlines — USDC", () => {
+describe("useTrustlines", () => {
   it("reports both trustlines present when both already exist", async () => {
-    const result = await hasRequiredTrustlines(KEY, "testnet", "USDC");
+    const result = await hasRequiredTrustlines(KEY, "testnet");
     expect(result).toBe(true);
   });
 
@@ -162,7 +118,7 @@ describe("useTrustlines — USDC", () => {
       "fetch",
       vi.fn(async () => missingMusdcTrustlineHorizonResponse())
     );
-    const result = await hasRequiredTrustlines(KEY, "testnet", "USDC");
+    const result = await hasRequiredTrustlines(KEY, "testnet");
     expect(result).toBe(true);
   });
 
@@ -171,76 +127,75 @@ describe("useTrustlines — USDC", () => {
       "fetch",
       vi.fn(async () => missingUsdcTrustlineHorizonResponse())
     );
-    const result = await hasRequiredTrustlines(KEY, "testnet", "USDC");
+    const result = await hasRequiredTrustlines(KEY, "testnet");
     expect(result).toBe(false);
   });
 
-  it("establishes a missing trustline via addTrustline with USDC asset", async () => {
-    const { result } = renderHook(() => useTrustlines());
-
-    let ok: boolean | undefined;
-    await act(async () => {
-      ok = await result.current.addTrustline("USDC");
-    });
-
-    expect(ok).toBe(true);
-    expect(api.addTrustline).toHaveBeenCalledWith(KEY, "USDC");
-    expect(wallet.sign).toHaveBeenCalledWith(
-      "TRUSTLINE_XDR",
-      APP_NETWORK.passphrase,
-      expect.objectContaining({ signal: expect.any(AbortSignal) })
-    );
-    expect(api.submitTx).toHaveBeenCalledWith({ xdr: "SIGNED_XDR" });
-    expect(useToastStore.getState().toasts).toContainEqual(
-      expect.objectContaining({
-        kind: "success",
-        message: "Vault assets added to wallet",
+  it("does not report the trustlines as present when the Horizon request fails", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => {
+        throw new TypeError("Failed to fetch");
       })
     );
-  });
-});
-
-describe("useTrustlines — EURC", () => {
-  beforeEach(() => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async () => bothEurcTrustlinesHorizonResponse())
+    await expect(hasRequiredTrustlines(KEY, "testnet")).rejects.toThrow(
+      "Failed to fetch"
     );
   });
 
-  it("reports both trustlines present when both already exist", async () => {
-    const result = await hasRequiredTrustlines(KEY, "testnet", "EURC");
-    expect(result).toBe(true);
-  });
-
-  it("reports trustlines present even when mUSDC's balance is absent (SEP-41 contract token, no classic trustline)", async () => {
+  it("does not report the trustlines as present when the Horizon request times out", async () => {
+    const timeout = new Error("The operation timed out");
+    timeout.name = "TimeoutError";
     vi.stubGlobal(
       "fetch",
-      vi.fn(async () => missingEurcMusdcTrustlineHorizonResponse())
+      vi.fn(async () => {
+        throw timeout;
+      })
     );
-    const result = await hasRequiredTrustlines(KEY, "testnet", "EURC");
-    expect(result).toBe(true);
+    await expect(hasRequiredTrustlines(KEY, "testnet")).rejects.toBe(timeout);
   });
 
-  it("reports trustlines missing when EURC is absent", async () => {
+  it.each([429, 500, 503])(
+    "does not report the trustlines as present when Horizon answers %i",
+    async (status) => {
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async () => new Response("{}", { status }))
+      );
+      await expect(hasRequiredTrustlines(KEY, "testnet")).rejects.toThrow(
+        `Horizon returned ${status}`
+      );
+    }
+  );
+
+  it("does not report the trustlines as present when the response body is not JSON", async () => {
     vi.stubGlobal(
       "fetch",
-      vi.fn(async () => missingEurcTrustlineHorizonResponse())
+      vi.fn(
+        async () => new Response("<html>bad gateway</html>", { status: 200 })
+      )
     );
-    const result = await hasRequiredTrustlines(KEY, "testnet", "EURC");
-    expect(result).toBe(false);
+    await expect(hasRequiredTrustlines(KEY, "testnet")).rejects.toThrow();
   });
 
-  it("establishes a missing trustline via addTrustline with EURC asset", async () => {
+  it("still lets an account that does not exist yet through (404 is a read, not a failure)", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response("{}", { status: 404 }))
+    );
+    expect(await hasRequiredTrustlines(KEY, "testnet")).toBe(true);
+  });
+
+  it("establishes a missing trustline via addTrustline", async () => {
     const { result } = renderHook(() => useTrustlines());
 
     let ok: boolean | undefined;
     await act(async () => {
-      ok = await result.current.addTrustline("EURC");
+      ok = await result.current.addTrustline();
     });
 
     expect(ok).toBe(true);
-    expect(api.addTrustline).toHaveBeenCalledWith(KEY, "EURC");
+    expect(api.addTrustline).toHaveBeenCalledWith(KEY);
     expect(wallet.sign).toHaveBeenCalledWith(
       "TRUSTLINE_XDR",
       APP_NETWORK.passphrase,

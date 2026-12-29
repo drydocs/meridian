@@ -7,13 +7,18 @@ import { useTransactionReviewStore } from "../../store/transactionReview";
 import { APP_NETWORK } from "@meridian/shared";
 import { useWalletConnect } from "../../hooks/useWalletConnect";
 import { useRiskDisclosure } from "../../hooks/useRiskDisclosure";
-import { useAssetBalance, type SupportedAsset } from "../../hooks/useAssetBalance";
-import { getWalletMeta, hasAcceptedRiskDisclosure } from "../../lib/wallet";
+import { useUsdcBalance } from "../../hooks/useUsdcBalance";
+import {
+  getWalletConnectSessionTopic,
+  getWalletMeta,
+  hasAcceptedRiskDisclosure,
+} from "../../lib/wallet";
 import { PositionSummary } from "./PositionSummary";
 import { PositionPnlCard } from "./PositionPnlCard";
 import { DepositTab } from "./DepositTab";
 import { WithdrawTab, type WithdrawMode } from "./WithdrawTab";
 import { RiskDisclosureModal } from "../onboarding/RiskDisclosureModal";
+import { PairingDialog } from "../onboarding/PairingDialog";
 import { useTranslation } from "react-i18next";
 import { PROTOCOL_LABEL } from "../../lib/protocolLabels";
 import { formatApy, parseMoneyInput } from "../../lib/format";
@@ -21,6 +26,7 @@ import { DataFreshness } from "../ui/DataFreshness";
 import { Notice } from "../ui/Notice";
 import { ApyDial } from "../ui/ApyDial";
 import { ActivityHistory } from "./ActivityHistory";
+import { useActivityReconciler } from "../../hooks/useActivityReconciler";
 import type { LocalActivity } from "../../store/activity";
 
 // The review only opens when a deposit or withdrawal is built, so its code
@@ -63,22 +69,17 @@ export function VaultPanel() {
     connected &&
     walletNetwork !== null &&
     walletNetwork !== APP_NETWORK.network;
-
-  // Determine the asset for the recommended vault (used for balance fetching).
-  // Falls back to USDC when no vault is selected yet.
-  const bestVault = vaults?.find((v) => v.id === data?.recommendedVaultId);
-  const vaultAsset = (bestVault?.asset as "USDC" | "EURC") ?? "USDC";
-
   const {
     balance: availableBalance,
     isError: balanceError,
     refetch: refetchBalance,
-  } = useAssetBalance(vaultAsset);
+  } = useUsdcBalance();
   const {
     handleConnect,
     cancelConnect,
     retryConnect,
     status: connectStatus,
+    pairingUri,
     attemptedWalletId,
     showRiskDisclosure,
     acceptRiskDisclosure,
@@ -97,8 +98,23 @@ export function VaultPanel() {
     isDepositing,
     isWithdrawing,
     isSigning,
+    awaitingMobileWallet,
     cancelPending,
   } = useVaultActions();
+  useActivityReconciler();
+
+  const isTouchDevice =
+    typeof window !== "undefined" &&
+    typeof window.matchMedia === "function" &&
+    window.matchMedia("(pointer: coarse)").matches;
+  const walletConnectTopic = isTouchDevice
+    ? getWalletConnectSessionTopic()
+    : null;
+  const openMobileWalletApp = walletConnectTopic
+    ? () => {
+        window.location.href = `wc:${walletConnectTopic}@2`;
+      }
+    : undefined;
   const reviewOpen = useTransactionReviewStore((s) => s.request !== null);
 
   const [tab, setTab] = useState<Tab>("deposit");
@@ -139,6 +155,7 @@ export function VaultPanel() {
 
   // Route to the server's recommendation: the highest-APY vault Meridian can
   // actually deposit into (excludes display-only protocols and risky pools).
+  const bestVault = vaults?.find((v) => v.id === data?.recommendedVaultId);
   // Deposits target the recommended vault.
   const position = bestVault
     ? positions.find((p) => p.vaultId === bestVault.id)
@@ -168,7 +185,7 @@ export function VaultPanel() {
     const ok = await deposit(
       amount,
       vault.id,
-      vault.asset as SupportedAsset,
+      vault.asset,
       undefined,
       hasAcceptedRiskDisclosure()
     );
@@ -202,7 +219,7 @@ export function VaultPanel() {
       ? await withdraw(
           held.shares.toFixed(7),
           vault.id,
-          vault.asset as SupportedAsset,
+          vault.asset,
           undefined,
           "shares"
         )
@@ -210,11 +227,11 @@ export function VaultPanel() {
         ? await withdraw(
             canonicalAmount,
             vault.id,
-            vault.asset as SupportedAsset,
+            vault.asset,
             undefined,
             "usdc"
           )
-        : await withdraw(canonicalAmount, vault.id, vault.asset as SupportedAsset, undefined);
+        : await withdraw(canonicalAmount, vault.id, vault.asset, undefined);
     if (ok) {
       setWithdrawAmounts((prev) => ({ ...prev, [held.vaultId]: "" }));
       refetchBalance();
@@ -232,7 +249,7 @@ export function VaultPanel() {
       await deposit(
         activity.amount,
         activity.vaultId,
-        activity.asset as SupportedAsset,
+        activity.asset,
         undefined,
         hasAcceptedRiskDisclosure()
       );
@@ -240,12 +257,12 @@ export function VaultPanel() {
       // A share-count withdrawal is recorded against mUSDC; anything else was
       // an exact USDC amount.
       if (activity.asset === "mUSDC") {
-        await withdraw(activity.amount, activity.vaultId, "USDC" as SupportedAsset);
+        await withdraw(activity.amount, activity.vaultId, activity.asset);
       } else {
         await withdraw(
           activity.amount,
           activity.vaultId,
-          activity.asset as SupportedAsset,
+          activity.asset,
           undefined,
           "usdc"
         );
@@ -417,8 +434,11 @@ export function VaultPanel() {
                 onCancel={cancelRiskDisclosure}
               />
             )}
+            {connectStatus === "pairing" && pairingUri && (
+              <PairingDialog uri={pairingUri} onCancel={cancelConnect} />
+            )}
             <p className="text-sm text-gray-400 leading-relaxed">
-              {t("vaultPanel.connectWallet")}
+              {t("vaultPanel.connectUSDC")}
             </p>
             {connectStatus === "no-extension" ? (
               <a
@@ -521,11 +541,30 @@ export function VaultPanel() {
                   isBalanceError={balanceError}
                   onRetryBalance={refetchBalance}
                 />
+                {isDepositing && awaitingMobileWallet && (
+                  <Notice
+                    tone="info"
+                    glyph="partial"
+                    role="status"
+                    testId="mobile-wallet-notice"
+                    className="mt-4"
+                    actionLabel={
+                      walletConnectTopic
+                        ? t("walletConnect.openWalletApp")
+                        : undefined
+                    }
+                    onAction={openMobileWalletApp}
+                  >
+                    {t("walletConnect.confirmInWalletApp")}
+                  </Notice>
+                )}
               </>
             ) : heldPositions.length === 0 ? (
-              <p className="text-sm text-gray-400 py-2">
-                {t("vaultPanel.position")}
-              </p>
+              positionsError ? null : (
+                <p className="text-sm text-gray-400 py-2">
+                  {t("vaultPanel.position")}
+                </p>
+              )
             ) : (
               <div className="space-y-6">
                 {heldPositions.map((held) => {
@@ -570,6 +609,22 @@ export function VaultPanel() {
                     </div>
                   );
                 })}
+                {isWithdrawing && awaitingMobileWallet && (
+                  <Notice
+                    tone="info"
+                    glyph="partial"
+                    role="status"
+                    testId="mobile-wallet-notice"
+                    actionLabel={
+                      walletConnectTopic
+                        ? t("walletConnect.openWalletApp")
+                        : undefined
+                    }
+                    onAction={openMobileWalletApp}
+                  >
+                    {t("walletConnect.confirmInWalletApp")}
+                  </Notice>
+                )}
               </div>
             )}
           </div>
@@ -582,7 +637,9 @@ export function VaultPanel() {
         )}
         {reviewOpen && (
           <Suspense fallback={null}>
-            <TransactionSimulationDialog />
+            <TransactionSimulationDialog
+              awaitingMobileWallet={awaitingMobileWallet}
+            />
           </Suspense>
         )}
       </div>

@@ -36,8 +36,6 @@ function renderControls(paused = false) {
   return render(
     <VaultPauseControls
       vaultId="meridian-usdc"
-      vaultAsset="USDC"
-      vaultContractId="CABC1234567890ABCDEF1234567890ABCDEF1234567890ABCDEF123456"
       paused={paused}
       onChanged={onChanged}
     />

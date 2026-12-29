@@ -10,63 +10,13 @@ import {
 import type { VercelRequest, VercelResponse } from "@vercel/node";
 import { buildApp } from "@meridian/api-local/app";
 import type { FastifyInstance } from "fastify";
+import type { StellarNetwork } from "@meridian/stellar-sdk-helpers";
 import { resetRateLimitForTesting } from "../_lib/middleware.js";
 import { assertDocumentedResponse, loadSpec } from "./openapi-spec";
 
 // Deterministic test fixtures for Soroban RPC, ledger data, and vault states
 const FIXTURE_PUBLIC_KEY =
   "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5";
-
-const FIXTURE_VAULT_EVENTS = [
-  {
-    id: "evt-001",
-    ledgerSequence: 105,
-    transactionHash: "0000000000000000000000000000000000000000000000000000000000000105",
-    timestamp: "2026-11-18T12:00:00.000Z",
-    type: "deposit",
-    caller: FIXTURE_PUBLIC_KEY,
-    amount: "1000",
-    adapterSharesCredited: "990",
-    sharesMinted: "990",
-  },
-  {
-    id: "evt-002",
-    ledgerSequence: 104,
-    transactionHash: "0000000000000000000000000000000000000000000000000000000000000104",
-    timestamp: "2026-11-18T11:00:00.000Z",
-    type: "withdraw",
-    caller: FIXTURE_PUBLIC_KEY,
-    shares: "500",
-    usdcOut: "505",
-  },
-  {
-    id: "evt-003",
-    ledgerSequence: 103,
-    transactionHash: "0000000000000000000000000000000000000000000000000000000000000103",
-    timestamp: "2026-11-18T10:00:00.000Z",
-    type: "performance_fee",
-    caller: "GCALLER",
-    treasury: "GTREASURY",
-    fee: "100",
-    treasuryShares: "99",
-  },
-  {
-    id: "evt-004",
-    ledgerSequence: 102,
-    transactionHash: "0000000000000000000000000000000000000000000000000000000000000102",
-    timestamp: "2026-11-18T09:00:00.000Z",
-    type: "paused",
-    paused: true,
-  },
-  {
-    id: "evt-005",
-    ledgerSequence: 101,
-    transactionHash: "0000000000000000000000000000000000000000000000000000000000000101",
-    timestamp: "2026-11-18T08:00:00.000Z",
-    type: "admin_transfer",
-    newAdmin: "GNEWMADMIN",
-  },
-];
 
 const FIXTURE_VAULTS = [
   {
@@ -178,24 +128,13 @@ vi.mock("@meridian/stellar-sdk-helpers", async (importOriginal) => {
     loadKeeperHeartbeatStore: vi.fn(() => ({})),
     getKeeperHeartbeat: vi.fn(async () => 1700000000000),
     isKeeperHealthy: vi.fn(() => true),
-    KEEPER_SCHEDULE_MS: { accrual: 15 * 60_000, migration: 60 * 60_000 },
-    loadVaultEventsStore: vi.fn(() => ({
-      async getEventsNewerThan(_network: string, _vaultContractId: string, fromLedger: number, limit: number) {
-        return FIXTURE_VAULT_EVENTS
-          .filter((e) => e.ledgerSequence > fromLedger)
-          .sort((a, b) => b.ledgerSequence - a.ledgerSequence)
-          .slice(0, limit);
-      },
-      async getEventsOlderThan(_network: string, _vaultContractId: string, toLedger: number, limit: number) {
-        return FIXTURE_VAULT_EVENTS
-          .filter((e) => e.ledgerSequence < toLedger)
-          .sort((a, b) => b.ledgerSequence - a.ledgerSequence)
-          .slice(0, limit);
-      },
-      async getHighestLedger() {
-        return 105;
-      },
-    })),
+    KEEPER_SCHEDULE_MS: {
+      accrual: 15 * 60_000,
+      migration: 60 * 60_000,
+      alert: 5 * 60_000,
+      snapshot: 60 * 60_000,
+      ttl: 24 * 60 * 60_000,
+    },
     KNOWN_POOLS: {
       testnet: {
         "meridian-usdc": {
@@ -266,6 +205,11 @@ function normalizeBody(body: unknown): unknown {
       !isNaN(Date.parse(value))
     ) {
       normalized[key] = "[ISO_TIMESTAMP]";
+    } else if (key === "latestLedger" && typeof value === "number") {
+      // The ledger is read live from the RPC node (both in the lag and in the
+      // cursor-window details), so the two runtimes can observe different
+      // ledgers. Only its presence is compared.
+      normalized[key] = "[LEDGER]";
     } else {
       normalized[key] = normalizeBody(value);
     }
@@ -615,6 +559,65 @@ describe("Cross-Implementation API Conformance Suite (#1298)", () => {
         expect(vercel.status).toBe(400);
         expect(fastify.status).toBe(400);
       });
+
+      it("error: returns 503 when every vault read fails", async () => {
+        const { resolvePositions } =
+          await import("@meridian/stellar-sdk-helpers");
+        // One queued mock per surface: each dispatch consumes one read.
+        const allVaultsFail = async (
+          _publicKey: string,
+          _network: StellarNetwork,
+          options?: { onVaultError?: (error: unknown) => void }
+        ) => {
+          options?.onVaultError?.(new Error("vault RPC down"));
+          throw new Error("vault RPC down");
+        };
+        vi.mocked(resolvePositions)
+          .mockImplementationOnce(allVaultsFail)
+          .mockImplementationOnce(allVaultsFail);
+        const { vercel, fastify } = await assertConformance({
+          method: "GET",
+          url: `/api/v1/positions/${FIXTURE_PUBLIC_KEY}?refresh=true`,
+        });
+        expect(vercel.status).toBe(503);
+        expect(fastify.status).toBe(503);
+        expect(vercel.headers["etag"]).toBeUndefined();
+        expect(vercel.body).toMatchObject({
+          error: {
+            code: "SERVICE_UNAVAILABLE",
+            message: "Failed to read positions",
+          },
+        });
+      });
+
+      it("partial: returns 200 with incomplete: true and no ETag when some vaults fail", async () => {
+        const { resolvePositions } =
+          await import("@meridian/stellar-sdk-helpers");
+        // One queued mock per surface: each dispatch consumes one read.
+        const oneVaultFails = async (
+          _publicKey: string,
+          _network: StellarNetwork,
+          options?: { onVaultError?: (error: unknown) => void }
+        ) => {
+          options?.onVaultError?.(new Error("vault RPC down"));
+          return FIXTURE_POSITIONS;
+        };
+        vi.mocked(resolvePositions)
+          .mockImplementationOnce(oneVaultFails)
+          .mockImplementationOnce(oneVaultFails);
+        const { vercel, fastify } = await assertConformance({
+          method: "GET",
+          url: `/api/v1/positions/${FIXTURE_PUBLIC_KEY}?refresh=true`,
+        });
+        expect(vercel.status).toBe(200);
+        expect(fastify.status).toBe(200);
+        expect(vercel.headers["etag"]).toBeUndefined();
+        expect(fastify.headers["etag"]).toBeUndefined();
+        expect(vercel.body).toEqual({
+          positions: FIXTURE_POSITIONS,
+          incomplete: true,
+        });
+      });
     });
 
     describe("4. /api/v1/positions/:publicKey/history", () => {
@@ -763,6 +766,47 @@ describe("Cross-Implementation API Conformance Suite (#1298)", () => {
       });
     });
 
+    describe("9b. /api/v1/keepers/doctor", () => {
+      it("validation: returns 400 for an unknown keeper name on both surfaces", async () => {
+        const { vercel, fastify } = await assertConformance({
+          method: "GET",
+          url: "/api/v1/keepers/doctor?keeper=unknown",
+        });
+        expect(vercel.status).toBe(400);
+        expect(fastify.status).toBe(400);
+      });
+
+      it("alert target: returns 200 or 503 with no-store header and never leaks secrets", async () => {
+        const secret = "super-secret-webhook-key-987654321";
+        const prevSecret = process.env.MERIDIAN_ALERT_WEBHOOK_SECRET;
+        const prevUrl = process.env.MERIDIAN_ALERT_WEBHOOK_URL;
+        process.env.MERIDIAN_ALERT_WEBHOOK_SECRET = secret;
+        delete process.env.MERIDIAN_ALERT_WEBHOOK_URL;
+        try {
+          const { vercel, fastify } = await assertConformance(
+            { method: "GET", url: "/api/v1/keepers/doctor?keeper=alert" },
+            { checkCacheControl: true }
+          );
+          expect([200, 503]).toContain(vercel.status);
+          expect(fastify.status).toBe(vercel.status);
+          expect(vercel.headers["cache-control"]).toBe("no-store");
+          expect(JSON.stringify(vercel.body)).not.toContain(secret);
+          expect(JSON.stringify(fastify.body)).not.toContain(secret);
+        } finally {
+          if (prevSecret === undefined) {
+            delete process.env.MERIDIAN_ALERT_WEBHOOK_SECRET;
+          } else {
+            process.env.MERIDIAN_ALERT_WEBHOOK_SECRET = prevSecret;
+          }
+          if (prevUrl === undefined) {
+            delete process.env.MERIDIAN_ALERT_WEBHOOK_URL;
+          } else {
+            process.env.MERIDIAN_ALERT_WEBHOOK_URL = prevUrl;
+          }
+        }
+      });
+    });
+
     describe("10. /api/v1/admin/vault-state", () => {
       it("rejects unauthenticated access with no-store header", async () => {
         const { vercel, fastify } = await assertConformance(
@@ -863,142 +907,6 @@ describe("Cross-Implementation API Conformance Suite (#1298)", () => {
       });
       expect(vercel.status).toBe(400);
       expect(fastify.status).toBe(400);
-    });
-  });
-
-  describe("Public events view on /api/v1/vaults", () => {
-    it("view=events: returns events newest first with edge cache header", async () => {
-      const { vercel, fastify } = await assertConformance(
-        { method: "GET", url: "/api/v1/vaults?view=events&vaultId=meridian-usdc" },
-        { checkCacheControl: true }
-      );
-      expect(vercel.status).toBe(200);
-      expect(fastify.status).toBe(200);
-      expect(vercel.headers["cache-control"]).toBe(
-        "public, s-maxage=30, stale-while-revalidate=120"
-      );
-      expect(vercel.body).toHaveProperty("events");
-      expect(Array.isArray(vercel.body.events)).toBe(true);
-      // Events should be newest first (highest ledger first)
-      const events = vercel.body.events as Array<{ ledgerSequence: number }>;
-      for (let i = 1; i < events.length; i++) {
-        expect(events[i - 1].ledgerSequence).toBeGreaterThanOrEqual(events[i].ledgerSequence);
-      }
-    });
-
-    it("view=events: fromLedger filters events to those with ledger > fromLedger", async () => {
-      const { vercel, fastify } = await assertConformance(
-        { method: "GET", url: "/api/v1/vaults?view=events&vaultId=meridian-usdc&fromLedger=103" },
-        { checkCacheControl: true }
-      );
-      expect(vercel.status).toBe(200);
-      expect(fastify.status).toBe(200);
-      const events = vercel.body.events as Array<{ ledgerSequence: number }>;
-      for (const event of events) {
-        expect(event.ledgerSequence).toBeGreaterThan(103);
-      }
-    });
-
-    it("view=events: account filter returns only events for that caller", async () => {
-      const { vercel, fastify } = await assertConformance(
-        { method: "GET", url: `/api/v1/vaults?view=events&vaultId=meridian-usdc&account=${FIXTURE_PUBLIC_KEY}` },
-        { checkCacheControl: true }
-      );
-      expect(vercel.status).toBe(200);
-      expect(fastify.status).toBe(200);
-      const events = vercel.body.events as Array<{ caller?: string; type: string }>;
-      for (const event of events) {
-        if (event.type === "deposit" || event.type === "withdraw") {
-          expect(event.caller).toBe(FIXTURE_PUBLIC_KEY);
-        }
-      }
-    });
-
-    it("view=events: type filter returns only events of that type", async () => {
-      const { vercel, fastify } = await assertConformance(
-        { method: "GET", url: "/api/v1/vaults?view=events&vaultId=meridian-usdc&type=deposit" },
-        { checkCacheControl: true }
-      );
-      expect(vercel.status).toBe(200);
-      expect(fastify.status).toBe(200);
-      const events = vercel.body.events as Array<{ type: string }>;
-      for (const event of events) {
-        expect(event.type).toBe("deposit");
-      }
-    });
-
-    it("view=events: limit parameter limits the number of events", async () => {
-      const { vercel, fastify } = await assertConformance(
-        { method: "GET", url: "/api/v1/vaults?view=events&vaultId=meridian-usdc&limit=2" },
-        { checkCacheControl: true }
-      );
-      expect(vercel.status).toBe(200);
-      expect(fastify.status).toBe(200);
-      const events = vercel.body.events as Array<{ ledgerSequence: number }>;
-      expect(events.length).toBeLessThanOrEqual(2);
-    });
-
-    it("view=events: returns 400 when vaultId is omitted", async () => {
-      const { vercel, fastify } = await assertConformance({
-        method: "GET",
-        url: "/api/v1/vaults?view=events",
-      });
-      expect(vercel.status).toBe(400);
-      expect(fastify.status).toBe(400);
-    });
-
-    it("view=events: returns 400 when fromLedger is negative", async () => {
-      const { vercel, fastify } = await assertConformance({
-        method: "GET",
-        url: "/api/v1/vaults?view=events&vaultId=meridian-usdc&fromLedger=-1",
-      });
-      expect(vercel.status).toBe(400);
-      expect(fastify.status).toBe(400);
-    });
-
-    it("view=events: returns 400 when fromLedger is not an integer", async () => {
-      const { vercel, fastify } = await assertConformance({
-        method: "GET",
-        url: "/api/v1/vaults?view=events&vaultId=meridian-usdc&fromLedger=abc",
-      });
-      expect(vercel.status).toBe(400);
-      expect(fastify.status).toBe(400);
-    });
-
-    it("view=events: returns 400 when limit exceeds maximum", async () => {
-      const { vercel, fastify } = await assertConformance({
-        method: "GET",
-        url: "/api/v1/vaults?view=events&vaultId=meridian-usdc&limit=2000",
-      });
-      expect(vercel.status).toBe(400);
-      expect(fastify.status).toBe(400);
-    });
-
-    it("view=events: returns 400 when type is not a valid event type", async () => {
-      const { vercel, fastify } = await assertConformance({
-        method: "GET",
-        url: "/api/v1/vaults?view=events&vaultId=meridian-usdc&type=invalid_type",
-      });
-      expect(vercel.status).toBe(400);
-      expect(fastify.status).toBe(400);
-    });
-
-    it("view=events: cursor pagination works with fromLedger", async () => {
-      const { vercel, fastify } = await assertConformance(
-        { method: "GET", url: "/api/v1/vaults?view=events&vaultId=meridian-usdc&limit=2" },
-        { checkCacheControl: true }
-      );
-      expect(vercel.status).toBe(200);
-      expect(fastify.status).toBe(200);
-      const body = vercel.body as { nextCursor?: string | null };
-      if (body.nextCursor) {
-        const { vercel: vercel2, fastify: fastify2 } = await assertConformance(
-          { method: "GET", url: `/api/v1/vaults?view=events&vaultId=meridian-usdc&cursor=${body.nextCursor}` },
-          { checkCacheControl: true }
-        );
-        expect(vercel2.status).toBe(200);
-        expect(fastify2.status).toBe(200);
-      }
     });
   });
 

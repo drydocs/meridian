@@ -56,6 +56,10 @@ function implementedRoutes(): string[] {
       for (const name of names) {
         routes.add(base.replace(/\[(?:action|resource)\]$/, name));
       }
+      // GET on the same dynamic segment looks a transaction up by hash.
+      if (source.includes("handleTxStatusRequest(")) {
+        routes.add(base.replace(/\[action\]$/, "{hash}"));
+      }
       continue;
     }
     routes.add(base.replace(/\[([^\]]+)\]/g, "{$1}"));
@@ -138,6 +142,7 @@ describe("docs/openapi.yaml", () => {
           body: {
             vaults: [],
             recommendedVaultId: null,
+            recommendedVaultIds: {},
             updatedAt: "2026-11-01T00:00:00.000Z",
             cached: false,
           },
@@ -155,9 +160,11 @@ describe("docs/openapi.yaml", () => {
       expect(() =>
         assertDocumentedResponse(spec, request, {
           status: 200,
-          body: { vaults: [], recommendedVaultId: null },
+          body: { vaults: [] },
         })
-      ).toThrow(/required keys: updatedAt, cached/);
+      ).toThrow(
+        /required keys: recommendedVaultId, recommendedVaultIds, updatedAt, cached/
+      );
     });
 
     it("rejects an undocumented route", () => {

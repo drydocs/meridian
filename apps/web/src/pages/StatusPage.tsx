@@ -10,6 +10,7 @@ import { useVaultState } from "../hooks/useVaultState";
 import { VaultStatePanel } from "../components/admin/VaultStatePanel";
 import { AdminActionHistory } from "../components/dashboard/AdminActionHistory";
 import { ErrorBoundary } from "../components/ui/ErrorBoundary";
+import { ServiceStatusPanel } from "../components/status/ServiceStatusPanel";
 
 // Migration cooldown is a compile-time Rust constant
 // (packages/contracts/vault/src/storage.rs's MIN_LEDGER_GAP), not something
@@ -138,6 +139,10 @@ export function StatusPage() {
           </h2>
           <AddressList rows={addressRows} />
         </div>
+
+        <ErrorBoundary>
+          <ServiceStatusPanel />
+        </ErrorBoundary>
 
         <ErrorBoundary>
           <VaultStatePanel />

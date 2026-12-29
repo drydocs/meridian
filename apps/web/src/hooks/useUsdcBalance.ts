@@ -1,12 +1,10 @@
 import { useCallback, useEffect, useState } from "react";
-import { USDC_ISSUER, EURC_ISSUER } from "@meridian/shared";
+import { APP_NETWORK, USDC_ISSUER } from "@meridian/shared";
 import { useWalletStore } from "../store/wallet";
 import { fetchBalances } from "../lib/horizonAccount";
 
-export type SupportedAsset = "USDC" | "EURC";
-
-export interface UseAssetBalanceResult {
-  /** The wallet's spendable asset balance, or undefined when unknown (skip guard). */
+export interface UseUsdcBalanceResult {
+  /** The wallet's spendable USDC, or undefined when unknown (skip guard). */
   balance: number | undefined;
   /** True when reading the balance from Horizon failed. */
   isError?: boolean;
@@ -14,25 +12,15 @@ export interface UseAssetBalanceResult {
   refetch: () => void;
 }
 
-function issuerForAsset(asset: SupportedAsset, network: string): string | undefined {
-  switch (asset) {
-    case "USDC":
-      return USDC_ISSUER[network];
-    case "EURC":
-      return EURC_ISSUER[network];
-  }
-}
-
 /**
- * Reads the spendable asset balance for the given account from Horizon.
- * Deducts selling liabilities if present. Returns undefined when no issuer
- * is configured for the network.
+ * Reads the spendable USDC balance for the given account from Horizon.
+ * Deducts selling liabilities if present. Returns undefined when no USDC
+ * issuer is configured for the network.
  * Throws when Horizon returns non-ok or the account cannot be read.
  */
 export async function fetchSpendableBalance(
   publicKey: string,
-  network: string,
-  asset: SupportedAsset
+  network: string
 ): Promise<number | undefined> {
   const account = await fetchBalances(publicKey, network, {
     missingAsEmpty: true,
@@ -41,19 +29,19 @@ export async function fetchSpendableBalance(
     throw new Error(`Failed to fetch balance from Horizon for ${publicKey}`);
   }
 
-  const issuer = issuerForAsset(asset, network);
+  const issuer = USDC_ISSUER[network];
   if (!issuer) return undefined;
-  const assetBalance = account.balances.find(
-    (b) => b.asset_code === asset && b.asset_issuer === issuer
+  const usdc = account.balances.find(
+    (b) => b.asset_code === "USDC" && b.asset_issuer === issuer
   );
 
-  if (!assetBalance) return 0;
+  if (!usdc) return 0;
 
-  const rawBalance = parseFloat(assetBalance.balance);
+  const rawBalance = parseFloat(usdc.balance);
   if (Number.isNaN(rawBalance)) return 0;
 
   const liabilities = parseFloat(
-    (assetBalance as { selling_liabilities?: string }).selling_liabilities ?? "0"
+    (usdc as { selling_liabilities?: string }).selling_liabilities ?? "0"
   );
   const sellingLiabilities = Number.isNaN(liabilities) ? 0 : liabilities;
 
@@ -61,19 +49,20 @@ export async function fetchSpendableBalance(
 }
 
 /**
- * Reads the connected wallet's spendable asset balance from Horizon — the same source
+ * Reads the connected wallet's spendable USDC balance from Horizon — the same source
  * that `hasRequiredTrustlines` in `useTrustlines` uses for the deposit's
  * trustline check (see #1063).
  *
  * Returns:
  *   - `balance: undefined` while loading, when no wallet is connected, or
  *     on a network/Horizon error.
- *   - `balance: number` (>= 0) spendable asset (net of selling liabilities).
+ *   - `balance: number` (>= 0) spendable USDC (net of selling liabilities).
  *   - `isError: true` when Horizon reading fails (for retryable UI).
  *   - `refetch()` to force a fresh Horizon read.
  */
-export function useAssetBalance(asset: SupportedAsset): UseAssetBalanceResult {
-  const { publicKey, network } = useWalletStore();
+export function useUsdcBalance(): UseUsdcBalanceResult {
+  const { publicKey } = useWalletStore();
+  const network = APP_NETWORK.network;
   const [balance, setBalance] = useState<number | undefined>(undefined);
   const [isError, setIsError] = useState(false);
   const [nonce, setNonce] = useState(0);
@@ -102,7 +91,7 @@ export function useAssetBalance(asset: SupportedAsset): UseAssetBalanceResult {
     (async () => {
       try {
         setIsError(false);
-        const spendable = await fetchSpendableBalance(publicKey, network, asset);
+        const spendable = await fetchSpendableBalance(publicKey, network);
         if (cancelled) return;
         setBalance(spendable);
       } catch {
@@ -116,7 +105,7 @@ export function useAssetBalance(asset: SupportedAsset): UseAssetBalanceResult {
     return () => {
       cancelled = true;
     };
-  }, [publicKey, network, asset, nonce]);
+  }, [publicKey, network, nonce]);
 
   return { balance, isError, refetch };
 }
