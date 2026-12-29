@@ -238,7 +238,7 @@ export function HistoryView({
                       type="button"
                       className="button button--secondary"
                       onClick={() => handleExportSingle(record)}
-                      aria-label={`Export ${record.scenario.strategy.id} run`}
+                      aria-label={`Export ${scenarioStrategyLabel(record.scenario)} run`}
                       data-testid={`export-run-${record.id}`}
                     >
                       Export
