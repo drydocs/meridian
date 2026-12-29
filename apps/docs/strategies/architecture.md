@@ -68,6 +68,7 @@ The modules group as follows:
 | Strategy contract   | `strategy.ts`                                                                   | `Strategy`, `StrategyLifecycle`, `BuyAndHoldStrategy`                        |
 | Scenario schema     | `scenario.ts`                                                                   | `ScenarioSchema`, `parseScenario`, `safeParseScenario`                       |
 | Sources             | `scenario-sources.ts`, `historical-loader.ts`, `feeds.ts`                       | `resolveScenarioSources`, `loadHistoricalSeries`, `BacktestPriceFeed`        |
+| Risk signals        | `protocol-risk-signal.ts`                                                       | `parseProtocolRiskSignals`, `filterProtocolRiskSignals`                      |
 | Synthetic regimes   | `regime-scenarios.ts`, `gbm.ts`                                                 | `buildRegimeScenario`, `scenarioClock`, `scenarioPriceFeed`                  |
 | Registry            | `registry.ts`                                                                   | `resolveStrategy`, `STRATEGY_DEFINITIONS`                                    |
 | Runner              | `backtest/runner.ts`, `clock.ts`, `accrual.ts`, `slippage-model.ts`, `costs.ts` | `runBacktest`, `SimulationClock`, `applyOrderFill`, `ZERO_COSTS`             |
@@ -212,6 +213,35 @@ The helpers also expose the individual pieces:
 
 The same scenario always yields the same path, so a regime run is reproducible
 from the scenario alone.
+
+## Protocol risk signals
+
+Source:
+[`protocol-risk-signal.ts`](https://github.com/drydocs/meridian/blob/main/packages/strategies/src/protocol-risk-signal.ts)
+
+A `ProtocolRiskSignal` describes a protocol risk that price and rate data do
+not show. The package defines only the shape. It has no live source, storage or
+alert delivery, and the backtest runner does not read signals.
+
+| Field         | Content                                            |
+| ------------- | -------------------------------------------------- |
+| `id`          | Unique within the list                             |
+| `protocolId`  | Protocol the signal is about; any non-empty string |
+| `category`    | `governance`, `review` or `onchain-anomaly`        |
+| `severity`    | `low`, `medium`, `high` or `critical`              |
+| `timestamp`   | Epoch milliseconds, not in the future              |
+| `source`      | Label of where the signal came from                |
+| `description` | Short text, not empty                              |
+
+`parseProtocolRiskSignals(input, { now })` validates an untrusted list. An
+unknown category or severity, an empty string, a timestamp after `now`, a
+duplicate `id` or an unknown field throws
+`ProtocolRiskSignalValidationError`, which names each invalid field. The caller
+passes `now`, so the same input always gives the same result.
+
+`filterProtocolRiskSignals(signals, { protocolId, from, to })` selects signals
+by protocol and time window. Each criterion is optional, and both ends of the
+window are inclusive.
 
 ## Strategy registry
 
