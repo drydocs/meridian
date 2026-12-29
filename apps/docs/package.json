@@ -5,12 +5,14 @@
   "type": "module",
   "scripts": {
     "lint": "prettier --check \"**/*.md\"",
-    "test": "node scripts/check-contract-errors.mjs && node scripts/check-api-errors.mjs",
-    "dev": "vitepress dev",
-    "build": "vitepress build",
+    "test": "node scripts/check-contract-errors.mjs && node scripts/check-api-errors.mjs && node scripts/ensure-api-reference.mjs && node scripts/check-api-reference.mjs",
+    "generate:api-reference": "node scripts/generate-api-reference.mjs && prettier --write \"api/**/*.md\"",
+    "dev": "pnpm generate:api-reference && vitepress dev",
+    "build": "pnpm generate:api-reference && vitepress build",
     "preview": "vitepress preview"
   },
   "devDependencies": {
-    "vitepress": "^1.6.3"
+    "vitepress": "^1.6.3",
+    "yaml": "^2.9.1"
   }
 }
