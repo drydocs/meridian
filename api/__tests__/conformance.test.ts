@@ -135,6 +135,22 @@ vi.mock("@meridian/stellar-sdk-helpers", async (importOriginal) => {
       snapshot: 60 * 60_000,
       ttl: 24 * 60 * 60_000,
     },
+    loadEventIndexStore: vi.fn(() => ({
+      listEvents: async (
+        _network: string,
+        _vault: string,
+        options: { afterLedger?: number }
+      ) =>
+        [105, 104]
+          .filter((ledger) => ledger > (options.afterLedger ?? 0))
+          .map((ledger) => ({
+            id: `evt-${ledger}`,
+            ledgerSequence: ledger,
+            transactionHash: `tx-${ledger}`,
+            type: "paused",
+            paused: true,
+          })),
+    })),
     KNOWN_POOLS: {
       testnet: {
         "meridian-usdc": {
@@ -907,6 +923,33 @@ describe("Cross-Implementation API Conformance Suite (#1298)", () => {
       });
       expect(vercel.status).toBe(400);
       expect(fastify.status).toBe(400);
+    });
+  });
+
+  describe("Public events view on /api/v1/vaults", () => {
+    it("view=events: returns events after fromLedger with the edge cache header", async () => {
+      const { vercel } = await assertConformance(
+        {
+          method: "GET",
+          url: "/api/v1/vaults?view=events&vault=meridian-usdc&fromLedger=104",
+        },
+        { checkCacheControl: true }
+      );
+      expect(vercel.status).toBe(200);
+      expect(vercel.body).toHaveProperty("events", [
+        expect.objectContaining({ ledgerSequence: 105 }),
+      ]);
+      expect(vercel.headers["cache-control"]).toBe(
+        "public, s-maxage=30, stale-while-revalidate=120"
+      );
+    });
+
+    it("view=events: returns 400 when fromLedger is invalid", async () => {
+      const { vercel } = await assertConformance({
+        method: "GET",
+        url: "/api/v1/vaults?view=events&vault=meridian-usdc&fromLedger=abc",
+      });
+      expect(vercel.status).toBe(400);
     });
   });
 

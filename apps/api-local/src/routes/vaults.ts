@@ -4,9 +4,11 @@ import {
   HISTORY_CACHE_CONTROL,
   handleGetAdminHistory,
   handleGetPublicVaultState,
+  handleGetVaultEvents,
   handleGetVaults,
   handleGetVaultById,
   vaultReadCacheControl,
+  type VaultEventsQuery,
 } from "@meridian/api-core";
 
 const KNOWN_VAULT_IDS = new Set(
@@ -40,6 +42,16 @@ export const vaultsRoute: FastifyPluginAsync = async (app) => {
         reply.header("Cache-Control", HISTORY_CACHE_CONTROL);
       }
       return reply.code(history.status).send(history.body);
+    }
+    if (query.view === "events") {
+      const events = await handleGetVaultEvents(req.query as VaultEventsQuery);
+      if (events.error) {
+        req.log.error(events.error, "[vaults] failed to read vault events");
+      }
+      if (events.status === 200) {
+        reply.header("Cache-Control", HISTORY_CACHE_CONTROL);
+      }
+      return reply.code(events.status).send(events.body);
     }
     const result =
       query.view === "state"
