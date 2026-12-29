@@ -14,13 +14,23 @@ const HORIZON_TIMEOUT_MS = 15_000;
 export async function fetchBalances(
   publicKey: string,
   network: string,
-  { missingAsEmpty = false }: { missingAsEmpty?: boolean } = {}
+  {
+    missingAsEmpty = false,
+    throwOnHttpError = false,
+  }: { missingAsEmpty?: boolean; throwOnHttpError?: boolean } = {}
 ) {
   const res = await fetch(`${horizonUrlFor(network)}/accounts/${publicKey}`, {
     signal: AbortSignal.timeout(HORIZON_TIMEOUT_MS),
   });
-  if (res.status === 404 && missingAsEmpty) return { balances: [] };
-  if (!res.ok) return null;
+  if (res.status === 404) {
+    return missingAsEmpty ? { balances: [] } : null;
+  }
+  if (!res.ok) {
+    if (throwOnHttpError) {
+      throw new Error(`Horizon returned HTTP ${res.status}`);
+    }
+    return null;
+  }
   return (await res.json()) as {
     balances: {
       asset_type: string;

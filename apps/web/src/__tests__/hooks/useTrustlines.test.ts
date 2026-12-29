@@ -132,6 +132,28 @@ describe("useTrustlines", () => {
     expect(result).toBe(false);
   });
 
+  it("rejects instead of failing open when the Horizon read fails", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => {
+        throw new Error("Horizon unreachable");
+      })
+    );
+    await expect(hasRequiredTrustlines(KEY, "testnet")).rejects.toThrow(
+      "Horizon unreachable"
+    );
+  });
+
+  it("rejects on non-404 Horizon HTTP errors instead of assuming trustlines exist", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response("Service Unavailable", { status: 503 }))
+    );
+    await expect(hasRequiredTrustlines(KEY, "testnet")).rejects.toThrow(
+      "Horizon returned HTTP 503"
+    );
+  });
+
   it("establishes a missing trustline via addTrustline", async () => {
     const { result } = renderHook(() => useTrustlines());
 
