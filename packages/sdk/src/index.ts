@@ -49,6 +49,21 @@ export {
 export type { ErrorCodeValue, MeridianErrorOptions } from "./errors.js";
 export { withRetry, retryDelayMs } from "./retry.js";
 export type { RetryPolicy } from "./retry.js";
+export {
+  RISK_METRICS,
+  createThresholdRule,
+  createThresholdRuleSet,
+  validateThresholdRules,
+  evaluateThresholdRules,
+} from "./risk-rules.js";
+export type {
+  RiskMetric,
+  RiskMetricValues,
+  ThresholdComparison,
+  AlertSeverity,
+  ThresholdRule,
+  ThresholdBreach,
+} from "./risk-rules.js";
 export { BlendAdapterClient } from "./blend-adapter.js";
 export type {
   BlendAdapterConfig,
