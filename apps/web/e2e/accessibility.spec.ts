@@ -85,8 +85,22 @@ test.describe("Automated Accessibility Gate (#1305)", () => {
       await mockWalletConnect();
       await page.goto("./");
 
-      await page.getByTestId("wallet-picker-toggle").click();
-      await page.getByTestId("wallet-picker-option-walletconnect").click();
+      const pickerToggle = page.getByTestId("wallet-picker-toggle");
+      if (await pickerToggle.isVisible()) {
+        await pickerToggle.click();
+        await page.getByTestId("wallet-picker-option-walletconnect").click();
+      } else {
+        await page.evaluate(() => {
+          window.localStorage.setItem(
+            "meridian-selected-wallet",
+            "walletconnect"
+          );
+        });
+        await page
+          .locator("main")
+          .getByRole("button", { name: "Connect Wallet" })
+          .click();
+      }
       await acknowledgeRiskDisclosure(page);
 
       await expect(page.getByTestId("pairing-dialog")).toBeVisible();

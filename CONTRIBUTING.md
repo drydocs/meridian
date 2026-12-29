@@ -530,23 +530,47 @@ Hosts that block or rate-limit CI runners, and GitHub-relative links such as `..
 
 ### End-to-end tests
 
-The e2e suite (`apps/web/e2e/`) drives the real `apps/web` and `apps/api-local` dev servers with a real headless browser via [Playwright](https://playwright.dev). It hits the real API and real Stellar testnet RPC end to end; only Freighter's wallet-signing step is mocked (see `apps/web/e2e/fixtures.ts`), since a real browser extension can't run in CI. Only needed when modifying `apps/web`, `apps/api-local`, or anything the deposit/withdraw/vault-list flows depend on.
+The e2e suite (`apps/web/e2e/`) drives the real `apps/web` and `apps/api-local` dev servers with real headless browsers via [Playwright](https://playwright.dev) across three projects: `chromium` (Desktop Chrome), `chromium-mobile` (Pixel 7), and `webkit-mobile` (iPhone 14). It hits the real API and real Stellar testnet RPC end to end; wallet extensions (Freighter, LOBSTR, xBull) and WalletConnect are mocked via fixtures in `apps/web/e2e/fixtures.ts`, since real browser extensions can't run in CI. Only needed when modifying `apps/web`, `apps/api-local`, or anything the deposit/withdraw/vault-list flows depend on.
 
 ```bash
-# One-time: install the browser binary
-pnpm --filter @meridian/web exec playwright install chromium
+# One-time: install Chromium and WebKit binaries
+pnpm --filter @meridian/web exec playwright install chromium webkit
 
-# Run the full suite (boots both dev servers automatically)
+# Run the full cross-browser suite (boots both dev servers automatically)
 pnpm --filter @meridian/web test:e2e
+
+# Run a single browser project (for example, Desktop Chrome only)
+pnpm --filter @meridian/web test:e2e -- --project=chromium
 
 # Interactive UI mode, useful for debugging a failing spec
 pnpm --filter @meridian/web test:e2e:ui
 ```
 
-This suite is a blocking CI check. Tests that depend on live testnet RPC or other external services
+The desktop `E2E Tests` job is a blocking CI check, and `E2E Cross-Browser` runs all three projects (Chromium desktop, Chromium mobile, and WebKit mobile) on pull requests that change `apps/web/**` or `packages/**`. Tests that depend on live testnet RPC or other external services
 (such as the vault-list APY/TVL/route assertions) stub the API with `page.route()` to keep the
 suite deterministic. Real testnet RPC is still exercised in the deposit/withdraw tx-build specs, which
-accept valid RPC failure states as expected outcomes. Before merging a PR, this job must pass (see #535).
+accept valid RPC failure states as expected outcomes. Before merging a PR, `E2E Tests` must pass (see #535).
+
+#### Visual snapshots
+
+`apps/web/e2e/visual-snapshots.spec.ts` captures baseline screenshots with Playwright's `toHaveScreenshot` for the dashboard, deposit tab, withdraw tab, risk disclosure modal, status page, and admin login at `1280x720` on desktop (`chromium`) and `390x844` on mobile (`chromium-mobile`, `webkit-mobile`), with animations disabled and `maxDiffPixelRatio: 0.01`. Snapshot tests run with zero retries so visual regressions fail immediately.
+
+When an intentional UI change causes a snapshot mismatch:
+
+1. Regenerate the affected baselines locally:
+
+   ```bash
+   pnpm --filter @meridian/web test:e2e -- visual-snapshots.spec.ts --update-snapshots
+   ```
+
+2. Review every changed image before committing. Use `git status` and `git diff --stat -- apps/web/e2e/` to confirm only the expected screens and viewports changed, and inspect the actual PNG diffs (either in your editor/GitHub rich diff or in `apps/web/test-results/` when a test fails, which saves `-expected.png`, `-actual.png`, and `-diff.png`).
+3. Re-run the snapshot spec without `--update-snapshots` to confirm it passes cleanly:
+
+   ```bash
+   pnpm --filter @meridian/web test:e2e -- visual-snapshots.spec.ts
+   ```
+
+4. Commit the updated baseline PNGs alongside the UI change and briefly note the intentional visual change in the PR description.
 
 ### Fuzz and property tests
 
