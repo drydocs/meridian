@@ -4,6 +4,7 @@ import {
   MARKET_REGIMES,
   parseScenario,
   ScenarioValidationError,
+  serializeComposedAttribution,
   serializeSnapshots,
 } from "@meridian/strategies";
 import type {
@@ -202,6 +203,72 @@ function hydrateSnapshots(serialized: unknown): readonly BacktestSnapshot[] {
   });
 }
 
+function hydrateAttribution(serialized: unknown): ComposedAttribution {
+  if (typeof serialized !== "string") {
+    throw new TypeError("run attribution must be serialized JSON");
+  }
+  const parsed: unknown = JSON.parse(serialized);
+  if (
+    !isObject(parsed) ||
+    !isFixedPoint(parsed.totalPnl) ||
+    !isFixedPoint(parsed.totalFees) ||
+    !Array.isArray(parsed.members)
+  ) {
+    throw new TypeError("invalid run attribution");
+  }
+
+  const members = parsed.members.map((member): ComposedMemberAttribution => {
+    if (
+      !isObject(member) ||
+      typeof member.id !== "string" ||
+      !isFixedPoint(member.initialCapital) ||
+      !isFixedPoint(member.finalValue) ||
+      !isFixedPoint(member.pnlContribution) ||
+      !isFixedPoint(member.totalFees) ||
+      !Array.isArray(member.snapshots)
+    ) {
+      throw new TypeError("invalid attribution member");
+    }
+
+    const snapshots = member.snapshots.map(
+      (snapshot): ComposedAttributionSnapshot => {
+        if (
+          !isObject(snapshot) ||
+          typeof snapshot.index !== "number" ||
+          !Number.isInteger(snapshot.index) ||
+          typeof snapshot.timestamp !== "number" ||
+          !Number.isFinite(snapshot.timestamp) ||
+          !isFixedPoint(snapshot.value) ||
+          !isFixedPoint(snapshot.pnl)
+        ) {
+          throw new TypeError("invalid attribution snapshot");
+        }
+        return {
+          index: snapshot.index,
+          timestamp: snapshot.timestamp,
+          value: FixedPointDecimal.fromString(snapshot.value),
+          pnl: FixedPointDecimal.fromString(snapshot.pnl),
+        };
+      }
+    );
+
+    return {
+      id: member.id,
+      initialCapital: FixedPointDecimal.fromString(member.initialCapital),
+      snapshots,
+      finalValue: FixedPointDecimal.fromString(member.finalValue),
+      pnlContribution: FixedPointDecimal.fromString(member.pnlContribution),
+      totalFees: FixedPointDecimal.fromString(member.totalFees),
+    };
+  });
+
+  return {
+    members,
+    totalPnl: FixedPointDecimal.fromString(parsed.totalPnl),
+    totalFees: FixedPointDecimal.fromString(parsed.totalFees),
+  };
+}
+
 function isReadableVersion(version: unknown): boolean {
   return version === RUN_RECORD_VERSION || version === LEGACY_RECORD_VERSION;
 }
@@ -277,6 +344,7 @@ export function deserializeRecord(value: unknown): RunRecord | null {
     scenario,
     market: value.market,
     result: hydrated,
+    ...(attribution ? { attribution } : {}),
     riskMetrics,
   };
 }
@@ -298,6 +366,9 @@ export function serializeRecord(record: RunRecord): SerializedRunRecord {
       totalFunding: record.result.totalFunding.toString(),
       totalFees: record.result.totalFees.toString(),
     },
+    ...(record.attribution
+      ? { attribution: serializeComposedAttribution(record.attribution) }
+      : {}),
     riskMetrics: serializeRunRiskMetrics(record.riskMetrics),
   };
 }
@@ -438,6 +509,7 @@ export function createRunRecord(
     scenario: run.scenario,
     market: run.market,
     result: run.result,
+    ...(run.attribution ? { attribution: run.attribution } : {}),
     riskMetrics: runRiskMetrics(run),
   };
 }
