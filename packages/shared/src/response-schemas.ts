@@ -16,19 +16,21 @@ const isoDateTime = z.string().datetime({ offset: true });
 /**
  * Vault schema matching docs/openapi.yaml Vault component
  */
-export const VaultSchema = z.object({
-  id: z.string(),
-  name: z.string(),
-  protocol: z.string(),
-  label: z.string(),
-  apy: z.number(),
-  tvl: z.number(),
-  userBalance: z.number().optional(),
-  riskLevel: z.enum(["safe", "moderate", "high"]).optional(),
-  contractId: z.string().optional(),
-  assetId: z.string().optional(),
-  asset: z.string().optional(),
-}).passthrough(); // Allow additional properties as per openapi.yaml
+export const VaultSchema = z
+  .object({
+    id: z.string(),
+    name: z.string(),
+    protocol: z.enum(["blend", "defindex", "meridian"]),
+    label: z.string(),
+    apy: z.number(),
+    tvl: z.number(),
+    userBalance: z.number(),
+    riskLevel: z.enum(["safe", "caution", "risky"]),
+    contractId: z.string().optional(),
+    assetId: z.string().optional(),
+    asset: z.string(),
+  })
+  .passthrough(); // Allow additional properties as per openapi.yaml
 
 /**
  * Vault List Response (GET /api/v1/vaults)
@@ -37,6 +39,7 @@ export const VaultSchema = z.object({
 export const VaultListResponseSchema = z.object({
   vaults: z.array(VaultSchema),
   recommendedVaultId: z.string().nullable(),
+  recommendedVaultIds: z.record(z.string(), z.string().nullable()),
   updatedAt: isoDateTime,
   cached: z.boolean(),
   stale: z.boolean().optional(),
@@ -70,6 +73,7 @@ export type PositionInfo = z.infer<typeof PositionInfoSchema>;
 
 export const PositionsResponseSchema = z.object({
   positions: z.array(PositionInfoSchema),
+  incomplete: z.boolean().optional(),
 });
 
 export type PositionsResponse = z.infer<typeof PositionsResponseSchema>;
@@ -88,19 +92,23 @@ export const VaultSnapshotSchema = z.object({
 export type VaultSnapshot = z.infer<typeof VaultSnapshotSchema>;
 
 export const PositionSnapshotSchema = z.object({
-  timestamp: z.string(), // ISO datetime or numeric timestamp
+  timestamp: z.number(), // Epoch milliseconds
   totalValue: z.number(),
   totalEarned: z.number(),
   vaults: z.array(VaultSnapshotSchema),
   // Pagination fields (when resolution/limit/cursor are provided)
-  min: z.object({
-    totalValue: z.number(),
-    totalEarned: z.number(),
-  }).optional(),
-  max: z.object({
-    totalValue: z.number(),
-    totalEarned: z.number(),
-  }).optional(),
+  min: z
+    .object({
+      totalValue: z.number(),
+      totalEarned: z.number(),
+    })
+    .optional(),
+  max: z
+    .object({
+      totalValue: z.number(),
+      totalEarned: z.number(),
+    })
+    .optional(),
   resolution: z.enum(["hour", "day"]).optional(),
   nextCursor: z.string().nullable().optional(),
   truncated: z.boolean().optional(),
@@ -114,14 +122,16 @@ export const PositionHistoryResponseSchema = z.object({
   snapshots: z.array(PositionSnapshotSchema),
 });
 
-export type PositionHistoryResponse = z.infer<typeof PositionHistoryResponseSchema>;
+export type PositionHistoryResponse = z.infer<
+  typeof PositionHistoryResponseSchema
+>;
 
 /**
  * Keeper Health Response (GET /api/v1/keepers/health)
  * Matches KeeperHealthResponse in openapi.yaml
  */
 export const KeeperHealthEntrySchema = z.object({
-  id: z.enum(["accrual", "migration"]),
+  id: z.enum(["accrual", "migration", "alert", "snapshot", "ttl"]),
   intervalMs: z.number().int().positive(),
   lastSuccessMs: z.number().int().nonnegative().nullable(),
   healthy: z.boolean(),
@@ -166,7 +176,7 @@ export const AdminHistoryResponseSchema = z.object({
   vaultId: z.string(),
   contractId: z.string(),
   actions: z.array(AdminActionSchema),
-  nextCursor: z.string().nullable(),
+  nextCursor: z.string().nullable().optional(),
   updatedAt: isoDateTime.optional(),
 });
 
@@ -182,7 +192,9 @@ export const SimulatedTransactionResponseSchema = z.object({
   simulationResult: z.string().regex(/^\d+$/), // stroops as string
 });
 
-export type SimulatedTransactionResponse = z.infer<typeof SimulatedTransactionResponseSchema>;
+export type SimulatedTransactionResponse = z.infer<
+  typeof SimulatedTransactionResponseSchema
+>;
 
 /**
  * Trustline Transaction Response (POST /api/v1/tx/add-trustline)
@@ -192,7 +204,9 @@ export const TrustlineTransactionResponseSchema = z.object({
   xdr: z.string().min(1),
 });
 
-export type TrustlineTransactionResponse = z.infer<typeof TrustlineTransactionResponseSchema>;
+export type TrustlineTransactionResponse = z.infer<
+  typeof TrustlineTransactionResponseSchema
+>;
 
 /**
  * Unsigned Transaction Response (POST /api/v1/tx/set-paused)
@@ -203,7 +217,9 @@ export const UnsignedTransactionResponseSchema = z.object({
   fee: z.string().regex(/^\d+$/),
 });
 
-export type UnsignedTransactionResponse = z.infer<typeof UnsignedTransactionResponseSchema>;
+export type UnsignedTransactionResponse = z.infer<
+  typeof UnsignedTransactionResponseSchema
+>;
 
 /**
  * Quote Response (POST /api/v1/tx/quote)
@@ -211,12 +227,21 @@ export type UnsignedTransactionResponse = z.infer<typeof UnsignedTransactionResp
  */
 export const QuoteResponseSchema = z.object({
   action: z.enum(["deposit", "withdraw", "withdraw_assets"]),
-  expectedShares: z.string().regex(/^\d+(\.\d{1,7})?$/).optional(),
-  expectedAssets: z.string().regex(/^\d+(\.\d{1,7})?$/).optional(),
+  expectedShares: z
+    .string()
+    .regex(/^\d+(\.\d{1,7})?$/)
+    .optional(),
+  expectedAssets: z
+    .string()
+    .regex(/^\d+(\.\d{1,7})?$/)
+    .optional(),
   fee: z.string().regex(/^\d+$/),
   ledger: z.number().int().nonnegative(),
   recommendedMinimum: z.string().regex(/^\d+(\.\d{1,7})?$/),
-  recommendedMaximum: z.string().regex(/^\d+(\.\d{1,7})?$/).optional(),
+  recommendedMaximum: z
+    .string()
+    .regex(/^\d+(\.\d{1,7})?$/)
+    .optional(),
   slippageBps: z.number().int().min(0).max(10000),
 });
 
@@ -249,10 +274,12 @@ export const PublicConfigContractsSchema = z.object({
   defindexFactory: z.string().nullable(),
 });
 
-export const ActiveAdapterInfoSchema = z.object({
-  address: z.string(),
-  protocol: z.string(),
-}).nullable();
+export const ActiveAdapterInfoSchema = z
+  .object({
+    address: z.string(),
+    protocol: z.string(),
+  })
+  .nullable();
 
 export const PublicConfigFeaturesSchema = z.object({
   defindexEnabled: z.boolean(),
@@ -329,7 +356,9 @@ export const AdminChallengeResponseSchema = z.object({
   expiresAt: z.number().int().positive(),
 });
 
-export type AdminChallengeResponse = z.infer<typeof AdminChallengeResponseSchema>;
+export type AdminChallengeResponse = z.infer<
+  typeof AdminChallengeResponseSchema
+>;
 
 /**
  * Admin Verify Response (POST /api/v1/admin/verify)

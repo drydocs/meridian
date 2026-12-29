@@ -160,6 +160,7 @@ describe("docs/openapi.yaml", () => {
           body: {
             vaults: [],
             recommendedVaultId: null,
+            recommendedVaultIds: {},
             updatedAt: "2026-11-01T00:00:00.000Z",
             cached: false,
           },
@@ -179,7 +180,9 @@ describe("docs/openapi.yaml", () => {
           status: 200,
           body: { vaults: [] },
         })
-      ).toThrow(/required keys: recommendedVaultId, updatedAt, cached/);
+      ).toThrow(
+        /required keys: recommendedVaultId, recommendedVaultIds, updatedAt, cached/
+      );
     });
 
     it("rejects an undocumented route", () => {
@@ -219,7 +222,10 @@ describe("docs/openapi.yaml", () => {
      * Extract required keys from an OpenAPI schema component.
      * Resolves $ref and handles oneOf/allOf.
      */
-    function getOpenApiRequiredKeys(spec: JsonObject, schemaRef: string): string[] {
+    function getOpenApiRequiredKeys(
+      spec: JsonObject,
+      schemaRef: string
+    ): string[] {
       const schema = resolveRef(spec, schemaRef) as JsonObject;
       if (!schema || typeof schema !== "object") return [];
 
@@ -227,7 +233,10 @@ describe("docs/openapi.yaml", () => {
       if (Array.isArray(schema.oneOf)) {
         const allRequired = new Set<string>();
         for (const branch of schema.oneOf) {
-          const resolved = resolveRef(spec, (branch as JsonObject).$ref as string) as JsonObject;
+          const resolved = resolveRef(
+            spec,
+            (branch as JsonObject).$ref as string
+          ) as JsonObject;
           if (Array.isArray(resolved.required)) {
             for (const key of resolved.required) allRequired.add(key);
           }
@@ -333,7 +342,10 @@ describe("docs/openapi.yaml", () => {
     for (const mapping of schemaMappings) {
       it(`${mapping.name}: required keys match openapi.yaml`, () => {
         const zodKeys = getZodRequiredKeys(mapping.zodSchema).sort();
-        const openApiKeys = getOpenApiRequiredKeys(spec, mapping.openApiRef).sort();
+        const openApiKeys = getOpenApiRequiredKeys(
+          spec,
+          mapping.openApiRef
+        ).sort();
 
         // Filter out allowed missing keys (conditionally required fields)
         const filteredOpenApiKeys = openApiKeys.filter(

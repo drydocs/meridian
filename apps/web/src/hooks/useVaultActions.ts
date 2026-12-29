@@ -404,7 +404,7 @@ export function useVaultActions() {
             assets: canonicalShares,
             max_shares_in: quote.recommendedMaximum,
           });
-          withdrawnShares = parseFloat(quote.expectedShares);
+          withdrawnShares = parseFloat(quote.expectedShares ?? "0");
           return {
             ...built,
             sharesToBurn: quote.expectedShares,

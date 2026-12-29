@@ -52,8 +52,42 @@ export interface PositionSnapshot {
   vaults: VaultSnapshot[];
 }
 
-// Re-export individual response types used directly in components
-export type { PositionInfoSchema as ApiPosition } from "@meridian/shared";
+import {
+  AdminChallengeResponseSchema,
+  AdminHistoryResponseSchema,
+  AdminVerifyResponseSchema,
+  KeeperHealthResponseSchema,
+  PositionHistoryResponseSchema,
+  PositionsResponseSchema,
+  QuoteResponseSchema,
+  SimulatedTransactionResponseSchema,
+  TrustlineTransactionResponseSchema,
+  UnsignedTransactionResponseSchema,
+  VaultDetailResponseSchema,
+  VaultListResponseSchema,
+} from "@meridian/shared";
+import type {
+  AdminChallengeResponse,
+  AdminHistoryResponse,
+  AdminVerifyResponse,
+  KeeperHealthResponse,
+  PositionHistoryResponse,
+  PositionsResponse,
+  QuoteResponse,
+  SimulatedTransactionResponse,
+  TrustlineTransactionResponse,
+  UnsignedTransactionResponse,
+  VaultDetailResponse,
+  VaultListResponse,
+} from "@meridian/shared";
+
+export interface VaultState {
+  protocol: string;
+  adapterId: string;
+  totalShares: number;
+  totalAssets: number;
+  paused: boolean;
+}
 
 type DistributiveOmit<T, K extends PropertyKey> = T extends unknown
   ? Omit<T, K>
@@ -251,13 +285,25 @@ import { z } from "zod";
 
 export const api = {
   getVaults: () =>
-    apiFetch<VaultListResponse>("/api/v1/vaults", undefined, VaultListResponseSchema),
+    apiFetch<VaultListResponse>(
+      "/api/v1/vaults",
+      undefined,
+      VaultListResponseSchema
+    ),
 
   getVaultById: (vaultId: string) =>
-    apiFetch<VaultDetailResponse>(`/api/v1/vaults/${encodeURIComponent(vaultId)}`, undefined, VaultDetailResponseSchema),
+    apiFetch<VaultDetailResponse>(
+      `/api/v1/vaults/${encodeURIComponent(vaultId)}`,
+      undefined,
+      VaultDetailResponseSchema
+    ),
 
   getPositions: (publicKey: string) =>
-    apiFetch<PositionsResponse>(`/api/v1/positions/${publicKey}`, undefined, PositionsResponseSchema),
+    apiFetch<PositionsResponse>(
+      `/api/v1/positions/${publicKey}`,
+      undefined,
+      PositionsResponseSchema
+    ),
 
   getPositionHistory: (publicKey: string, days: number) =>
     apiFetch<PositionHistoryResponse>(
@@ -399,6 +445,7 @@ export const api = {
       undefined,
       KeeperHealthResponseSchema
     ),
+  getReadiness: () => apiFetch<{ status: string }>("/api/v1/health/ready"),
   getPublicVaultState: () => apiFetch<VaultState>("/api/v1/vaults?view=state"),
   getVaultState: () => apiFetch<VaultState>("/api/v1/admin/vault-state"),
   getGovernanceState: () =>

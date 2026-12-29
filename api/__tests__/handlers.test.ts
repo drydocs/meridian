@@ -62,7 +62,8 @@ vi.mock("@meridian/stellar-sdk-helpers", async (importOriginal) => {
     InvalidAdminHistoryCursorError: actual.InvalidAdminHistoryCursorError,
     getAdminActionHistoryPage: vi.fn(async () => ({
       vaultId: "meridian-usdc",
-      contractId: "CVAULT123456789012345678901234567890123456789012345678901234",
+      contractId:
+        "CVAULT123456789012345678901234567890123456789012345678901234",
       actions: [],
       nextCursor: null,
       updatedAt: new Date().toISOString(),
@@ -82,8 +83,16 @@ vi.mock("@meridian/stellar-sdk-helpers", async (importOriginal) => {
         return "Keeper operation failed";
       return first;
     }),
-    buildDepositTx: vi.fn(async () => ({ xdr: "DEPOSIT_XDR", fee: "100", simulationResult: "95000000" })),
-    buildWithdrawTx: vi.fn(async () => ({ xdr: "WITHDRAW_XDR", fee: "100", simulationResult: "49500000" })),
+    buildDepositTx: vi.fn(async () => ({
+      xdr: "DEPOSIT_XDR",
+      fee: "100",
+      simulationResult: "95000000",
+    })),
+    buildWithdrawTx: vi.fn(async () => ({
+      xdr: "WITHDRAW_XDR",
+      fee: "100",
+      simulationResult: "49500000",
+    })),
     buildWithdrawAssetsTx: vi.fn(async () => ({
       xdr: "WITHDRAW_ASSETS_XDR",
       fee: "100",
@@ -191,7 +200,7 @@ vi.mock("@meridian/stellar-sdk-helpers", async (importOriginal) => {
       failures: [],
     })),
     fetchVaultsWithCache: vi.fn(async () => ({
-      vaults: [{ id: "blend-usdc-fixed", protocol: "blend" }],
+      vaults: [{ id: "blend-usdc-fixed", protocol: "blend", asset: "USDC" }],
       cached: false,
     })),
     fetchAllVaults: vi.fn(async () => [
@@ -242,6 +251,16 @@ vi.mock("@meridian/stellar-sdk-helpers", async (importOriginal) => {
           assetId: "CAQCFVLOBK5GIULPNZRGATJJMIZL5BSP7X5YJVMGCPTUEPFM4AVSRCJU",
           asset: "USDC",
         },
+        "blend-usdc-fixed": {
+          id: "blend-usdc-fixed",
+          name: "Blend",
+          protocol: "blend",
+          label: "USDC Fixed",
+          contractId:
+            "CBOE7JPROCMUKQ4NJWPKCLBBQGHLTGV4X3463DHK4D7KX6KWXGZETAJL",
+          assetId: "CAQCFVLOBK5GIULPNZRGATJJMIZL5BSP7X5YJVMGCPTUEPFM4AVSRCJU",
+          asset: "USDC",
+        },
       },
       mainnet: {
         "meridian-usdc": {
@@ -252,6 +271,17 @@ vi.mock("@meridian/stellar-sdk-helpers", async (importOriginal) => {
           contractId:
             "CBRAD5MD7CCXNXRLRGTRKG4NNZKR3N643VUEBNJGWB2L6KLZDLFWMXHQ",
           assetId: "CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75",
+          asset: "USDC",
+        },
+        "blend-usdc-fixed": {
+          id: "blend-usdc-fixed",
+          name: "Blend",
+          protocol: "blend",
+          label: "USDC Fixed",
+          contractId:
+            "CBRAD5MD7CCXNXRLRGTRKG4NNZKR3N643VUEBNJGWB2L6KLZDLFWMXHQ",
+          assetId: "CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75",
+          asset: "USDC",
         },
       },
     },
@@ -599,8 +629,16 @@ describe("POST /api/v1/tx/deposit", () => {
       res
     );
     expect(res.statusCode).toBe(200);
-    expect(res.body).toEqual({ xdr: "DEPOSIT_XDR", fee: "100", simulationResult: "0" });
-    assertSchemaResponse("POST /api/v1/tx/deposit", res.body, SimulatedTransactionResponseSchema);
+    expect(res.body).toEqual({
+      xdr: "DEPOSIT_XDR",
+      fee: "100",
+      simulationResult: "0",
+    });
+    assertSchemaResponse(
+      "POST /api/v1/tx/deposit",
+      res.body,
+      SimulatedTransactionResponseSchema
+    );
     expect(buildDepositTx).toHaveBeenCalledOnce();
   });
 
@@ -695,7 +733,8 @@ describe("POST /api/v1/tx/deposit", () => {
     expect(res.statusCode).toBe(200);
     expect(assertRequiredTrustlines).toHaveBeenCalledWith(
       PUBKEY,
-      expect.anything()
+      expect.anything(),
+      "USDC"
     );
     const checkedAt = vi.mocked(assertRequiredTrustlines).mock
       .invocationCallOrder[0];
@@ -739,8 +778,16 @@ describe("POST /api/v1/tx/withdraw", () => {
       res
     );
     expect(res.statusCode).toBe(200);
-    expect(res.body).toEqual({ xdr: "WITHDRAW_XDR", fee: "100", simulationResult: "49500000" });
-    assertSchemaResponse("POST /api/v1/tx/withdraw", res.body, SimulatedTransactionResponseSchema);
+    expect(res.body).toEqual({
+      xdr: "WITHDRAW_XDR",
+      fee: "100",
+      simulationResult: "49500000",
+    });
+    assertSchemaResponse(
+      "POST /api/v1/tx/withdraw",
+      res.body,
+      SimulatedTransactionResponseSchema
+    );
   });
 
   it("accepts and forwards min_usdc_out in withdraw request", async () => {
@@ -831,8 +878,16 @@ describe("POST /api/v1/tx/withdraw-assets", () => {
       res
     );
     expect(res.statusCode).toBe(200);
-    expect(res.body).toEqual({ xdr: "WITHDRAW_ASSETS_XDR", fee: "100", simulationResult: "49500000" });
-    assertSchemaResponse("POST /api/v1/tx/withdraw-assets", res.body, SimulatedTransactionResponseSchema);
+    expect(res.body).toEqual({
+      xdr: "WITHDRAW_ASSETS_XDR",
+      fee: "100",
+      simulationResult: "49500000",
+    });
+    assertSchemaResponse(
+      "POST /api/v1/tx/withdraw-assets",
+      res.body,
+      SimulatedTransactionResponseSchema
+    );
     expect(buildWithdrawAssetsTx).toHaveBeenCalledWith(
       "blend-usdc-fixed",
       PUBKEY,
@@ -895,7 +950,11 @@ describe("POST /api/v1/tx/add-trustline", () => {
     );
     expect(res.statusCode).toBe(200);
     expect(res.body).toEqual({ xdr: "TRUST_XDR" });
-    assertSchemaResponse("POST /api/v1/tx/add-trustline", res.body, TrustlineTransactionResponseSchema);
+    assertSchemaResponse(
+      "POST /api/v1/tx/add-trustline",
+      res.body,
+      TrustlineTransactionResponseSchema
+    );
   });
 });
 
@@ -963,7 +1022,11 @@ describe("POST /api/v1/tx/submit", () => {
     );
     expect(res.statusCode).toBe(200);
     expect(res.body).toEqual({ hash: "HASH", status: "SUCCESS" });
-    assertSchemaResponse("POST /api/v1/tx/submit", res.body, SubmitResponseSchema);
+    assertSchemaResponse(
+      "POST /api/v1/tx/submit",
+      res.body,
+      SubmitResponseSchema
+    );
   });
 });
 
@@ -1077,7 +1140,11 @@ describe("GET /api/v1/vaults", () => {
       recommendedVaultId: "blend-usdc-fixed",
       cached: false,
     });
-    assertSchemaResponse("GET /api/v1/vaults", res.body, VaultListResponseSchema);
+    assertSchemaResponse(
+      "GET /api/v1/vaults",
+      res.body,
+      VaultListResponseSchema
+    );
   });
 
   it("rejects non-GET methods with 405", async () => {
@@ -1111,7 +1178,11 @@ describe("GET /api/v1/vaults", () => {
     expect(res.body).toMatchObject({
       cached: true,
     });
-    assertSchemaResponse("GET /api/v1/vaults", res.body, VaultListResponseSchema);
+    assertSchemaResponse(
+      "GET /api/v1/vaults",
+      res.body,
+      VaultListResponseSchema
+    );
   });
 });
 
@@ -1127,7 +1198,11 @@ describe("GET /api/v1/vaults?view=state and ?view=history", () => {
       "public, s-maxage=10, stale-while-revalidate=30"
     );
     expect(res.body).toMatchObject({ adapterId: "CADAPTER", paused: false });
-    assertSchemaResponse("GET /api/v1/vaults?view=state", res.body, VaultStateResponseSchema);
+    assertSchemaResponse(
+      "GET /api/v1/vaults?view=state",
+      res.body,
+      VaultStateResponseSchema
+    );
     expect(verifyAdminMock).not.toHaveBeenCalled();
   });
 
@@ -1149,7 +1224,11 @@ describe("GET /api/v1/vaults?view=state and ?view=history", () => {
       actions: [],
       nextCursor: null,
     });
-    assertSchemaResponse("GET /api/v1/vaults?view=history", res.body, AdminHistoryResponseSchema);
+    assertSchemaResponse(
+      "GET /api/v1/vaults?view=history",
+      res.body,
+      AdminHistoryResponseSchema
+    );
     expect(verifyAdminMock).not.toHaveBeenCalled();
   });
 
@@ -1202,7 +1281,11 @@ describe("GET /api/v1/vaults/:vaultId", () => {
       res
     );
     expect(res.statusCode).toBe(200);
-    assertSchemaResponse("GET /api/v1/vaults/:vaultId", res.body, VaultDetailResponseSchema);
+    assertSchemaResponse(
+      "GET /api/v1/vaults/:vaultId",
+      res.body,
+      VaultDetailResponseSchema
+    );
 
     // Both vault reads must share one per-network cache policy — a detail
     // response cached while the list is fresh (or vice versa) is the #1051 bug.
@@ -1276,7 +1359,11 @@ describe("GET /api/v1/positions/:publicKey", () => {
         },
       ],
     });
-    assertSchemaResponse("GET /api/v1/positions/:publicKey", res.body, PositionsResponseSchema);
+    assertSchemaResponse(
+      "GET /api/v1/positions/:publicKey",
+      res.body,
+      PositionsResponseSchema
+    );
     expect(resolvePositions).toHaveBeenCalledOnce();
   });
 
@@ -1295,6 +1382,7 @@ describe("GET /api/v1/positions/:publicKey", () => {
     );
     expect(partial.statusCode).toBe(200);
     expect(partial.headers.ETag).toBeUndefined();
+    expect(partial.body).toMatchObject({ incomplete: true });
 
     const complete = makeRes();
     await positionsHandler(
@@ -1303,6 +1391,24 @@ describe("GET /api/v1/positions/:publicKey", () => {
     );
     expect(resolvePositions).toHaveBeenCalledTimes(2);
     expect(complete.headers.ETag).toMatch(/^"[a-f0-9]{64}"$/);
+  });
+
+  it("returns 503 when every vault read fails", async () => {
+    vi.mocked(resolvePositions).mockImplementationOnce(
+      async (_publicKey, _network, options) => {
+        options?.onVaultError?.(new Error("vault RPC down"));
+        throw new Error("vault RPC down");
+      }
+    );
+
+    const res = makeRes();
+    await positionsHandler(
+      fakeReq({ method: "GET", query: { publicKey: PUBKEY } }),
+      res
+    );
+    expect(res.statusCode).toBe(503);
+    expectErrorResponse(res, "Failed to read positions", "SERVICE_UNAVAILABLE");
+    expect(res.headers.ETag).toBeUndefined();
   });
 
   it("returns 304 for a matching If-None-Match value", async () => {
@@ -1399,7 +1505,11 @@ describe("GET /api/v1/positions/:publicKey/history", () => {
       days: 7,
       snapshots: [snapshot],
     });
-    assertSchemaResponse("GET /api/v1/positions/:publicKey/history", res.body, PositionHistoryResponseSchema);
+    assertSchemaResponse(
+      "GET /api/v1/positions/:publicKey/history",
+      res.body,
+      PositionHistoryResponseSchema
+    );
     expect(res.headers["Cache-Control"]).toBe("no-store");
   });
 
@@ -1452,7 +1562,7 @@ describe("GET /api/v1/keepers/snapshot", () => {
     expect(runPositionSnapshotKeeper).toHaveBeenCalledOnce();
   });
 
-  it("returns 500 when a user's snapshot fails so the cron run is observable", async () => {
+  it("returns 200 with failures in body when a user's snapshot fails (transient RPC hiccup does not fail the run)", async () => {
     vi.mocked(runPositionSnapshotKeeper).mockResolvedValueOnce({
       network: "testnet",
       tracked: 1,
@@ -1473,7 +1583,10 @@ describe("GET /api/v1/keepers/snapshot", () => {
       }),
       res
     );
-    expect(res.statusCode).toBe(500);
+    expect(res.statusCode).toBe(200);
+    const body = res.body as { failures: Array<{ error: string }> };
+    expect(body.failures).toHaveLength(1);
+    expect(body.failures[0]?.error).toBe("rpc down");
   });
 });
 
@@ -2058,7 +2171,11 @@ describe("GET /api/v1/admin/vault-state", () => {
       totalAssets: 1050,
       paused: false,
     });
-    assertSchemaResponse("GET /api/v1/admin/vault-state", res.body, VaultStateResponseSchema);
+    assertSchemaResponse(
+      "GET /api/v1/admin/vault-state",
+      res.body,
+      VaultStateResponseSchema
+    );
   });
 
   it("returns 503 when the on-chain read fails", async () => {
@@ -2425,7 +2542,11 @@ describe("GET /api/v1/admin/history", () => {
 
     expect(res.statusCode).toBe(200);
     expect(res.headers["Cache-Control"]).toBe("no-store");
-    assertSchemaResponse("GET /api/v1/admin/history", res.body, AdminHistoryResponseSchema);
+    assertSchemaResponse(
+      "GET /api/v1/admin/history",
+      res.body,
+      AdminHistoryResponseSchema
+    );
     expect(verifyAdminMock).toHaveBeenCalledWith(
       expect.any(String),
       "Bearer token"
