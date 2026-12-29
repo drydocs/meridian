@@ -13,6 +13,12 @@ import {
 } from "./scenario";
 import type { Scenario } from "./scenario";
 import { ZERO_COSTS } from "./costs";
+import { ComposedStrategy } from "./composition";
+import {
+  StrategyParamsError,
+  UnknownStrategyError,
+  resolveComposition,
+} from "./registry";
 
 /**
  * Minimal valid scenario, deliberately omitting `schemaVersion` and
@@ -456,6 +462,7 @@ describe("formatScenarioError", () => {
 });
 
 describe("Scenario composition (v3)", () => {
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
   const { strategy: _unusedStrategy, ...BASE_WITHOUT_STRATEGY } = VALID_INPUT;
 
   const COMPOSED_INPUT = {
@@ -568,5 +575,124 @@ describe("Scenario composition (v3)", () => {
   it("rejects a scenario declaring neither strategy nor composition", () => {
     const message = failureTextFor(BASE_WITHOUT_STRATEGY);
     expect(message).toContain("must declare either strategy or composition");
+  });
+
+  it("rejects a drift block with neither threshold nor calendarIntervalMs", () => {
+    const message = failureTextFor({
+      ...COMPOSED_INPUT,
+      composition: { ...COMPOSED_INPUT.composition, drift: {} },
+    });
+    expect(message).toContain(
+      "requires at least one of threshold or calendarIntervalMs"
+    );
+  });
+
+  it("resolves a composition with every constraint and drift field set", () => {
+    const scenario = parseScenario({
+      ...COMPOSED_INPUT,
+      composition: {
+        ...COMPOSED_INPUT.composition,
+        constraints: {
+          mode: "reject",
+          maxMemberWeight: "0.8",
+          maxAggregateExposure: "0.9",
+          maxMemberCount: 4,
+          minCashBuffer: "0.05",
+        },
+        drift: { threshold: "0.05", calendarIntervalMs: 86_400_000 },
+      },
+    });
+    const composed = resolveComposition(scenario);
+    expect(composed).toBeInstanceOf(ComposedStrategy);
+    expect(
+      composed.memberAllocations.map((member) => member.allocation.toString())
+    ).toEqual(["0.6", "0.4"]);
+  });
+
+  it("resolves a composition with only some constraint and drift fields set", () => {
+    const withoutMaxWeight = parseScenario({
+      ...COMPOSED_INPUT,
+      composition: {
+        ...COMPOSED_INPUT.composition,
+        constraints: {
+          maxAggregateExposure: "0.9",
+          minCashBuffer: "0.05",
+        },
+        drift: { calendarIntervalMs: 86_400_000 },
+      },
+    });
+    const withoutCalendar = parseScenario({
+      ...COMPOSED_INPUT,
+      composition: {
+        ...COMPOSED_INPUT.composition,
+        constraints: { mode: "clamp", maxMemberCount: 2 },
+        drift: { threshold: "0.1" },
+      },
+    });
+    expect(resolveComposition(withoutMaxWeight)).toBeInstanceOf(
+      ComposedStrategy
+    );
+    expect(resolveComposition(withoutCalendar)).toBeInstanceOf(
+      ComposedStrategy
+    );
+  });
+
+  it("rejects resolving a scenario that has no composition block", () => {
+    const scenario = parseScenario(VALID_INPUT);
+    expect(() => resolveComposition(scenario)).toThrow(TypeError);
+  });
+
+  it("prefixes an unknown member strategy error with the member path", () => {
+    const scenario = parseScenario({
+      ...COMPOSED_INPUT,
+      composition: {
+        members: [
+          {
+            ...COMPOSED_INPUT.composition.members[0]!,
+            strategy: { id: "no-such", version: "1.0.0", params: {} },
+          },
+          COMPOSED_INPUT.composition.members[1]!,
+        ],
+      },
+    });
+    let caught: unknown;
+    try {
+      resolveComposition(scenario);
+    } catch (error) {
+      caught = error;
+    }
+    expect(caught).toBeInstanceOf(UnknownStrategyError);
+    expect((caught as Error).message).toContain(
+      "composition.members.usdc-core"
+    );
+  });
+
+  it("rewrites an invalid member param to a member-qualified field path", () => {
+    const scenario = parseScenario({
+      ...COMPOSED_INPUT,
+      composition: {
+        members: [
+          {
+            ...COMPOSED_INPUT.composition.members[0]!,
+            strategy: {
+              id: "buy-and-hold",
+              version: "1.0.0",
+              params: { asset: "XYZ" },
+            },
+          },
+          COMPOSED_INPUT.composition.members[1]!,
+        ],
+      },
+    });
+    let caught: unknown;
+    try {
+      resolveComposition(scenario);
+    } catch (error) {
+      caught = error;
+    }
+    expect(caught).toBeInstanceOf(StrategyParamsError);
+    expect((caught as StrategyParamsError).param).toBe(
+      "composition.members.usdc-core.asset"
+    );
   });
 });

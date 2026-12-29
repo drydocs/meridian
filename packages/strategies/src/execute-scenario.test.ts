@@ -343,6 +343,7 @@ describe("executeScenario", () => {
   });
 
   it("matches runComposedBacktest directly for a v3 two-member composition", async () => {
+    // eslint-disable-next-line @typescript-eslint/no-unused-vars
     const { strategy: _unused, ...baseWithoutStrategy } = BASE_SCENARIO_INPUT;
     const composedInput = {
       ...baseWithoutStrategy,
@@ -423,6 +424,7 @@ describe("executeScenario", () => {
   });
 
   it("returns member-qualified errors for composition member failures", async () => {
+    // eslint-disable-next-line @typescript-eslint/no-unused-vars
     const { strategy: _unused, ...baseWithoutStrategy } = BASE_SCENARIO_INPUT;
     const scenario = parseScenario(BASE_SCENARIO_INPUT);
     const rows = buildHistoricalRows(scenario);

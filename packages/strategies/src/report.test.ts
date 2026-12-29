@@ -226,6 +226,66 @@ describe("serializeReport / deserializeReport", () => {
     });
   });
 
+  it("carries a composition with its constraints and drift through the wire format", () => {
+    const base = makeReport();
+    const composedScenario: Scenario = {
+      schemaVersion: 3,
+      window: base.scenario.window,
+      assets: [USDC, EURC],
+      source: { price: "horizon", rate: "blend" },
+      costs: { swapFeeRate: "0.003", networkFee: "0.0000100" },
+      startingCapital: "150",
+      seed: "report-tests",
+      composition: {
+        members: [
+          {
+            id: "usdc-core",
+            allocation: "0.6",
+            strategy: {
+              id: "buy-and-hold",
+              version: "1.0.0",
+              params: { asset: "USDC" },
+            },
+          },
+          {
+            id: "eurc-core",
+            allocation: "0.4",
+            strategy: {
+              id: "buy-and-hold",
+              version: "1.0.0",
+              params: { asset: "EURC" },
+            },
+          },
+        ],
+        constraints: {
+          mode: "clamp",
+          maxMemberWeight: "0.8",
+          maxMemberCount: 4,
+        },
+        drift: { threshold: "0.05", calendarIntervalMs: 86_400_000 },
+      },
+    };
+    const restored = deserializeReport(
+      serializeReport({ ...base, scenario: composedScenario })
+    );
+
+    expect(restored.scenario.strategy).toBeUndefined();
+    expect(restored.scenario.composition).toEqual(composedScenario.composition);
+
+    const bare = deserializeReport(
+      serializeReport({
+        ...base,
+        scenario: {
+          ...composedScenario,
+          composition: { members: composedScenario.composition!.members },
+        },
+      })
+    );
+    expect(bare.scenario.composition?.members).toHaveLength(2);
+    expect(bare.scenario.composition?.constraints).toBeUndefined();
+    expect(bare.scenario.composition?.drift).toBeUndefined();
+  });
+
   it("preserves full 7-decimal-place precision for tiny values", () => {
     const report: RunReport = {
       ...makeReport(),
