@@ -620,7 +620,7 @@ describe("run history export and import", () => {
   });
 
   it("throws RunHistoryImportError for invalid files without modifying storage", () => {
-    const existing = saveRunHistory([
+    const { records: existing } = saveRunHistory([
       createRunRecord(makeRun("110"), new Date("2025-01-03T00:00:00.000Z")),
     ]);
     const before = localStorage.getItem(RUN_HISTORY_STORAGE_KEY);
