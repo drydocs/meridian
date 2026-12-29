@@ -44,7 +44,8 @@ function parseEventCursor(
 
 /**
  * Returns stored, indexed events for a vault, ordered newest first, filtered
- * by optional `account` and `type` query parameters, with cursor pagination
+ * by optional `account`, `type` and `fromLedger` (exclusive) query parameters,
+ * with cursor pagination
  * matching the position history endpoint (`limit`, `cursor`, `nextCursor`,
  * `truncated`).
  */
@@ -120,6 +121,22 @@ export async function handleGetVaultEvents(
     cursor = parsed;
   }
 
+  const rawFromLedger = query["fromLedger"];
+  let fromLedger: number | undefined;
+  if (rawFromLedger !== undefined) {
+    const parsed =
+      typeof rawFromLedger === "string" && /^\d+$/.test(rawFromLedger)
+        ? Number(rawFromLedger)
+        : NaN;
+    if (!Number.isSafeInteger(parsed) || parsed < 1) {
+      return {
+        status: 400,
+        body: { error: "fromLedger must be a positive integer" },
+      };
+    }
+    fromLedger = parsed;
+  }
+
   try {
     const store =
       options.store ??
@@ -132,6 +149,7 @@ export async function handleGetVaultEvents(
           ...(type !== undefined && { type }),
           limit: limit + 1,
           ...(cursor !== undefined && { before: cursor }),
+          ...(fromLedger !== undefined && { afterLedger: fromLedger }),
         }),
       "vault events"
     );

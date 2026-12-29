@@ -80,7 +80,8 @@ export interface EventIndexStore {
    * filtered by `account` and/or `type`. When `limit` is set, at most `limit`
    * events are returned. When `before` is set, only events strictly older
    * than that ordering position are returned, so passing the last event of a
-   * page as `before` yields the next page.
+   * page as `before` yields the next page. When `afterLedger` is set, only
+   * events in a later ledger are returned.
    */
   listEvents(
     network: string,
@@ -90,6 +91,7 @@ export interface EventIndexStore {
       type?: IndexedVaultEventType;
       limit?: number;
       before?: EventIndexPosition;
+      afterLedger?: number;
     }
   ): Promise<IndexedVaultEvent[]>;
   getCursor(network: string, vault: string): Promise<EventIndexCursor | null>;
@@ -305,6 +307,11 @@ export function createInMemoryEventIndexStore(): InMemoryEventIndexStore {
         if (!decoded) continue;
         if (options.type && decoded.type !== options.type) continue;
         if (
+          options.afterLedger !== undefined &&
+          decoded.ledgerSequence <= options.afterLedger
+        )
+          continue;
+        if (
           options.before &&
           !isEventOlderThanPosition(decoded, options.before)
         )
@@ -421,7 +428,7 @@ export function createUpstashEventIndexStore(options: {
 
     async listEvents(network, vault, options = {}) {
       const vKey = vaultEventsKey(network, vault);
-      const { account, type, limit, before } = options;
+      const { account, type, limit, before, afterLedger } = options;
       if (limit !== undefined && limit < 1) return [];
 
       let allowedIds: Set<string> | null = null;
@@ -445,6 +452,8 @@ export function createUpstashEventIndexStore(options: {
           ? UPSTASH_UNBOUNDED_BATCH_SIZE
           : Math.max(limit + 1, UPSTASH_MIN_PAGE_BATCH_SIZE);
       const upper = before ? before.ledgerSequence : "+inf";
+      // "(" makes the lower score bound exclusive.
+      const lower = afterLedger === undefined ? "-inf" : `(${afterLedger}`;
       const events: IndexedVaultEvent[] = [];
       let offset = 0;
 
@@ -453,7 +462,7 @@ export function createUpstashEventIndexStore(options: {
           "ZREVRANGEBYSCORE",
           vKey,
           upper,
-          "-inf",
+          lower,
           "WITHSCORES",
           "LIMIT",
           offset,
