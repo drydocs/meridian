@@ -72,6 +72,7 @@ The modules group as follows:
 | Registry            | `registry.ts`                                                                   | `resolveStrategy`, `STRATEGY_DEFINITIONS`                                    |
 | Runner              | `backtest/runner.ts`, `clock.ts`, `accrual.ts`, `slippage-model.ts`, `costs.ts` | `runBacktest`, `SimulationClock`, `applyOrderFill`, `ZERO_COSTS`             |
 | Portfolio           | `portfolio.ts`                                                                  | `Portfolio`                                                                  |
+| Net worth           | `net-worth.ts`                                                                  | `calculateNetWorth`, `calculateNetWorthChange`                               |
 | Strategies          | `delta-neutral.ts`, `self-repaying-loan.ts`, `scenario-runner.ts`               | `DeltaNeutralStrategy`, `SelfRepayingLoanStrategy`, `SelfRepayingLoanRunner` |
 | Composition         | `composition/`                                                                  | `ComposedStrategy`, `runComposedBacktest`, `allocateCapital`                 |
 | Reports             | `report.ts`                                                                     | `RunReport`, `serializeReport`, `buildWarmStartContext`                      |
@@ -318,6 +319,33 @@ no network, clock or randomness. That short lives outside the runner's
 `Portfolio`, so `finalValue` cannot see it. `DeltaNeutralStrategy` reports its
 whole book as `equity`, and the runner surfaces that as `strategyEquity`. The
 [delta-neutral guide](./delta-neutral.md) covers the hedge in detail.
+
+### Net worth across runs
+
+Source:
+[`net-worth.ts`](https://github.com/drydocs/meridian/blob/main/packages/strategies/src/net-worth.ts)
+
+`calculateNetWorth` combines positions from several runs into one total in the
+quote asset and one in USD. Each position is a value in its own asset, such as
+a run's `totalValue`. The price table holds USD per unit, and the result
+includes the price used for each conversion.
+
+```ts
+const start = calculateNetWorth({
+  positions: [{ id: "run-1", asset: "XLM", value: startValue }],
+  quoteAsset: "XLM",
+  usdPrices: startPrices,
+});
+const change = calculateNetWorthChange(start, end);
+```
+
+`calculateNetWorthChange` reports the change in each unit separately. If XLM
+falls while the position earns yield, `quoteChange` is positive and
+`usdChange` can be negative.
+
+The quote asset and every position's asset need a price, stablecoins included.
+A missing price throws `NetWorthError` with `reason: "missing-price"` and the
+`asset`, rather than assuming a value.
 
 ## Composition
 
