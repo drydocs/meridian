@@ -3,7 +3,11 @@ import { describe, expect, it } from "vitest";
 import { ONE_DAY_MS, ONE_HOUR_MS } from "../clock";
 import { Decimal } from "../decimal";
 import { BacktestPriceFeed } from "../feeds";
-import { parseScenario, toIsoInstant } from "../scenario";
+import {
+  parseScenario,
+  scenarioCostSchedule,
+  toIsoInstant,
+} from "../scenario";
 import type { Scenario } from "../scenario";
 import type {
   Order,
@@ -404,5 +408,78 @@ describe("runWalkForward", () => {
         }),
       "WINDOW_TOO_SHORT"
     );
+
+    // Scenario window that ends before it starts
+    expectConfigError(
+      () =>
+        runWalkForward({
+          ...base,
+          scenario: {
+            ...scenario,
+            window: { ...scenario.window, end: scenario.window.start },
+          },
+          trainDuration: "P1D",
+          testDuration: "P1D",
+        }),
+      "INVALID_SCENARIO"
+    );
+
+    // Scenario step that is not a parseable duration
+    expectConfigError(
+      () =>
+        runWalkForward({
+          ...base,
+          scenario: {
+            ...scenario,
+            window: { ...scenario.window, step: "bogus" },
+          },
+          trainDuration: "P1D",
+          testDuration: "P1D",
+        }),
+      "INVALID_SCENARIO"
+    );
+
+    // Non-integer milliseconds, empty string, and non-string input
+    expectConfigError(
+      () =>
+        runWalkForward({ ...base, trainDuration: 1.5, testDuration: "P1D" }),
+      "INVALID_DURATION"
+    );
+    expectConfigError(
+      () => runWalkForward({ ...base, trainDuration: "", testDuration: "P1D" }),
+      "INVALID_DURATION"
+    );
+    expectConfigError(
+      () =>
+        runWalkForward({
+          ...base,
+          trainDuration: "P1D",
+          testDuration: null as unknown as string,
+        }),
+      "INVALID_DURATION"
+    );
+  });
+
+  it("accepts a strategy instance with explicit execution and accrual and without mapParams", () => {
+    const scenario = makeScenario(4);
+    const prices = makeDailyFeed(["100", "100", "100", "100"]);
+
+    const result = runWalkForward({
+      scenario,
+      trainDuration: "P2D",
+      testDuration: "P2D",
+      prices,
+      strategy: new FixedAllocationStrategy(),
+      selectParams: () => ({
+        asset: USDC,
+        allocation: FixedPointDecimal.fromString("1"),
+      }),
+      execution: { costSchedule: scenarioCostSchedule(scenario) },
+      accrual: { cashRateAnnual: FixedPointDecimal.fromString("0.0525") },
+    });
+
+    expect(result.folds).toHaveLength(1);
+    expect(result.folds[0]!.selectedParams.allocation.toString()).toBe("1");
+    expect(result.folds[0]!.outOfSample.snapshots.length).toBeGreaterThan(0);
   });
 });
