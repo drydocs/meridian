@@ -658,6 +658,8 @@ export type WalletId =
 export interface WalletMeta {
   id: WalletId;
   name: string;
+  /** Optional i18n key when the display name is descriptive copy rather than a brand name. */
+  nameKey?: string;
   // Where to send a user who picks this wallet but doesn't have it
   // installed. Both are the wallet's own general site rather than a
   // store-specific deep link, matching how freighter.app was already used
@@ -694,6 +696,7 @@ export const WALLETS: WalletMeta[] = [
         {
           id: "walletconnect" as const,
           name: "Mobile wallet",
+          nameKey: "walletConnect.mobileWallet",
           installUrl: "https://walletconnect.com",
           adapter: new WalletConnectWallet(),
         },

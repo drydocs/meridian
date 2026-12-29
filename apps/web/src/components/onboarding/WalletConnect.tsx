@@ -306,7 +306,7 @@ export function WalletConnect() {
                 onClick={() => handlePick(w)}
                 className="flex min-h-11 w-full items-center justify-between px-4 py-2.5 text-sm text-gray-300 hover:bg-gray-800/60 hover:text-paper transition-colors duration-150"
               >
-                <span>{w.name}</span>
+                <span>{w.nameKey ? t(w.nameKey) : w.name}</span>
                 {installed === true && (
                   <span className="text-xs text-emerald-400">
                     {t("walletConnect.installed")}

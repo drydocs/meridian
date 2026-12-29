@@ -20,6 +20,7 @@
     "installed": "Installed",
     "install": "Install",
     "openWalletApp": "Open wallet app",
+    "mobileWallet": "Mobile wallet",
     "pairingTitle": "Scan to connect",
     "pairingDescription": "Scan this QR code with your mobile wallet app to connect.",
     "pairingQrAlt": "WalletConnect pairing QR code",
@@ -507,6 +508,13 @@
         "body": "Withdrew {{amount}} USDC from {{vaultName}}."
       }
     }
+  },
+
+  "notFound": {
+    "title": "Page not found",
+    "description": "The page you are looking for doesn't exist or may have moved.",
+    "backToDashboard": "Back to dashboard",
+    "home": "Home"
   },
 
   "a11y": {

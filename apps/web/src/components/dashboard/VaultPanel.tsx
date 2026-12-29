@@ -448,7 +448,10 @@ export function VaultPanel() {
                 className="flex items-center justify-center w-full rounded-xl border border-amber-800/70 bg-amber-950/20 hover:border-amber-700 text-amber-400 hover:text-amber-300 text-sm font-medium py-3 transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-amber-500 focus-visible:outline-none"
               >
                 {t("common.installWallet", {
-                  name: getWalletMeta(attemptedWalletId).name,
+                  name: (() => {
+                    const meta = getWalletMeta(attemptedWalletId);
+                    return meta.nameKey ? t(meta.nameKey) : meta.name;
+                  })(),
                 })}
               </a>
             ) : (
