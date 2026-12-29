@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import {
   BuyAndHoldStrategy,
   DeltaNeutralStrategy,
+  SelfRepayingLoanStrategy,
   FixedPointDecimal,
   SimulationClock,
   ONE_HOUR_MS,
@@ -303,11 +304,77 @@ describe("resolveStrategy: unknown id or version", () => {
   });
 });
 
+describe("resolveStrategy: self-repaying-loan", () => {
+  const loanParams = {
+    collateralAsset: "XLM",
+    borrowAsset: "USDC",
+    yieldSource: "blend-pool",
+    openingLoanToValue: "0.50",
+    deleverageBuffer: "0.05",
+    deleverageTargetLtv: "0.55",
+    liquidationThreshold: "0.75",
+    liquidationPenalty: "0.08",
+    fixedBorrowRate: "0.05",
+  };
+
+  it("resolves id and version to a strategy and typed config", () => {
+    const { strategy, config } = resolveStrategy(
+      "self-repaying-loan",
+      "1.0.0",
+      loanParams
+    );
+    expect(strategy).toBeInstanceOf(SelfRepayingLoanStrategy);
+    expect(config.collateralAsset).toBe("XLM");
+    expect(config.borrowAsset).toBe("USDC");
+    expect(config.yieldSource).toBe("blend-pool");
+    expect(config.borrowRate.mode).toBe("fixed");
+  });
+
+  it("runs a resolved self-repaying-loan strategy through runBacktest", () => {
+    const { strategy, config } = resolveStrategy(
+      "self-repaying-loan",
+      "1.0.0",
+      loanParams
+    );
+    const loanFeed = StaticPriceFeed.create({ XLM: "0.20", USDC: "1" });
+    const result = runBacktest({
+      clock: new SimulationClock({
+        start: START,
+        end: START + 2 * ONE_HOUR_MS,
+        stepMs: ONE_HOUR_MS,
+      }),
+      assets: ["XLM", "USDC"],
+      prices: loanFeed,
+      strategy,
+      strategyConfig: config,
+      initialCash: FixedPointDecimal.fromString("2000"),
+    });
+    expect(result.strategyName).toBe("self-repaying-loan");
+    expect(result.snapshots).toHaveLength(3);
+  });
+
+  it("rejects invalid or unknown params with StrategyParamsError", () => {
+    expect(() =>
+      resolveStrategy("self-repaying-loan", "1.0.0", {
+        ...loanParams,
+        unknownKey: "1",
+      })
+    ).toThrow(StrategyParamsError);
+    expect(() =>
+      resolveStrategy("self-repaying-loan", "1.0.0", {
+        ...loanParams,
+        borrowAsset: "XLM",
+      })
+    ).toThrow(StrategyParamsError);
+  });
+});
+
 describe("registry contents", () => {
   it("registers every conforming strategy exactly once", () => {
     expect(STRATEGY_DEFINITIONS.map((d) => `${d.id}@${d.version}`)).toEqual([
       "buy-and-hold@1.0.0",
       "delta-neutral@1.0.0",
+      "self-repaying-loan@1.0.0",
     ]);
   });
 });

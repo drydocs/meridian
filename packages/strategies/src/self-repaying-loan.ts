@@ -5,6 +5,14 @@ import {
   type RawSelfRepayingLoanConfig,
 } from "./config";
 import { LiquidationParameterModel } from "./models/liquidation-parameter";
+import {
+  LifecycleOrderError,
+  type Order,
+  type Strategy,
+  type StrategyContext,
+  type StrategyInitParams,
+} from "./strategy";
+import { FixedPointDecimal, type AssetSymbol } from "./types";
 
 export type StrategyOrderType =
   | "supply_collateral"
@@ -63,28 +71,263 @@ export interface StrategyStepResult {
   readonly orders: StrategyOrder[];
 }
 
+type LoanLifecyclePhase = "new" | "ready" | "stepped" | "rebalanced" | "closed";
+
 /**
  * Flagship Self-Repaying Loan Strategy Core (Issue 886).
  *
- * Implements the full lifecycle:
- * 1. `open`: supply collateral, borrow up to configured target LTV, deploy borrowed capital to yield source.
- * 2. `amortize`: on periodic ticks, harvest accrued yield and route proceeds directly into debt repayment.
- * 3. `close`: unwind yield position, clear residual debt, and withdraw initial collateral.
+ * Implements `Strategy<SelfRepayingLoanConfig>` so it runs through `runBacktest`
+ * and the strategy registry, while retaining the pure step helpers (`open`,
+ * `amortize`, `close(CloseLoanParams)`) for direct unit/invariant testing.
  *
- * Emits declarative orders to the execution runner without in-place state mutation.
+ * Lifecycle mapped onto `Strategy` hooks:
+ * 1. `init`: validate config and starting capital; prepare the loan to open.
+ * 2. `step`: open on first tick, accrue borrow interest on subsequent ticks, and track LTV/health.
+ * 3. `rebalance`: emit opening, amortization, and deleverage `Order` values.
+ * 4. `close`: unwind the loan position and emit closing `Order` values.
  */
-export class SelfRepayingLoanStrategy {
-  readonly config: SelfRepayingLoanConfig;
-  readonly liquidationModel: LiquidationParameterModel;
+export class SelfRepayingLoanStrategy
+  implements Strategy<SelfRepayingLoanConfig>
+{
+  readonly name = "self-repaying-loan";
+  config!: SelfRepayingLoanConfig;
+  liquidationModel!: LiquidationParameterModel;
 
-  constructor(config: RawSelfRepayingLoanConfig) {
-    this.config = parseSelfRepayingLoanConfig(config);
+  #phase: LoanLifecyclePhase = "new";
+  #startingCapital: FixedPointDecimal | null = null;
+  #loanState: SelfRepayingLoanState | null = null;
+  #pendingOpenOrder = false;
+  #lastHealthFactor: Decimal | undefined = undefined;
+  #lastLtv: Decimal | undefined = undefined;
 
+  constructor(config?: RawSelfRepayingLoanConfig) {
+    if (config !== undefined) {
+      this.config = parseSelfRepayingLoanConfig(config);
+      this.liquidationModel = new LiquidationParameterModel(
+        this.config.openingLoanToValue,
+        this.config.liquidationThreshold,
+        this.config.liquidationPenalty
+      );
+    }
+  }
+
+  get state(): SelfRepayingLoanState | null {
+    return this.#loanState;
+  }
+
+  get lastHealthFactor(): Decimal | undefined {
+    return this.#lastHealthFactor;
+  }
+
+  get lastLtv(): Decimal | undefined {
+    return this.#lastLtv;
+  }
+
+  init(params: StrategyInitParams<SelfRepayingLoanConfig>): void {
+    if (this.#phase !== "new") {
+      throw new LifecycleOrderError(
+        `init() is not allowed in phase "${this.#phase}"`
+      );
+    }
+    if (params.startingCapital.toStroops() <= 0n) {
+      throw new RangeError("Starting capital must be strictly positive");
+    }
+
+    this.config = parseSelfRepayingLoanConfig(params.config);
     this.liquidationModel = new LiquidationParameterModel(
       this.config.openingLoanToValue,
       this.config.liquidationThreshold,
       this.config.liquidationPenalty
     );
+    this.#startingCapital = params.startingCapital;
+    this.#loanState = null;
+    this.#pendingOpenOrder = false;
+    this.#lastHealthFactor = undefined;
+    this.#lastLtv = undefined;
+    this.#phase = "ready";
+  }
+
+  step(context: StrategyContext): void {
+    if (this.#phase !== "ready" && this.#phase !== "rebalanced") {
+      throw new LifecycleOrderError(
+        `step() is not allowed in phase "${this.#phase}"`
+      );
+    }
+
+    const collateralAsset = this.config.collateralAsset as AssetSymbol;
+    const borrowAsset = this.config.borrowAsset as AssetSymbol;
+
+    const rawCollateralPrice = context.market.prices.get(collateralAsset);
+    if (!rawCollateralPrice || rawCollateralPrice.toStroops() <= 0n) {
+      throw new RangeError(
+        `Collateral price for ${collateralAsset} must be strictly positive`
+      );
+    }
+    const collateralPrice = Decimal.fromStroops(rawCollateralPrice.toStroops());
+
+    const rawBorrowPrice = context.market.prices.get(borrowAsset);
+    if (rawBorrowPrice !== undefined && rawBorrowPrice.toStroops() <= 0n) {
+      throw new RangeError(
+        `Borrow asset price for ${borrowAsset} must be strictly positive`
+      );
+    }
+    const borrowPrice =
+      rawBorrowPrice !== undefined
+        ? Decimal.fromStroops(rawBorrowPrice.toStroops())
+        : Decimal.one();
+
+    if (this.#loanState === null) {
+      const collateralAmount =
+        this.config.initialCollateralAmount ??
+        Decimal.fromStroops(this.#startingCapital!.toStroops()).div(
+          collateralPrice
+        );
+      const opened = this.open({
+        collateralAmount,
+        collateralPrice,
+        borrowAssetPrice: borrowPrice,
+      });
+      this.#loanState = opened.nextState;
+      this.#pendingOpenOrder = true;
+    } else if (this.#loanState.isOpen && !this.#loanState.isClosed) {
+      const rate =
+        this.config.borrowRate.mode === "fixed"
+          ? this.config.borrowRate.fixedRate
+          : this.config.borrowRate.baseRate;
+      const interestAccrued = this.#loanState.debtAmount.mul(rate);
+      this.#loanState = {
+        ...this.#loanState,
+        collateralPrice,
+        borrowAssetPrice: borrowPrice,
+        debtAmount: this.#loanState.debtAmount.add(interestAccrued),
+        totalInterestAccrued:
+          this.#loanState.totalInterestAccrued.add(interestAccrued),
+      };
+    }
+
+    this.#lastLtv = this.computeCurrentLtv(this.#loanState);
+    this.#lastHealthFactor = this.computeHealthFactor(this.#loanState);
+    this.#phase = "stepped";
+  }
+
+  rebalance(context: StrategyContext): readonly Order[] {
+    if (this.#phase !== "stepped") {
+      throw new LifecycleOrderError(
+        `rebalance() is not allowed in phase "${this.#phase}"`
+      );
+    }
+
+    const orders: Order[] = [];
+    const collateralAsset = this.config.collateralAsset as AssetSymbol;
+    const borrowAsset = this.config.borrowAsset as AssetSymbol;
+
+    if (this.#pendingOpenOrder && this.#loanState) {
+      const size = FixedPointDecimal.fromStroops(
+        this.#loanState.collateralAmount.toStroops()
+      );
+      if (size.toStroops() > 0n) {
+        orders.push({
+          asset: collateralAsset,
+          size,
+          reason: "open: supply collateral",
+        });
+      }
+      this.#pendingOpenOrder = false;
+      this.#phase = "rebalanced";
+      return orders;
+    }
+
+    if (this.#loanState && this.#loanState.isOpen && !this.#loanState.isClosed) {
+      // 1. Amortize debt from any accrued venue yield
+      const venuePos = context.venues?.getVenuePosition(
+        this.config.yieldSource,
+        borrowAsset
+      );
+      if (
+        venuePos &&
+        venuePos.accruedYield.toStroops() > 0n &&
+        this.#loanState.debtAmount.gt(Decimal.zero())
+      ) {
+        const yieldAccrued = Decimal.fromStroops(
+          venuePos.accruedYield.toStroops()
+        );
+        const repayAmount = yieldAccrued.gte(this.#loanState.debtAmount)
+          ? this.#loanState.debtAmount
+          : yieldAccrued;
+        this.#loanState = {
+          ...this.#loanState,
+          debtAmount: this.#loanState.debtAmount.sub(repayAmount),
+          totalYieldAmortized:
+            this.#loanState.totalYieldAmortized.add(repayAmount),
+        };
+        this.#lastLtv = this.computeCurrentLtv(this.#loanState);
+        this.#lastHealthFactor = this.computeHealthFactor(this.#loanState);
+      }
+
+      // 2. Deleverage when LTV reaches or exceeds (liquidationThreshold - deleverageBuffer)
+      const triggerLtv = this.config.liquidationThreshold.sub(
+        this.config.deleverageBuffer
+      );
+      const currentLtv = this.computeCurrentLtv(this.#loanState);
+      if (
+        currentLtv !== undefined &&
+        currentLtv.gte(triggerLtv) &&
+        this.#loanState.debtAmount.gt(Decimal.zero())
+      ) {
+        const collVal = this.#loanState.collateralAmount.mul(
+          this.#loanState.collateralPrice
+        );
+        const debtVal = this.#loanState.debtAmount.mul(
+          this.#loanState.borrowAssetPrice
+        );
+        const targetLtv = this.config.deleverageTargetLtv;
+        const numerator = debtVal.sub(targetLtv.mul(collVal));
+        const denominator = this.#loanState.collateralPrice.mul(
+          Decimal.one().sub(targetLtv)
+        );
+
+        if (numerator.gt(Decimal.zero()) && denominator.gt(Decimal.zero())) {
+          let deltaC = numerator.div(denominator);
+          const maxForDebt = debtVal.div(this.#loanState.collateralPrice);
+          if (deltaC.gt(maxForDebt)) {
+            deltaC = maxForDebt;
+          }
+          if (deltaC.gt(this.#loanState.collateralAmount)) {
+            deltaC = this.#loanState.collateralAmount;
+          }
+
+          const sellStroops = deltaC.toStroops();
+          if (sellStroops > 0n) {
+            const repaidDebt = deltaC
+              .mul(this.#loanState.collateralPrice)
+              .div(this.#loanState.borrowAssetPrice);
+            const nextDebt = repaidDebt.gte(this.#loanState.debtAmount)
+              ? Decimal.zero()
+              : this.#loanState.debtAmount.sub(repaidDebt);
+            const nextCollateral = deltaC.gte(this.#loanState.collateralAmount)
+              ? Decimal.zero()
+              : this.#loanState.collateralAmount.sub(deltaC);
+
+            this.#loanState = {
+              ...this.#loanState,
+              collateralAmount: nextCollateral,
+              debtAmount: nextDebt,
+            };
+            this.#lastLtv = this.computeCurrentLtv(this.#loanState);
+            this.#lastHealthFactor = this.computeHealthFactor(this.#loanState);
+
+            orders.push({
+              asset: collateralAsset,
+              size: FixedPointDecimal.fromStroops(-sellStroops),
+              reason: "deleverage: reduce LTV to target",
+            });
+          }
+        }
+      }
+    }
+
+    this.#phase = "rebalanced";
+    return orders;
   }
 
   /**
@@ -245,15 +488,54 @@ export class SelfRepayingLoanStrategy {
   }
 
   /**
-   * Closes the loan position:
+   * Closes the loan position.
+   *
+   * When called with a `StrategyContext` (by `runBacktest` / `StrategyLifecycle`),
+   * unwinds the open portfolio position and returns shared `Order` values.
+   *
+   * When called with `CloseLoanParams`, performs the pure state transition:
    * 1. Unwinds deployed yield position (`withdraw_yield`).
    * 2. Repays any residual debt balance (`repay_debt`).
    * 3. Withdraws supplied collateral (`withdraw_collateral`).
-   *
-   * Throws when the deployed principal plus any `additionalRepayment` cannot
-   * cover the outstanding debt.
    */
-  close(params: CloseLoanParams): StrategyStepResult {
+  close(context: StrategyContext): readonly Order[];
+  close(params: CloseLoanParams): StrategyStepResult;
+  close(
+    arg: StrategyContext | CloseLoanParams
+  ): readonly Order[] | StrategyStepResult {
+    if ("market" in arg && "portfolio" in arg) {
+      if (this.#phase !== "ready" && this.#phase !== "rebalanced") {
+        throw new LifecycleOrderError(
+          `close() is not allowed in phase "${this.#phase}"`
+        );
+      }
+      const orders: Order[] = [];
+      const collateralAsset = this.config.collateralAsset as AssetSymbol;
+      const position = arg.portfolio.getPosition(collateralAsset);
+      if (position && position.size.toStroops() !== 0n) {
+        orders.push({
+          asset: collateralAsset,
+          size: FixedPointDecimal.fromStroops(-position.size.toStroops()),
+          reason: "close: unwind loan",
+        });
+      }
+      if (this.#loanState && this.#loanState.isOpen) {
+        this.#loanState = {
+          ...this.#loanState,
+          collateralAmount: Decimal.zero(),
+          debtAmount: Decimal.zero(),
+          yieldDeployedPrincipal: Decimal.zero(),
+          isOpen: false,
+          isClosed: true,
+        };
+        this.#lastLtv = Decimal.zero();
+        this.#lastHealthFactor = undefined;
+      }
+      this.#phase = "closed";
+      return orders;
+    }
+
+    const params = arg;
     if (!params.state.isOpen || params.state.isClosed) {
       throw new Error("Cannot close an uninitialized or already closed loan");
     }

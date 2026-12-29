@@ -22,7 +22,8 @@ import type {
   ResolveScenarioSourcesOptions,
   ResolvedScenarioSources,
 } from "./scenario-sources";
-import type { BuyAndHoldConfig } from "./strategy";
+import type { BuyAndHoldConfig, Strategy } from "./strategy";
+import type { SelfRepayingLoanConfig } from "./config";
 import { FixedPointDecimal } from "./types";
 import type { AssetSymbol, PriceFeed } from "./types";
 
@@ -40,7 +41,9 @@ export interface ExecuteScenarioOptions extends ResolveScenarioSourcesOptions {
 }
 
 export type ResolvedScenarioStrategy =
-  ResolvedStrategy<BuyAndHoldConfig> | ResolvedStrategy<DeltaNeutralConfig>;
+  | ResolvedStrategy<BuyAndHoldConfig>
+  | ResolvedStrategy<DeltaNeutralConfig>
+  | ResolvedStrategy<SelfRepayingLoanConfig>;
 
 /** Resolved artifacts and backtest output for a completed scenario execution. */
 export interface ScenarioExecutionResult {
@@ -97,8 +100,8 @@ function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-function runResolved<TConfig>(
-  resolved: ResolvedStrategy<TConfig>,
+function runResolved(
+  resolved: ResolvedScenarioStrategy,
   scenario: Scenario,
   clock: SimulationClock,
   sources: ResolvedScenarioSources,
@@ -108,7 +111,7 @@ function runResolved<TConfig>(
     clock,
     assets: scenario.assets as readonly AssetSymbol[],
     prices: sources.prices,
-    strategy: resolved.strategy,
+    strategy: resolved.strategy as Strategy<unknown>,
     strategyConfig: resolved.config,
     initialCash: FixedPointDecimal.fromString(scenario.startingCapital),
     ...(sources.accrual ? { accrual: sources.accrual } : {}),
@@ -198,9 +201,32 @@ export async function executeScenario(
       }
     );
 
-    // Every registered strategy trades a single `asset`, and the runner only
-    // prices the scenario's assets, so an asset outside them would never fill.
-    if (!scenario.assets.includes(strategy.config.asset)) {
+    // Validate that the strategy's traded assets are included in scenario.assets,
+    // since the runner only prices the scenario's assets.
+    if ("collateralAsset" in strategy.config) {
+      const collateralAsset = strategy.config.collateralAsset as AssetSymbol;
+      if (!scenario.assets.includes(collateralAsset)) {
+        return {
+          ok: false,
+          error: {
+            kind: "strategy-params",
+            param: "collateralAsset",
+            message: `Invalid param 'collateralAsset' for strategy '${scenario.strategy.id}': '${collateralAsset}' is not one of the scenario assets (${scenario.assets.join(", ")})`,
+          },
+        };
+      }
+      const borrowAsset = strategy.config.borrowAsset as AssetSymbol;
+      if (!scenario.assets.includes(borrowAsset)) {
+        return {
+          ok: false,
+          error: {
+            kind: "strategy-params",
+            param: "borrowAsset",
+            message: `Invalid param 'borrowAsset' for strategy '${scenario.strategy.id}': '${borrowAsset}' is not one of the scenario assets (${scenario.assets.join(", ")})`,
+          },
+        };
+      }
+    } else if (!scenario.assets.includes(strategy.config.asset)) {
       return {
         ok: false,
         error: {
