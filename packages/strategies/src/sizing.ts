@@ -1,5 +1,4 @@
-import { Decimal } from "./decimal";
-import { FixedPointDecimal } from "./types";
+import { FixedPointDecimal, toDecimal, toFixedPoint } from "./types";
 
 /**
  * Intermediate precision for the sizing arithmetic. Finer than the stroop
@@ -56,14 +55,6 @@ export interface PositionSize {
   readonly shortMargin: FixedPointDecimal;
 }
 
-function toDecimal(value: FixedPointDecimal): Decimal {
-  return Decimal.fromStroops(value.toStroops()).rescale(SIZING_WORKING_SCALE);
-}
-
-function toFixedPoint(value: Decimal): FixedPointDecimal {
-  return FixedPointDecimal.fromStroops(value.toStroops());
-}
-
 /**
  * Sizes a delta-neutral book. Total notional is `capital * targetLeverage`,
  * split evenly across the long spot leg and the short hedge leg, and each leg
@@ -75,10 +66,10 @@ function toFixedPoint(value: Decimal): FixedPointDecimal {
  * fails fast on a malformed one.
  */
 export function sizePosition(params: SizePositionParams): PositionSize {
-  const capital = toDecimal(params.capital);
-  const targetLeverage = toDecimal(params.targetLeverage);
-  const longPrice = toDecimal(params.prices.long);
-  const shortPrice = toDecimal(params.prices.short);
+  const capital = toDecimal(params.capital, SIZING_WORKING_SCALE);
+  const targetLeverage = toDecimal(params.targetLeverage, SIZING_WORKING_SCALE);
+  const longPrice = toDecimal(params.prices.long, SIZING_WORKING_SCALE);
+  const shortPrice = toDecimal(params.prices.short, SIZING_WORKING_SCALE);
 
   if (!capital.isPositive()) {
     throw new SizingError(

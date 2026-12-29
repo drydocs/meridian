@@ -9,12 +9,12 @@ continue to use `default-src 'none'`.
 
 ## Route policies
 
-| Route group                        | Resource permissions                                                                                                                                                                                                                                                                                                       |
-| ---------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `/` and `/index.html` (landing)    | Same-origin scripts and images, the inline counter script and stylesheet by SHA-256, Google Fonts CSS from `fonts.googleapis.com`, and font files from `fonts.gstatic.com`. Data images are allowed for the landing page's noise texture. Network connections, frames, objects, and inline event handlers are not allowed. |
-| `/docs/` (VitePress documentation) | Same-origin scripts, styles, fonts, images, and local-search requests. The two VitePress startup scripts are pinned by SHA-256; the generated hash-map script is served as an external same-origin file. No external scripts, fonts, or connections are needed; external hyperlinks do not need CSP permissions.           |
-| `/app` and `/admin`                | The existing enforced policy is unchanged.                                                                                                                                                                                                                                                                                 |
-| API routes                         | `default-src 'none'` remains enforced for JSON responses.                                                                                                                                                                                                                                                                  |
+| Route group                                                 | Resource permissions                                                                                                                                                                                                                                                                                                       |
+| ----------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `/`, `/index.html` and `/fr/` (landing, English and French) | Same-origin scripts and images, the inline counter script and stylesheet by SHA-256, Google Fonts CSS from `fonts.googleapis.com`, and font files from `fonts.gstatic.com`. Data images are allowed for the landing page's noise texture. Network connections, frames, objects, and inline event handlers are not allowed. |
+| `/docs/` (VitePress documentation)                          | Same-origin scripts, styles, fonts, images, and local-search requests. The two VitePress startup scripts are pinned by SHA-256; the generated hash-map script is served as an external same-origin file. No external scripts, fonts, or connections are needed; external hyperlinks do not need CSP permissions.           |
+| `/app` and `/admin`                                         | The existing enforced policy is unchanged.                                                                                                                                                                                                                                                                                 |
+| API routes                                                  | `default-src 'none'` remains enforced for JSON responses.                                                                                                                                                                                                                                                                  |
 
 The docs use Shiki syntax highlighting, which renders many code-token colors
 as `style` attributes. The docs policy therefore permits inline **style
@@ -25,7 +25,11 @@ The landing page permits neither inline style attributes nor inline event
 handlers.
 
 Landing-page hashes cover the contents of its single inline `<style>` and
-`<script>` elements. Docs hashes cover VitePress's two startup scripts. VitePress also generates a
+`<script>` elements. Both language versions share the same inline style and
+script (all translated text lives in the HTML), so one pair of hashes covers
+`/` and `/fr/`; `/fr/:path*` has its own header rule that mirrors the `/` rule.
+`pnpm test:csp-hashes` renders both pages and checks each against its policy.
+Docs hashes cover VitePress's two startup scripts. VitePress also generates a
 client-side hash map whose contents change whenever any docs page changes, so
 `apps/docs/.vitepress/config.ts` emits it as a content-hashed file under
 `/docs/assets/` instead of an inline script; `script-src 'self'` already allows
