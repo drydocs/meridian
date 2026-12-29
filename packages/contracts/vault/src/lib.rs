@@ -5,6 +5,8 @@ extern crate std;
 
 mod errors;
 pub mod pricing;
+#[cfg(kani)]
+mod proofs;
 pub mod storage;
 
 pub use errors::ContractError;
