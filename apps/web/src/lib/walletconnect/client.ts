@@ -1,4 +1,3 @@
-import type SignClient from "@walletconnect/sign-client";
 import type {
   StellarChainId,
   StellarRequiredNamespaces,
@@ -86,28 +85,27 @@ export function getSignClient(): Promise<WalletConnectSignClient> {
       ? window.location.origin
       : "https://usemeridian.vercel.app";
 
-  const pending: Promise<WalletConnectSignClient> = import(
-    "@walletconnect/sign-client"
-  )
-    .then((mod) => {
-      const Client = mod.default ?? mod.SignClient;
-      return Client.init({
-        projectId,
-        metadata: {
-          name: "Meridian",
-          description: "Stablecoin yield on Stellar",
-          url: origin,
-          icons: [`${origin}/app/favicon-180x180.png`],
-        },
+  const pending: Promise<WalletConnectSignClient> =
+    import("@walletconnect/sign-client")
+      .then((mod) => {
+        const Client = mod.default ?? mod.SignClient;
+        return Client.init({
+          projectId,
+          metadata: {
+            name: "Meridian",
+            description: "Stablecoin yield on Stellar",
+            url: origin,
+            icons: [`${origin}/app/favicon-180x180.png`],
+          },
+        });
+      })
+      .then((client) => client as unknown as WalletConnectSignClient)
+      .catch((err) => {
+        if (clientPromise === pending) {
+          clientPromise = null;
+        }
+        throw err;
       });
-    })
-    .then((client) => client as unknown as WalletConnectSignClient)
-    .catch((err) => {
-      if (clientPromise === pending) {
-        clientPromise = null;
-      }
-      throw err;
-    });
 
   clientPromise = pending;
   return pending;
