@@ -205,3 +205,20 @@ export function formatDuration(ms: number): string {
   if (hours < 24) return `${hours}h`;
   return `${Math.round(hours / 24)}d`;
 }
+
+/**
+ * Formats a 7-decimal token amount held as integer stroops without passing
+ * through a float, so large treasury balances stay exact.
+ */
+export function formatStroops(stroops: string, locale: string): string {
+  if (!/^-?\d+$/.test(stroops)) return stroops;
+  const negative = stroops.startsWith("-");
+  const digits = stroops.replace("-", "").padStart(8, "0");
+  const whole = BigInt(digits.slice(0, -7));
+  const fraction = digits.slice(-7).replace(/0+$/, "").padEnd(2, "0");
+  const grouped = new Intl.NumberFormat(locale).format(whole);
+  const point = new Intl.NumberFormat(locale)
+    .formatToParts(1.1)
+    .find((part) => part.type === "decimal")?.value;
+  return `${negative ? "-" : ""}${grouped}${point ?? "."}${fraction}`;
+}

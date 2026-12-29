@@ -201,4 +201,24 @@ describe("computePositionFromSummary", () => {
       entryTime: 1_700_000_000,
     });
   });
+
+  it("throws instead of reporting 0 when the summary read failed", () => {
+    expect(() => computePositionFromSummary(VAULT, null)).toThrow(
+      /Position summary unavailable/
+    );
+    expect(() => computePositionFromSummary(VAULT, undefined)).toThrow(
+      /Position summary unavailable/
+    );
+  });
+
+  it("throws instead of reporting 0 when a held position has no valuation", () => {
+    expect(() =>
+      computePositionFromSummary(VAULT, {
+        shares: 100_0000000n,
+        principal: 100_0000000n,
+        entryTime: 1_700_000_000n,
+        currentValue: 0n,
+      })
+    ).toThrow(/Position valuation unavailable/);
+  });
 });

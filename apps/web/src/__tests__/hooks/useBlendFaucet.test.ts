@@ -77,7 +77,6 @@ beforeEach(() => {
   useWalletStore.setState({
     publicKey: KEY,
     connected: true,
-    network: "testnet",
   });
   useToastStore.setState({ toasts: [] });
   vi.clearAllMocks();
@@ -106,26 +105,59 @@ describe("useBlendFaucet", { timeout: 15000 }, () => {
     expect(result).toBe(false);
   });
 
-  it("rejects instead of failing open when the Horizon balance read fails", async () => {
+  it("does not report the wallet as funded when the Horizon request fails", async () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async () => {
-        throw new Error("Horizon unreachable");
+        throw new TypeError("Failed to fetch");
       })
     );
     await expect(hasBlendUsdcBalance(KEY, "testnet")).rejects.toThrow(
-      "Horizon unreachable"
+      "Failed to fetch"
     );
   });
 
-  it("rejects on non-404 Horizon HTTP errors instead of assuming the wallet is funded", async () => {
+  it("does not report the wallet as funded when the Horizon request times out", async () => {
+    const timeout = new Error("The operation timed out");
+    timeout.name = "TimeoutError";
     vi.stubGlobal(
       "fetch",
-      vi.fn(async () => new Response("Bad Gateway", { status: 502 }))
+      vi.fn(async () => {
+        throw timeout;
+      })
     );
-    await expect(hasBlendUsdcBalance(KEY, "testnet")).rejects.toThrow(
-      "Horizon returned HTTP 502"
+    await expect(hasBlendUsdcBalance(KEY, "testnet")).rejects.toBe(timeout);
+  });
+
+  it.each([429, 500, 503])(
+    "does not report the wallet as funded when Horizon answers %i",
+    async (status) => {
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async () => new Response("{}", { status }))
+      );
+      await expect(hasBlendUsdcBalance(KEY, "testnet")).rejects.toThrow(
+        `Horizon returned ${status}`
+      );
+    }
+  );
+
+  it("does not report the wallet as funded when the response body is not JSON", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(
+        async () => new Response("<html>bad gateway</html>", { status: 200 })
+      )
     );
+    await expect(hasBlendUsdcBalance(KEY, "testnet")).rejects.toThrow();
+  });
+
+  it("still lets an account that does not exist yet through (404 is a read, not a failure)", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response("{}", { status: 404 }))
+    );
+    expect(await hasBlendUsdcBalance(KEY, "testnet")).toBe(true);
   });
 
   it("signs a faucet transaction that credits the caller's own address", async () => {

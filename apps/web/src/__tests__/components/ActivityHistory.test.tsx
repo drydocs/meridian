@@ -77,14 +77,22 @@ describe("ActivityHistory", () => {
     expect(link?.getAttribute("href")).toContain("abc123");
   });
 
-  it("offers a retry only for failed actions", () => {
+  it("offers a retry only for failed actions and never for submitted ones", () => {
+    const hash = "a".repeat(64);
     useActivityStore.setState({
       activities: [
+        activity({ id: "s", status: "submitted", transactionHash: hash }),
         activity({ id: "c", status: "confirmed", transactionHash: "abc123" }),
         activity({ id: "f", status: "failed" }),
       ],
     });
     const onRetry = renderHistory();
+
+    const items = screen.getAllByTestId("local-activity-item");
+    expect(within(items[0]!).getByText("Confirming")).toBeTruthy();
+    expect(within(items[0]!).queryByText("Retry")).toBeNull();
+    const submittedLink = within(items[0]!).getByText("View tx").closest("a");
+    expect(submittedLink?.getAttribute("href")).toContain(hash);
 
     const retry = screen.getAllByText("Retry");
     expect(retry).toHaveLength(1);
@@ -121,5 +129,18 @@ describe("ActivityHistory", () => {
 
     expect(screen.queryByTestId("local-activity-item")).toBeNull();
     expect(screen.queryByTestId("action-receipt")).toBeNull();
+  });
+
+  it("shows only the latest 5 entries and a View all activity link when more exist", () => {
+    useActivityStore.setState({
+      activities: Array.from({ length: 7 }, (_, idx) =>
+        activity({ id: `item-${idx}`, amount: String(idx + 1) })
+      ),
+    });
+    renderHistory();
+
+    expect(screen.getAllByTestId("local-activity-item")).toHaveLength(5);
+    const link = screen.getByRole("link", { name: "View all activity" });
+    expect(link.getAttribute("href")).toBe("/app/activity");
   });
 });

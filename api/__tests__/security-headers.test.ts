@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { pages } from "./landing-render";
 
 interface HeaderRule {
   source: string;
@@ -47,6 +48,9 @@ function inlineHashes(html: string): string[] {
   return hashes;
 }
 
+// Every URL the landing pages are served at: English, and French (/fr, /fr/).
+const LANDING_ROUTES = ["/", "/index.html", "/fr/:path*"];
+
 const ROUTE_HEADERS = {
   "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
   "Cross-Origin-Opener-Policy": "same-origin",
@@ -81,7 +85,7 @@ describe("vercel.json security headers", () => {
     }
   });
 
-  describe.each(["/", "/index.html"])("landing page %s", (source) => {
+  describe.each(LANDING_ROUTES)("landing page %s", (source) => {
     const headers = rule(source);
     const policy = need(headers, "Content-Security-Policy-Report-Only");
 
@@ -105,14 +109,12 @@ describe("vercel.json security headers", () => {
       );
     });
 
-    it("pins a hash for every inline script and style in apps/landing/index.html", () => {
-      const html = readFileSync(
-        new URL("apps/landing/index.html", root),
-        "utf8"
-      );
-      const hashes = inlineHashes(html);
-      expect(hashes.length).toBeGreaterThan(0);
-      for (const hash of hashes) expect(policy).toContain(hash);
+    it("pins a hash for every inline script and style on every landing page", () => {
+      for (const { html } of pages) {
+        const hashes = inlineHashes(html);
+        expect(hashes.length).toBeGreaterThan(0);
+        for (const hash of hashes) expect(policy).toContain(hash);
+      }
     });
   });
 

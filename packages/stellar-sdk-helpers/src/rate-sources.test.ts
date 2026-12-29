@@ -147,7 +147,7 @@ describe("createBlendRateSource", () => {
       async () =>
         ({
           reserves: new Map([
-            [CONTRACT_ADDRESSES.mainnet.usdc, mainnetReserve],
+            [CONTRACT_ADDRESSES.mainnet.assets.usdc, mainnetReserve],
           ]),
         }) as unknown as Pool
     );

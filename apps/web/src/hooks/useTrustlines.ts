@@ -14,6 +14,12 @@ import { WalletCancelledError } from "../lib/wallet";
 // mUSDC (or USDC) trustline is established silently up front, instead of the
 // deposit failing on-chain and the user having to notice and click a
 // separate "Add Assets" step.
+//
+// Throws when Horizon can't be read (network error, timeout, a non-OK answer,
+// an unreadable body). That is not the same as "the trustlines exist", so it
+// is the caller's job to stop and tell the user rather than carry on. An
+// account that doesn't exist yet (404) is a successful read and passes
+// through unchanged.
 export async function hasRequiredTrustlines(
   publicKey: string,
   network: string
@@ -21,7 +27,7 @@ export async function hasRequiredTrustlines(
   const usdcIssuer = USDC_ISSUER[network];
   const musdcIssuer = MUSDC_ISSUER[network];
   const account = await fetchBalances(publicKey, network, {
-    throwOnHttpError: true,
+    throwOnError: true,
   });
   if (!account) return true;
   const hasTrustline = (code: string, issuer: string) =>

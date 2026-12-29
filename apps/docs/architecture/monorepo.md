@@ -49,7 +49,7 @@ meridian/
 │   │       └── services/vaults.ts
 │   │
 │   ├── docs/                     # Documentation site (VitePress)
-│   ├── landing/                  # Static landing page
+│   ├── landing/                  # Static landing page (en, fr), rendered by build.mjs
 │   └── strategies/               # Strategies simulation and visualization dashboard
 │
 ├── packages/
@@ -72,7 +72,7 @@ meridian/
 │   │
 │   ├── shared/                   # Cross-package types and constants
 │   │   └── src/
-│   │       ├── constants.ts      # CONTRACT_ADDRESSES, STELLAR_NETWORKS
+│   │       ├── constants.ts      # VAULT_REGISTRY, CONTRACT_ADDRESSES, STELLAR_NETWORKS
 │   │       ├── schemas.ts        # Zod request schemas
 │   │       └── utils.ts          # Pure utility functions
 │   │

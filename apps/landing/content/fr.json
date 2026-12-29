@@ -1,0 +1,94 @@
+{
+  "meta": {
+    "title": "Meridian\u00a0: rendement en stablecoins sur Stellar",
+    "description": "Obtenez les meilleurs rendements en USDC sur Stellar, sans compte bancaire ni frais de gaz. Propulsé par Blend Capital et DeFindex.",
+    "short_description": "Obtenez les meilleurs rendements en USDC sur Stellar."
+  },
+  "hero": {
+    "title": "Les meilleurs<br />rendements<br />en dollars<br /><span class=\"grad\">sur Stellar</span>",
+    "sub": "Meridian analyse tous les coffres de Stellar et dirige vos USDC vers celui qui rapporte le plus, pour qu’ils ne restent jamais inactifs alors qu’un meilleur taux existe ailleurs.",
+    "cta": "Commencer à gagner"
+  },
+  "mock": {
+    "portfolio": "Vos positions",
+    "deposited": "Déposé",
+    "earned": "Gains",
+    "positions": "Positions",
+    "vaults": "Coffres disponibles",
+    "deposited_value": "2\u00a0400\u00a0$",
+    "earned_value": "+312,50\u00a0$",
+    "type_lending": "Protocole de prêt",
+    "type_strategy": "Stratégie de rendement",
+    "apy_blend": "15,8\u00a0%",
+    "apy_defindex": "13,2\u00a0%",
+    "apy_eurc": "8,9\u00a0%"
+  },
+  "problem": {
+    "title": "Vos dollars ne font<br /><span class=\"grad\">absolument rien</span>",
+    "sub": "L’inflation grignote l’argent que vous détenez, et la plupart des stablecoins ne rapportent rien. Courir après le meilleur rendement USDC reviendrait à surveiller le marché comme un travail à plein temps."
+  },
+  "number": {
+    "percent_suffix": "\u202f%"
+  },
+  "stats": {
+    "inflation": {
+      "value": "4,0\u00a0%",
+      "name": "Inflation dans les marchés émergents",
+      "body": "L’argent laissé hors d’un compte rémunéré perd chaque année cette part de son pouvoir d’achat."
+    },
+    "stablecoins": {
+      "value": "98,5\u00a0%",
+      "name": "Stablecoins sans aucun rendement",
+      "body": "Sur plus de 300\u00a0milliards de dollars de stablecoins en circulation, environ 4,6\u00a0milliards seulement sont placés sous une forme qui rapporte."
+    },
+    "fade": {
+      "from": "4,5\u00a0%",
+      "to": "2\u00a0%",
+      "name": "est la vitesse à laquelle un taux «\u00a0intéressant\u00a0» peut s’effondrer",
+      "body": "Sans suivi des taux en temps réel, impossible de savoir que votre coffre s’est refroidi, ni où est passé le meilleur taux."
+    }
+  },
+  "steps": {
+    "title": "Combattez la <span class=\"grad\">«\u00a0yieldflation\u00a0»</span> en trois étapes",
+    "one": {
+      "title": "Connectez votre portefeuille",
+      "body": "Connectez n’importe quel portefeuille Stellar compatible en un clic, pour que Meridian vous montre ce que vos USDC pourraient rapporter."
+    },
+    "two": {
+      "title": "Déposez et confirmez",
+      "body": "Approuvez une seule transaction dans votre portefeuille pour transférer vos USDC dans le coffre."
+    },
+    "three": {
+      "title": "Allez dormir",
+      "body": "Meridian s’occupe du reste. Vos USDC rapportent le rendement de prêt de Blend, et le routage automatique vers le protocole le plus rémunérateur arrive bientôt."
+    }
+  },
+  "protocols": {
+    "title": "Des protocoles <span class=\"grad\">éprouvés</span>",
+    "sub": "Meridian ne réinvente pas la roue. Il agrège le meilleur rendement des protocoles les plus crédibles de Stellar, en dirigeant votre dépôt vers celui qui paie le plus à l’instant.",
+    "blend": "Le principal protocole décentralisé de prêt et d’emprunt de Stellar. Open source, audité et activement maintenu. Une liquidité USDC profonde et un historique éprouvé en production.",
+    "defindex": "Des coffres de rendement automatisés, construits sur les contrats intelligents de Stellar. Des stratégies composables et efficaces en capital, conçues pour optimiser le rendement dans la durée, sans intervention manuelle."
+  },
+  "public": {
+    "title": "Conçu en public,<br />pour <span class=\"grad\">la communauté</span>",
+    "sub": "Meridian est entièrement open source. Lisez le code, ouvrez un ticket (ou une PR) et rejoignez la discussion.",
+    "source": "Consulter le code source sur GitHub",
+    "issues": {
+      "title": "Tickets ouverts",
+      "sub": "Choisissez-en un et contribuez"
+    },
+    "discussions": {
+      "title": "Discussions",
+      "sub": "Feuille de route, idées et retours"
+    }
+  },
+  "footer": {
+    "license": "Licence MIT",
+    "docs": "Documentation",
+    "issues": "Tickets",
+    "built_on": "Construit sur Stellar"
+  },
+  "nav": {
+    "language": "Langue"
+  }
+}
