@@ -56,7 +56,7 @@ export async function fetchSpendableBalance(
 }
 
 /**
- * Reads the connected wallet's spendable balance of `asset` from Horizon — the same source
+ * Reads the connected wallet's spendable balance of `asset` from Horizon. It uses the same source
  * that `hasRequiredTrustlines` in `useTrustlines` uses for the deposit's
  * trustline check (see #1063).
  *

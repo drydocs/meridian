@@ -670,7 +670,7 @@ describe("VaultPanel — network mismatch", () => {
   });
 });
 
-describe("VaultPanel — refetches asset balance after a successful deposit (#1063)", () => {
+describe("VaultPanel refetches asset balance after a successful deposit (#1063)", () => {
   beforeEach(() => {
     // Accept the risk-disclosure so `depositRiskDisclosure.requireAcceptance`
     // runs the callback immediately instead of holding it for a modal.
