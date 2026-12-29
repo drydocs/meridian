@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { defineConfig } from "vitepress";
+import apiSidebar from "../api/sidebar.json";
 import fs from "node:fs";
 import path from "node:path";
 
@@ -74,6 +75,7 @@ export default defineConfig({
     nav: [
       { text: "Overview", link: "/overview/introduction" },
       { text: "Architecture", link: "/architecture/monorepo" },
+      { text: "API Reference", link: "/api/" },
       { text: "Operations", link: "/operations/local-development" },
       { text: "App", link: "https://usemeridian.vercel.app" },
       { text: "GitHub", link: "https://github.com/drydocs/meridian" },
@@ -109,6 +111,10 @@ export default defineConfig({
           { text: "Signing Flow", link: "/architecture/signing-flow" },
           { text: "Architecture Decision Records", link: "/architecture/adr/" },
         ],
+      },
+      {
+        text: "API Reference",
+        items: apiSidebar,
       },
       {
         text: "Strategies",
