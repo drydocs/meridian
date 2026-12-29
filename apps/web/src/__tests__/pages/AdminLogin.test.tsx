@@ -50,6 +50,7 @@ beforeEach(() => {
   vi.mocked(useWalletConnect).mockReturnValue({
     handleConnect,
     status: "idle",
+    pairingUri: null,
     attemptedWalletId: "freighter",
     showRiskDisclosure: false,
     acceptRiskDisclosure: vi.fn(),

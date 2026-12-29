@@ -4,6 +4,7 @@ import {
   WithdrawRequestSchema,
   WithdrawAssetsRequestSchema,
   TrustlineRequestSchema,
+  CancelMigrationRequestSchema,
   SetPausedRequestSchema,
   SubmitRequestSchema,
   QuoteRequestSchema,
@@ -17,13 +18,20 @@ import {
   buildWithdrawTx,
   buildWithdrawAssetsTx,
   buildAddTrustlineTx,
+  buildCancelMigrationTx,
   buildSetPausedTx,
   submitTx,
+  getTxStatus,
   ContractSimulationError,
   assertRequiredTrustlines,
+  InsufficientFeeError,
+  InsufficientXlmError,
   InvalidTransactionError,
   MissingTrustlineError,
+  OnChainFailureError,
   quoteVaultAction,
+  StaleSequenceError,
+  TransactionExpiredError,
   TransactionOutcomeUnknownError,
 } from "@meridian/stellar-sdk-helpers";
 import { KNOWN_POOLS } from "@meridian/stellar-sdk-helpers";
@@ -39,19 +47,34 @@ import {
 
 /**
  * Vault ContractError discriminants that the caller can correct (slippage,
- * pause, balance) rather than server/infrastructure failures.
+ * pause, balance, amount) rather than server/infrastructure failures.
  * Source: packages/contracts/vault/src/errors.rs
  * Note: vault has DepositsPaused but no WithdrawalsPaused variant.
  */
-const USER_FIXABLE_CONTRACT_ERRORS: Record<number, string> = {
+export const USER_FIXABLE_CONTRACT_ERRORS: Readonly<Record<number, string>> = {
   3: "Deposits are currently paused. Try again later.",
+  4: "Enter an amount greater than zero.",
+  5: "This deposit is too small to receive any shares. Deposit a larger amount.",
+  6: "The vault has no shares to withdraw against.",
   7: "Insufficient shares for this withdrawal.",
+  8: "This withdrawal is too small to return any USDC. Withdraw a larger amount.",
   15: "Withdrawal returned less USDC than your minimum. Adjust slippage and retry.",
   18: "Slippage tolerance exceeded. Adjust slippage and retry.",
   31: "That USDC amount needs more shares than your maximum allows. Try a smaller amount or retry.",
   40: "This deposit would exceed the vault's deposit cap. Try a smaller amount.",
   41: "Insufficient liquidity in the underlying yield protocol for this withdrawal. Try a smaller amount or retry later.",
 };
+
+/**
+ * Every other vault ContractError discriminant: administration, migration,
+ * initialization, adapter and accounting checks a depositor cannot cause or
+ * correct, so they stay a 500. `contract-errors.test.ts` requires each code in
+ * errors.rs to be in this set or the table above, never both.
+ */
+export const INTERNAL_CONTRACT_ERRORS: ReadonlySet<number> = new Set([
+  1, 2, 9, 10, 11, 12, 13, 14, 16, 17, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28,
+  29, 30, 32, 33, 34, 35, 36, 37, 38, 39, 42, 43, 44,
+]);
 
 /**
  * Transaction errors safe to relay to API callers. Everything else returns the
@@ -74,7 +97,9 @@ function resolveAssetForVault(
 ): SupportedStablecoin {
   const pool = KNOWN_POOLS[network][vaultId];
   if (!pool || !pool.asset) {
-    throw new Error(`Vault not configured: ${vaultId}. Add it to KNOWN_POOLS with an asset field.`);
+    throw new Error(
+      `Vault not configured: ${vaultId}. Add it to KNOWN_POOLS with an asset field.`
+    );
   }
   return pool.asset as SupportedStablecoin;
 }
@@ -286,6 +311,95 @@ async function setPausedRequest(body: unknown): Promise<RouteResult> {
   }
 }
 
+/**
+ * Maps a typed submit-time or on-chain failure to its own status and `code`.
+ * The server never retries these: an expired, stale or underpriced transaction
+ * has to be rebuilt and signed again, which only the client can do. Returns
+ * undefined for any other error.
+ */
+function submitFailureResult(err: unknown): RouteResult | undefined {
+  if (err instanceof TransactionExpiredError) {
+    return {
+      status: 409,
+      body: {
+        error:
+          "The transaction expired before it could be submitted. Review it again to build a new one.",
+        code: "TX_EXPIRED",
+      },
+      error: err,
+    };
+  }
+  if (err instanceof StaleSequenceError) {
+    return {
+      status: 409,
+      body: {
+        error:
+          "The account changed after this transaction was built. Review it again to build a new one.",
+        code: "TX_STALE",
+      },
+      error: err,
+    };
+  }
+  if (err instanceof InsufficientFeeError) {
+    return {
+      status: 409,
+      body: {
+        error:
+          "The network fee was too low for current demand. Review it again to build a new one with an updated fee.",
+        code: "TX_FEE_TOO_LOW",
+      },
+      error: err,
+    };
+  }
+  if (err instanceof InsufficientXlmError) {
+    return {
+      status: 400,
+      body: {
+        error:
+          "The account does not hold enough XLM to pay the network fee. Add XLM and try again.",
+        code: "TX_NO_XLM",
+      },
+      error: err,
+    };
+  }
+  if (err instanceof OnChainFailureError) {
+    return {
+      status: 422,
+      body: {
+        error: `The transaction failed (${err.resultCode}).`,
+        code: "TX_FAILED",
+        resultCode: err.resultCode,
+      },
+      error: err,
+    };
+  }
+  return undefined;
+}
+
+/**
+ * Builds the unsigned `cancel_migration` transaction for the admin dashboard.
+ * As with `set_paused`, the vault contract decides who may cancel: it rejects
+ * any source account that is not its admin, and `NoPendingMigration` when
+ * there is nothing to cancel.
+ */
+async function cancelMigrationRequest(body: unknown): Promise<RouteResult> {
+  const parsed = CancelMigrationRequestSchema.safeParse(body);
+  if (!parsed.success) {
+    return { status: 400, body: { error: formatZodError(parsed.error) } };
+  }
+
+  try {
+    const { walletAddress, vaultId } = parsed.data;
+    const result = await withUpstreamDeadline(
+      () => buildCancelMigrationTx(vaultId, walletAddress, APP_NETWORK),
+      "cancel migration transaction"
+    );
+    return { status: 200, body: result };
+  } catch (err) {
+    return txFailureResult(err, "Failed to build cancel migration transaction");
+  }
+}
+
 async function submitRequest(body: unknown): Promise<RouteResult> {
   const parsed = SubmitRequestSchema.safeParse(body);
   if (!parsed.success) {
@@ -324,7 +438,10 @@ async function submitRequest(body: unknown): Promise<RouteResult> {
         error: err,
       };
     }
-    return txFailureResult(err, "Failed to submit transaction");
+    return (
+      submitFailureResult(err) ??
+      txFailureResult(err, "Failed to submit transaction")
+    );
   }
 }
 
@@ -410,9 +527,44 @@ export function handleSetPausedRequest(
   );
 }
 
+export function handleCancelMigrationRequest(
+  body: unknown,
+  options: IdempotencyOptions = {}
+): Promise<RouteResult> {
+  return runIdempotently("cancel-migration", body, options, () =>
+    cancelMigrationRequest(body)
+  );
+}
+
 export function handleSubmitRequest(
   body: unknown,
   options: IdempotencyOptions = {}
 ): Promise<RouteResult> {
   return runIdempotently("submit", body, options, () => submitRequest(body));
+}
+
+const TX_HASH_REGEX = /^[0-9a-fA-F]{64}$/;
+
+export async function handleTxStatusRequest(
+  hash: unknown
+): Promise<RouteResult> {
+  if (typeof hash !== "string" || !TX_HASH_REGEX.test(hash)) {
+    return {
+      status: 400,
+      body: { error: "Invalid transaction hash: expected 64 hex characters" },
+    };
+  }
+  const normalizedHash = hash.toLowerCase();
+  try {
+    const result = await withUpstreamDeadline(
+      () => getTxStatus(normalizedHash, APP_NETWORK),
+      "transaction status lookup"
+    );
+    return {
+      status: 200,
+      body: { status: result.status, hash: result.hash },
+    };
+  } catch (err) {
+    return txFailureResult(err, "Failed to fetch transaction status");
+  }
 }

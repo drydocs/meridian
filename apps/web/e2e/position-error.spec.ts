@@ -2,6 +2,7 @@ import {
   test,
   expect,
   TEST_ADDRESS,
+  FAKE_VAULTS,
   acknowledgeRiskDisclosure,
 } from "./fixtures";
 
@@ -13,6 +14,11 @@ test.describe("position load error", () => {
     // usePositions has retry: 1, so the initial fetch plus its automatic
     // retry both need to fail before the UI settles into the error state;
     // only the user-triggered retry (the 3rd request) should succeed.
+    // The vault list is not under test; stub it so a live RPC read cannot
+    // render a second Retry button.
+    await page.route("**/api/v1/vaults", (route) =>
+      route.fulfill({ json: FAKE_VAULTS })
+    );
     let requestCount = 0;
     await page.route(`**/api/v1/positions/${TEST_ADDRESS}`, (route) => {
       requestCount++;

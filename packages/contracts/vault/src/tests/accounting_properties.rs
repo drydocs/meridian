@@ -443,7 +443,7 @@ fn generated_accounting_state_machines_preserve_vault_invariants() {
                                 users.iter().map(|user| vault.get_principal(user)).collect();
                             let target = env.register(MockAdapter, ());
                             MockAdapterClient::new(&env, &target).initialize(&usdc);
-                            let begin = vault.try_begin_migration(&target);
+                            let begin = vault.try_begin_migration(&vault.get_admin(), &target);
                             prop_assert_eq!(
                                 begin,
                                 Ok(Ok(())),
@@ -452,7 +452,8 @@ fn generated_accounting_state_machines_preserve_vault_invariants() {
                             );
                             env.ledger()
                                 .with_mut(|ledger| ledger.sequence_number += MIN_LEDGER_GAP);
-                            let migrated = vault.try_migrate_adapter(&target, &0);
+                            let migrated =
+                                vault.try_migrate_adapter(&vault.get_admin(), &target, &0);
                             prop_assert_eq!(
                                 migrated,
                                 Ok(Ok(())),

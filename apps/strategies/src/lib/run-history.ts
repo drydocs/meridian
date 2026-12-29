@@ -1,14 +1,10 @@
 import {
-  Decimal,
   FixedPointDecimal,
   KNOWN_ASSET_SYMBOLS,
   MARKET_REGIMES,
-  maxDrawdown,
   parseScenario,
   ScenarioValidationError,
-  sharpeRatio,
   serializeSnapshots,
-  valueAtRisk,
 } from "@meridian/strategies";
 import type {
   AssetSymbol,
@@ -18,33 +14,45 @@ import type {
   Scenario,
   VenuePosition,
 } from "@meridian/strategies";
+import {
+  parseRunRiskMetrics,
+  runRiskMetrics,
+  serializeRunRiskMetrics,
+} from "./risk-series";
+import type { RunRiskMetrics } from "./risk-series";
 import type { ScenarioRun } from "./scenario-run";
 
 /** Keep the 50 most recent completed simulation runs in browser storage. */
 export const MAX_RUN_HISTORY = 50;
+/** Downsample stored snapshots to at most 500 points for large runs. */
+export const MAX_STORED_SNAPSHOTS = 500;
 export const RUN_HISTORY_STORAGE_KEY = "meridian.strategies.run-history.v1";
-const RUN_HISTORY_VERSION = 1;
-const DECIMAL_PATTERN = /^-?\d+(?:\.\d{1,18})?$/;
+export const RUN_HISTORY_EXPORT_FORMAT = "meridian-run-history";
+export const RUN_HISTORY_EXPORT_VERSION = 1;
+export const MAX_RUN_HISTORY_IMPORT_BYTES = 5 * 1024 * 1024;
+/** Version of the stored envelope; each record carries its own version. */
+export const RUN_HISTORY_VERSION = 1;
+/**
+ * Version 1 records stored three risk metrics measured differently from the
+ * risk panel. They are still read, with the metrics recomputed on load.
+ */
+const LEGACY_RECORD_VERSION = 1;
+export const RUN_RECORD_VERSION = 2;
 const FIXED_POINT_PATTERN = /^-?\d+(?:\.\d{1,7})?$/;
 const KNOWN_ASSETS = new Set<string>(KNOWN_ASSET_SYMBOLS);
 
-export interface RunRiskMetrics {
-  readonly maxDrawdown: string;
-  readonly sharpeRatio: string;
-  readonly valueAtRisk: string;
-}
-
 export interface RunRecord {
-  readonly version: 1;
+  readonly version: typeof RUN_RECORD_VERSION;
   readonly id: string;
   readonly createdAt: string;
   readonly scenario: Scenario;
   readonly market: ScenarioRun["market"];
   readonly result: BacktestResult;
   readonly riskMetrics: RunRiskMetrics;
+  readonly snapshotsDownsampled: boolean;
 }
 
-interface SerializedRunRecord {
+export interface SerializedRunRecord {
   readonly version: number;
   readonly id: string;
   readonly createdAt: string;
@@ -52,6 +60,38 @@ interface SerializedRunRecord {
   readonly market: unknown;
   readonly result: unknown;
   readonly riskMetrics: unknown;
+  readonly snapshotsDownsampled: boolean;
+}
+
+export interface SaveRunHistoryResult {
+  readonly records: readonly RunRecord[];
+  readonly evicted: number;
+}
+
+export interface RunHistoryExportEnvelope {
+  readonly format: typeof RUN_HISTORY_EXPORT_FORMAT;
+  readonly version: typeof RUN_HISTORY_EXPORT_VERSION;
+  readonly records: readonly SerializedRunRecord[];
+}
+
+export type RunHistoryImportErrorCode =
+  "too-large" | "invalid-json" | "invalid-format" | "unsupported-version";
+
+export class RunHistoryImportError extends Error {
+  readonly code: RunHistoryImportErrorCode;
+
+  constructor(code: RunHistoryImportErrorCode, message: string) {
+    super(message);
+    this.name = "RunHistoryImportError";
+    this.code = code;
+  }
+}
+
+export interface RunHistoryImportResult {
+  readonly records: readonly RunRecord[];
+  readonly imported: number;
+  readonly skippedInvalid: number;
+  readonly skippedDuplicate: number;
 }
 
 export interface LoadedRunHistory {
@@ -63,10 +103,6 @@ let fallbackId = 0;
 
 function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function isDecimal(value: unknown): value is string {
-  return typeof value === "string" && DECIMAL_PATTERN.test(value);
 }
 
 function isFixedPoint(value: unknown): value is string {
@@ -170,18 +206,34 @@ function hydrateSnapshots(serialized: unknown): readonly BacktestSnapshot[] {
   });
 }
 
-function deserializeRecord(value: unknown): RunRecord | null {
-  if (!isObject(value) || value.version !== RUN_HISTORY_VERSION) return null;
+function isReadableVersion(version: unknown): boolean {
+  return version === RUN_RECORD_VERSION || version === LEGACY_RECORD_VERSION;
+}
+
+export function deserializeRecord(value: unknown): RunRecord | null {
+  if (!isObject(value) || !isReadableVersion(value.version)) return null;
   if (
     typeof value.id !== "string" ||
     value.id.length === 0 ||
     typeof value.createdAt !== "string" ||
     !Number.isFinite(Date.parse(value.createdAt)) ||
     !isObject(value.result) ||
-    !isObject(value.riskMetrics) ||
     !isMarket(value.market)
   ) {
     return null;
+  }
+
+  // Records saved before the flag existed were never downsampled, so an
+  // absent flag reads as false rather than dropping the record.
+  let snapshotsDownsampled = false;
+  if (
+    value.version === RUN_RECORD_VERSION &&
+    value.snapshotsDownsampled !== undefined
+  ) {
+    if (typeof value.snapshotsDownsampled !== "boolean") {
+      return null;
+    }
+    snapshotsDownsampled = value.snapshotsDownsampled;
   }
 
   let scenario: Scenario;
@@ -201,7 +253,6 @@ function deserializeRecord(value: unknown): RunRecord | null {
   }
 
   const result = value.result;
-  const riskMetrics = value.riskMetrics;
   if (
     typeof result.strategyName !== "string" ||
     !isFixedPoint(result.initialCash) ||
@@ -209,41 +260,46 @@ function deserializeRecord(value: unknown): RunRecord | null {
     !isFixedPoint(result.strategyEquity) ||
     !isFixedPoint(result.totalInterest) ||
     !isFixedPoint(result.totalFunding) ||
-    !isFixedPoint(result.totalFees) ||
-    !isDecimal(riskMetrics.maxDrawdown) ||
-    !isDecimal(riskMetrics.sharpeRatio) ||
-    !isDecimal(riskMetrics.valueAtRisk)
+    !isFixedPoint(result.totalFees)
   ) {
     return null;
   }
 
+  const hydrated: BacktestResult = {
+    strategyName: result.strategyName,
+    initialCash: FixedPointDecimal.fromString(result.initialCash),
+    snapshots,
+    finalValue: FixedPointDecimal.fromString(result.finalValue),
+    strategyEquity: FixedPointDecimal.fromString(result.strategyEquity),
+    totalInterest: FixedPointDecimal.fromString(result.totalInterest),
+    totalFunding: FixedPointDecimal.fromString(result.totalFunding),
+    totalFees: FixedPointDecimal.fromString(result.totalFees),
+    // App scenarios configure no liquidation, so a saved run has no events.
+    liquidations: [],
+  };
+  const riskMetrics =
+    value.version === LEGACY_RECORD_VERSION
+      ? runRiskMetrics({ scenario, result: hydrated })
+      : parseRunRiskMetrics(value.riskMetrics);
+  if (riskMetrics === null || riskMetrics.step !== scenario.window.step) {
+    return null;
+  }
+
   return {
-    version: RUN_HISTORY_VERSION,
+    version: RUN_RECORD_VERSION,
     id: value.id,
     createdAt: value.createdAt,
     scenario,
     market: value.market,
-    result: {
-      strategyName: result.strategyName,
-      initialCash: FixedPointDecimal.fromString(result.initialCash),
-      snapshots,
-      finalValue: FixedPointDecimal.fromString(result.finalValue),
-      strategyEquity: FixedPointDecimal.fromString(result.strategyEquity),
-      totalInterest: FixedPointDecimal.fromString(result.totalInterest),
-      totalFunding: FixedPointDecimal.fromString(result.totalFunding),
-      totalFees: FixedPointDecimal.fromString(result.totalFees),
-    },
-    riskMetrics: {
-      maxDrawdown: riskMetrics.maxDrawdown,
-      sharpeRatio: riskMetrics.sharpeRatio,
-      valueAtRisk: riskMetrics.valueAtRisk,
-    },
+    result: hydrated,
+    riskMetrics,
+    snapshotsDownsampled,
   };
 }
 
-function serializeRecord(record: RunRecord): SerializedRunRecord {
+export function serializeRecord(record: RunRecord): SerializedRunRecord {
   return {
-    version: RUN_HISTORY_VERSION,
+    version: RUN_RECORD_VERSION,
     id: record.id,
     createdAt: record.createdAt,
     scenario: record.scenario,
@@ -258,7 +314,8 @@ function serializeRecord(record: RunRecord): SerializedRunRecord {
       totalFunding: record.result.totalFunding.toString(),
       totalFees: record.result.totalFees.toString(),
     },
-    riskMetrics: record.riskMetrics,
+    riskMetrics: serializeRunRiskMetrics(record.riskMetrics),
+    snapshotsDownsampled: record.snapshotsDownsampled,
   };
 }
 
@@ -303,7 +360,7 @@ function unsupportedStoredRecords(storage: Storage): unknown[] {
       (record) =>
         isObject(record) &&
         typeof record.version === "number" &&
-        record.version !== RUN_HISTORY_VERSION
+        !isReadableVersion(record.version)
     );
   } catch (error) {
     if (error instanceof SyntaxError) return [];
@@ -312,16 +369,32 @@ function unsupportedStoredRecords(storage: Storage): unknown[] {
 }
 
 /**
- * Stores the newest records. When the browser rejects the write for lack of
- * space, the oldest record is evicted and the write retried, so a finished run
- * never throws. The records that were actually stored are returned.
+ * Re-reads storage and merges by id before writing: the union of stored and
+ * in-memory records, minus ids deleted in this tab, newest first and capped.
+ * When the browser rejects the write for lack of space, the oldest record is
+ * evicted and the write retried, so a finished run never throws.
  */
 function persist(
   records: readonly RunRecord[],
-  storage: Storage
-): readonly RunRecord[] {
+  storage: Storage,
+  deletedIds: ReadonlySet<string> = new Set()
+): SaveRunHistoryResult {
   const preserved = unsupportedStoredRecords(storage);
-  let kept = newestFirst(records).slice(0, MAX_RUN_HISTORY);
+  const storedRecords = loadRunHistory(storage).records;
+  const byId = new Map<string, RunRecord>();
+  for (const record of storedRecords) {
+    if (!deletedIds.has(record.id)) {
+      byId.set(record.id, record);
+    }
+  }
+  for (const record of records) {
+    if (!deletedIds.has(record.id)) {
+      byId.set(record.id, record);
+    }
+  }
+
+  let kept = newestFirst(Array.from(byId.values())).slice(0, MAX_RUN_HISTORY);
+  const candidateCount = kept.length;
   for (;;) {
     try {
       storage.setItem(
@@ -331,10 +404,18 @@ function persist(
           records: [...kept.map(serializeRecord), ...preserved],
         })
       );
-      return kept;
+      return {
+        records: kept,
+        evicted: candidateCount - kept.length,
+      };
     } catch (error) {
       if (!isQuotaError(error)) throw error;
-      if (kept.length === 0) return kept;
+      if (kept.length === 0) {
+        return {
+          records: kept,
+          evicted: candidateCount,
+        };
+      }
       kept = kept.slice(0, -1);
     }
   }
@@ -378,42 +459,6 @@ export function loadRunHistory(
   return { records: recent, dropped };
 }
 
-function calculateRiskMetrics(result: BacktestResult): RunRiskMetrics {
-  const scale = 18;
-  const one = Decimal.one(scale);
-  let peak = Decimal.fromString(result.initialCash.toString(), scale);
-  const drawdowns: Decimal[] = [];
-  const returns: Decimal[] = [];
-  let previous = peak;
-
-  for (const snapshot of result.snapshots) {
-    const value = Decimal.fromString(snapshot.value.toString(), scale);
-    if (value.gt(peak)) peak = value;
-    if (peak.isPositive()) {
-      drawdowns.push(value.div(peak).sub(one));
-    }
-    if (previous.isPositive()) {
-      returns.push(value.sub(previous).div(previous));
-    }
-    previous = value;
-  }
-
-  let sharpe = Decimal.zero(scale);
-  if (returns.length >= 2) {
-    try {
-      sharpe = sharpeRatio(returns);
-    } catch (error) {
-      if (!(error instanceof RangeError)) throw error;
-    }
-  }
-  return {
-    maxDrawdown: maxDrawdown(drawdowns).toString(),
-    sharpeRatio: sharpe.toString(),
-    valueAtRisk:
-      returns.length > 0 ? valueAtRisk(returns, 0.95).toString() : "0",
-  };
-}
-
 function makeId(createdAt: string): string {
   if (typeof globalThis.crypto?.randomUUID === "function") {
     return globalThis.crypto.randomUUID();
@@ -422,26 +467,49 @@ function makeId(createdAt: string): string {
   return `run-${Date.parse(createdAt)}-${fallbackId}`;
 }
 
+function downsampleSnapshots(
+  snapshots: readonly BacktestSnapshot[],
+  maxPoints = MAX_STORED_SNAPSHOTS
+): readonly BacktestSnapshot[] {
+  if (snapshots.length <= maxPoints) return snapshots;
+  const result: BacktestSnapshot[] = [];
+  const lastIndex = snapshots.length - 1;
+  for (let i = 0; i < maxPoints; i += 1) {
+    const sourceIndex = Math.round((i * lastIndex) / (maxPoints - 1));
+    const snapshot = snapshots[sourceIndex];
+    if (snapshot) {
+      result.push(snapshot);
+    }
+  }
+  return result;
+}
+
 export function createRunRecord(
   run: ScenarioRun,
   createdAt = new Date()
 ): RunRecord {
   const timestamp = createdAt.toISOString();
+  const snapshotsDownsampled =
+    run.result.snapshots.length > MAX_STORED_SNAPSHOTS;
+  const snapshots = snapshotsDownsampled
+    ? downsampleSnapshots(run.result.snapshots)
+    : run.result.snapshots;
   return {
-    version: RUN_HISTORY_VERSION,
+    version: RUN_RECORD_VERSION,
     id: makeId(timestamp),
     createdAt: timestamp,
     scenario: run.scenario,
     market: run.market,
-    result: run.result,
-    riskMetrics: calculateRiskMetrics(run.result),
+    result: snapshotsDownsampled ? { ...run.result, snapshots } : run.result,
+    riskMetrics: runRiskMetrics(run),
+    snapshotsDownsampled,
   };
 }
 
 export function saveRunHistory(
   records: readonly RunRecord[],
   storage: Storage = window.localStorage
-): readonly RunRecord[] {
+): SaveRunHistoryResult {
   return persist(records, storage);
 }
 
@@ -452,12 +520,133 @@ export function deleteRunHistoryRecord(
 ): readonly RunRecord[] {
   return persist(
     records.filter((record) => record.id !== id),
-    storage
-  );
+    storage,
+    new Set([id])
+  ).records;
+}
+
+export function estimateRunHistoryBytes(records: readonly RunRecord[]): number {
+  return JSON.stringify({
+    version: RUN_HISTORY_VERSION,
+    records: records.map(serializeRecord),
+  }).length;
 }
 
 export function clearRunHistory(storage: Storage = window.localStorage): void {
   storage.removeItem(RUN_HISTORY_STORAGE_KEY);
+}
+
+export function serializeRunRecord(record: RunRecord): SerializedRunRecord {
+  return serializeRecord(record);
+}
+
+export function parseRunRecord(value: unknown): RunRecord | null {
+  return deserializeRecord(value);
+}
+
+export function exportRunRecords(records: readonly RunRecord[]): string {
+  const envelope: RunHistoryExportEnvelope = {
+    format: RUN_HISTORY_EXPORT_FORMAT,
+    version: RUN_HISTORY_EXPORT_VERSION,
+    records: records.map(serializeRunRecord),
+  };
+  return JSON.stringify(envelope, null, 2);
+}
+
+export function runHistoryExportFilename(now = new Date()): string {
+  return `meridian-runs-${now.toISOString().slice(0, 10)}.json`;
+}
+
+export function singleRunExportFilename(id: string): string {
+  const safeId = id.replace(/[^a-zA-Z0-9._-]/g, "_");
+  return `meridian-run-${safeId}.json`;
+}
+
+export function importRunRecords(
+  text: string,
+  existing: readonly RunRecord[],
+  storage: Storage = window.localStorage
+): RunHistoryImportResult {
+  const byteLength = new TextEncoder().encode(text).byteLength;
+  if (byteLength > MAX_RUN_HISTORY_IMPORT_BYTES) {
+    throw new RunHistoryImportError(
+      "too-large",
+      "Import file exceeds the 5 MB limit."
+    );
+  }
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch (error) {
+    if (error instanceof SyntaxError) {
+      throw new RunHistoryImportError(
+        "invalid-json",
+        "Import file is not valid JSON."
+      );
+    }
+    throw error;
+  }
+
+  if (!isObject(parsed) || parsed.format !== RUN_HISTORY_EXPORT_FORMAT) {
+    throw new RunHistoryImportError(
+      "invalid-format",
+      `Unsupported import format: expected "${RUN_HISTORY_EXPORT_FORMAT}".`
+    );
+  }
+
+  if (parsed.version !== RUN_HISTORY_EXPORT_VERSION) {
+    throw new RunHistoryImportError(
+      "unsupported-version",
+      `Unsupported import version: ${String(parsed.version)}.`
+    );
+  }
+
+  if (!Array.isArray(parsed.records)) {
+    throw new RunHistoryImportError(
+      "invalid-format",
+      "Import file is missing a records array."
+    );
+  }
+
+  const seenIds = new Set(existing.map((record) => record.id));
+  const importedRecords: RunRecord[] = [];
+  let skippedInvalid = 0;
+  let skippedDuplicate = 0;
+
+  for (const candidate of parsed.records) {
+    const record = parseRunRecord(candidate);
+    if (record === null) {
+      skippedInvalid += 1;
+      continue;
+    }
+    if (seenIds.has(record.id)) {
+      skippedDuplicate += 1;
+      continue;
+    }
+    seenIds.add(record.id);
+    importedRecords.push(record);
+  }
+
+  if (importedRecords.length === 0) {
+    return {
+      records: existing,
+      imported: 0,
+      skippedInvalid,
+      skippedDuplicate,
+    };
+  }
+
+  const { records } = saveRunHistory(
+    [...importedRecords, ...existing],
+    storage
+  );
+  return {
+    records,
+    imported: importedRecords.length,
+    skippedInvalid,
+    skippedDuplicate,
+  };
 }
 
 export function toScenarioRun(record: RunRecord): ScenarioRun {

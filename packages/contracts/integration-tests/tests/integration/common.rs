@@ -1,17 +1,14 @@
 //! Shared fixture: the real vault, real mUSDC, real Blend adapter and a
 //! controllable mock Blend pool, wired together exactly as in production.
 
-use meridian_blend_adapter::{
-    MeridianBlendAdapter, MeridianBlendAdapterClient, Positions, Request, Reserve, ReserveConfig,
-    ReserveData, RATE_SCALAR, REQUEST_SUPPLY_COLLATERAL, REQUEST_WITHDRAW_COLLATERAL,
-};
+use meridian_blend_adapter::{MeridianBlendAdapter, MeridianBlendAdapterClient, RATE_SCALAR};
+use meridian_mock_blend_pool::{MockBlendPool, MockBlendPoolClient};
 use meridian_musdc_token::{MusdcToken, MusdcTokenClient};
 use meridian_vault::{MeridianVault, MeridianVaultClient};
 use soroban_sdk::{
-    contract, contractimpl, symbol_short,
     testutils::{Address as _, Ledger as _, MockAuth, MockAuthInvoke},
     token::{StellarAssetClient, TokenClient},
-    Address, Env, IntoVal, Map, String, Symbol, Val, Vec,
+    Address, Env, IntoVal, String, Val, Vec,
 };
 
 /// One USDC in stroops (7 decimals).
@@ -23,124 +20,6 @@ pub const fn usdc(n: i128) -> i128 {
 
 /// Ledger time every fixture starts at.
 pub const START_TIME: u64 = 1_000_000;
-
-// ---------------------------------------------------------------------------
-// MockBlendPool
-// ---------------------------------------------------------------------------
-
-const M_RATE: Symbol = symbol_short!("M_RATE");
-const M_COLLAT: Symbol = symbol_short!("M_COLLAT");
-
-/// The adapter's reserve index in the mock pool.
-pub const RESERVE_INDEX: u32 = 0;
-
-/// A controllable stand-in for a Blend pool.
-///
-/// It mirrors the real pool's call shape: `submit` pulls USDC from `from` with
-/// a real `token.transfer(from, pool, amount)` (which needs `from`'s
-/// authorization, so the adapter's `authorize_as_current_contract` pre-auth is
-/// genuinely exercised), and pays withdrawals out of its own USDC balance.
-/// Yield is simulated by raising the bToken rate with `set_rate`; the test must
-/// also fund the pool with the matching USDC, see `Fixture::simulate_yield`.
-#[contract]
-pub struct MockBlendPool;
-
-#[contractimpl]
-impl MockBlendPool {
-    pub fn initialize(env: Env) {
-        env.storage().instance().set(&M_RATE, &RATE_SCALAR);
-        env.storage().instance().set(&M_COLLAT, &0_i128);
-    }
-
-    pub fn set_rate(env: Env, rate: i128) {
-        env.storage().instance().set(&M_RATE, &rate);
-    }
-
-    pub fn rate(env: Env) -> i128 {
-        env.storage().instance().get(&M_RATE).unwrap()
-    }
-
-    /// Total bTokens held as collateral.
-    pub fn collateral(env: Env) -> i128 {
-        env.storage().instance().get(&M_COLLAT).unwrap_or(0)
-    }
-
-    pub fn submit(
-        env: Env,
-        from: Address,
-        _spender: Address,
-        to: Address,
-        requests: Vec<Request>,
-    ) -> Val {
-        let rate: i128 = env.storage().instance().get(&M_RATE).unwrap();
-        let mut collateral: i128 = env.storage().instance().get(&M_COLLAT).unwrap_or(0);
-
-        for req in requests.iter() {
-            if req.request_type == REQUEST_SUPPLY_COLLATERAL {
-                TokenClient::new(&env, &req.address).transfer(
-                    &from,
-                    &env.current_contract_address(),
-                    &req.amount,
-                );
-                collateral += req.amount * RATE_SCALAR / rate;
-            } else if req.request_type == REQUEST_WITHDRAW_COLLATERAL {
-                collateral -= req.amount * RATE_SCALAR / rate;
-                TokenClient::new(&env, &req.address).transfer(
-                    &env.current_contract_address(),
-                    &to,
-                    &req.amount,
-                );
-            }
-        }
-        env.storage().instance().set(&M_COLLAT, &collateral);
-        Val::VOID.into()
-    }
-
-    pub fn get_reserve(env: Env, asset: Address) -> Reserve {
-        let rate: i128 = env.storage().instance().get(&M_RATE).unwrap();
-        Reserve {
-            asset,
-            config: ReserveConfig {
-                index: RESERVE_INDEX,
-                decimals: 7,
-                c_factor: 0,
-                l_factor: 0,
-                util: 0,
-                max_util: 0,
-                r_base: 0,
-                r_one: 0,
-                r_two: 0,
-                r_three: 0,
-                reactivity: 0,
-                supply_cap: 0,
-                enabled: true,
-            },
-            data: ReserveData {
-                d_rate: rate,
-                b_rate: rate,
-                ir_mod: 0,
-                b_supply: 0,
-                d_supply: 0,
-                backstop_credit: 0,
-                last_time: 0,
-            },
-            // Deliberately NOT RATE_SCALAR: the real reserve reports
-            // 10^decimals here, and the adapter must ignore it.
-            scalar: USDC_UNIT,
-        }
-    }
-
-    pub fn get_positions(env: Env, _address: Address) -> Positions {
-        let collateral: i128 = env.storage().instance().get(&M_COLLAT).unwrap_or(0);
-        let mut collateral_map = Map::new(&env);
-        collateral_map.set(RESERVE_INDEX, collateral);
-        Positions {
-            liabilities: Map::new(&env),
-            collateral: collateral_map,
-            supply: Map::new(&env),
-        }
-    }
-}
 
 // ---------------------------------------------------------------------------
 // Fixture

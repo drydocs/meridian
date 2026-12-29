@@ -1,119 +1,147 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 
-vi.mock("@meridian/stellar-sdk-helpers", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@meridian/stellar-sdk-helpers")>();
-  return {
-    ContractSimulationError: actual.ContractSimulationError,
-    InvalidTransactionError: actual.InvalidTransactionError,
-    MissingTrustlineError: actual.MissingTrustlineError,
-    TransactionOutcomeUnknownError: actual.TransactionOutcomeUnknownError,
-    buildDepositTx: vi.fn(async () => ({
-      xdr: "DEPOSIT_XDR",
+vi.mock("@meridian/stellar-sdk-helpers", async (importOriginal) => ({
+  ContractSimulationError: (
+    await importOriginal<typeof import("@meridian/stellar-sdk-helpers")>()
+  ).ContractSimulationError,
+  InvalidTransactionError: (
+    await importOriginal<typeof import("@meridian/stellar-sdk-helpers")>()
+  ).InvalidTransactionError,
+  MissingTrustlineError: (
+    await importOriginal<typeof import("@meridian/stellar-sdk-helpers")>()
+  ).MissingTrustlineError,
+  TransactionOutcomeUnknownError: (
+    await importOriginal<typeof import("@meridian/stellar-sdk-helpers")>()
+  ).TransactionOutcomeUnknownError,
+  InsufficientFeeError: (
+    await importOriginal<typeof import("@meridian/stellar-sdk-helpers")>()
+  ).InsufficientFeeError,
+  InsufficientXlmError: (
+    await importOriginal<typeof import("@meridian/stellar-sdk-helpers")>()
+  ).InsufficientXlmError,
+  OnChainFailureError: (
+    await importOriginal<typeof import("@meridian/stellar-sdk-helpers")>()
+  ).OnChainFailureError,
+  StaleSequenceError: (
+    await importOriginal<typeof import("@meridian/stellar-sdk-helpers")>()
+  ).StaleSequenceError,
+  TransactionExpiredError: (
+    await importOriginal<typeof import("@meridian/stellar-sdk-helpers")>()
+  ).TransactionExpiredError,
+  buildDepositTx: vi.fn(async () => ({
+    xdr: "DEPOSIT_XDR",
+    fee: "100",
+    simulationResult: "95000000",
+  })),
+  buildWithdrawTx: vi.fn(async () => ({
+    xdr: "WITHDRAW_XDR",
+    fee: "100",
+    simulationResult: "49500000",
+  })),
+  buildWithdrawAssetsTx: vi.fn(async () => ({
+    xdr: "WITHDRAW_ASSETS_XDR",
+    fee: "100",
+    simulationResult: "50000000",
+  })),
+  buildSetPausedTx: vi.fn(async () => ({ xdr: "PAUSE_XDR", fee: "100" })),
+  buildCancelMigrationTx: vi.fn(async () => ({
+    xdr: "CANCEL_XDR",
+    fee: "100",
+  })),
+  buildAddTrustlineTx: vi.fn(async () => ({ xdr: "TRUST_XDR" })),
+  submitTx: vi.fn(async () => ({ hash: "HASH" })),
+  getTxStatus: vi.fn(async (hash: string) => ({ status: "SUCCESS", hash })),
+  assertRequiredTrustlines: vi.fn(async () => undefined),
+  quoteVaultAction: vi.fn(
+    async ({
+      action,
+    }: {
+      action: "deposit" | "withdraw" | "withdraw_assets";
+    }) => ({
+      action,
+      expectedShares:
+        action === "deposit"
+          ? "9.5"
+          : action === "withdraw_assets"
+            ? "4.8"
+            : undefined,
+      expectedAssets:
+        action === "withdraw"
+          ? "4.75"
+          : action === "withdraw_assets"
+            ? "5"
+            : undefined,
       fee: "100",
-      simulationResult: "95000000",
-    })),
-    buildWithdrawTx: vi.fn(async () => ({
-      xdr: "WITHDRAW_XDR",
-      fee: "100",
-      simulationResult: "49500000",
-    })),
-    buildWithdrawAssetsTx: vi.fn(async () => ({
-      xdr: "WITHDRAW_ASSETS_XDR",
-      fee: "100",
-      simulationResult: "50000000",
-    })),
-    buildSetPausedTx: vi.fn(async () => ({ xdr: "PAUSE_XDR", fee: "100" })),
-    buildAddTrustlineTx: vi.fn(async () => ({ xdr: "TRUST_XDR" })),
-    submitTx: vi.fn(async () => ({ hash: "HASH" })),
-    assertRequiredTrustlines: vi.fn(async () => undefined),
-    quoteVaultAction: vi.fn(
-      async ({
-        action,
-      }: {
-        action: "deposit" | "withdraw" | "withdraw_assets";
-      }) => ({
-        action,
-        expectedShares:
-          action === "deposit"
-            ? "9.5"
-            : action === "withdraw_assets"
-              ? "4.8"
-              : undefined,
-        expectedAssets:
-          action === "withdraw"
-            ? "4.75"
-            : action === "withdraw_assets"
-              ? "5"
-              : undefined,
-        fee: "100",
-        ledger: 123,
-        recommendedMinimum:
-          action === "deposit"
-            ? "9.4525"
-            : action === "withdraw_assets"
-              ? "4.9999999"
-              : "4.72625",
-        ...(action === "withdraw_assets" ? { recommendedMaximum: "4.824" } : {}),
-        slippageBps: 50,
-      })
-    ),
-    KNOWN_POOLS: {
-      testnet: {
-        "meridian-usdc": {
-          id: "meridian-usdc",
-          name: "Meridian",
-          protocol: "meridian",
-          label: "USDC Vault",
-          contractId: "CAIQBVLBIUWQGE6DQUHDMZ2QWI7QP6KTCN7GP2BIZ6JZC4ES47JO4SSM",
-          assetId: "CAQCFVLOBK5GIULPNZRGATJJMIZL5BSP7X5YJVMGCPTUEPFM4AVSRCJU",
-          asset: "USDC",
-        },
-        "blend-usdc-fixed": {
-          id: "blend-usdc-fixed",
-          name: "Blend Capital",
-          protocol: "blend",
-          label: "Fixed Pool",
-          contractId: "CCEBVDYM32YNYCVNRXQKDFFPISJJCV557CDZEIRBEE4NCV4KHPQ44HGF",
-          assetId: "CAQCFVLOBK5GIULPNZRGATJJMIZL5BSP7X5YJVMGCPTUEPFM4AVSRCJU",
-          asset: "USDC",
-        },
+      ledger: 123,
+      recommendedMinimum:
+        action === "deposit"
+          ? "9.4525"
+          : action === "withdraw_assets"
+            ? "4.9999999"
+            : "4.72625",
+      ...(action === "withdraw_assets" ? { recommendedMaximum: "4.824" } : {}),
+      slippageBps: 50,
+    })
+  ),
+  KNOWN_POOLS: {
+    testnet: {
+      "meridian-usdc": {
+        id: "meridian-usdc",
+        name: "Meridian",
+        protocol: "meridian",
+        label: "USDC Vault",
+        contractId: "CAIQBVLBIUWQGE6DQUHDMZ2QWI7QP6KTCN7GP2BIZ6JZC4ES47JO4SSM",
+        assetId: "CAQCFVLOBK5GIULPNZRGATJJMIZL5BSP7X5YJVMGCPTUEPFM4AVSRCJU",
+        asset: "USDC",
       },
-      mainnet: {
-        "meridian-usdc": {
-          id: "meridian-usdc",
-          name: "Meridian",
-          protocol: "meridian",
-          label: "USDC Vault",
-          contractId: "CBRAD5MD7CCXNXRLRGTRKG4NNZKR3N643VUEBNJGWB2L6KLZDLFWMXHQ",
-          assetId: "CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75",
-          asset: "USDC",
-        },
-        "blend-usdc-fixed": {
-          id: "blend-usdc-fixed",
-          name: "Blend Capital",
-          protocol: "blend",
-          label: "Fixed Pool",
-          contractId: "CAJJZSGMMM3PD7N33TAPHGBUGTB43OC73HVIK2L2G6BNGGGYOSSYBXBD",
-          assetId: "CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75",
-          asset: "USDC",
-        },
+      "blend-usdc-fixed": {
+        id: "blend-usdc-fixed",
+        name: "Blend Capital",
+        protocol: "blend",
+        label: "Fixed Pool",
+        contractId: "CCEBVDYM32YNYCVNRXQKDFFPISJJCV557CDZEIRBEE4NCV4KHPQ44HGF",
+        assetId: "CAQCFVLOBK5GIULPNZRGATJJMIZL5BSP7X5YJVMGCPTUEPFM4AVSRCJU",
+        asset: "USDC",
       },
     },
-  };
-});
+    mainnet: {
+      "meridian-usdc": {
+        id: "meridian-usdc",
+        name: "Meridian",
+        protocol: "meridian",
+        label: "USDC Vault",
+        contractId: "CBRAD5MD7CCXNXRLRGTRKG4NNZKR3N643VUEBNJGWB2L6KLZDLFWMXHQ",
+        assetId: "CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75",
+        asset: "USDC",
+      },
+      "blend-usdc-fixed": {
+        id: "blend-usdc-fixed",
+        name: "Blend Capital",
+        protocol: "blend",
+        label: "Fixed Pool",
+        contractId: "CAJJZSGMMM3PD7N33TAPHGBUGTB43OC73HVIK2L2G6BNGGGYOSSYBXBD",
+        assetId: "CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75",
+        asset: "USDC",
+      },
+    },
+  },
+}));
 
 vi.mock("./position-tracking", () => ({
   trackPositionHistoryUser: vi.fn(async () => undefined),
 }));
 
 import {
+  INTERNAL_CONTRACT_ERRORS,
   handleDepositRequest,
   handleWithdrawRequest,
   handleWithdrawAssetsRequest,
   handleAddTrustlineRequest,
   handleSetPausedRequest,
+  handleCancelMigrationRequest,
   handleSubmitRequest,
   handleQuoteRequest,
+  handleTxStatusRequest,
 } from "./tx";
 import {
   buildDepositTx,
@@ -121,13 +149,20 @@ import {
   buildWithdrawAssetsTx,
   buildAddTrustlineTx,
   buildSetPausedTx,
+  buildCancelMigrationTx,
   submitTx,
+  getTxStatus,
   ContractSimulationError,
   assertRequiredTrustlines,
   InvalidTransactionError,
   MissingTrustlineError,
   quoteVaultAction,
   TransactionOutcomeUnknownError,
+  TransactionExpiredError,
+  StaleSequenceError,
+  InsufficientFeeError,
+  InsufficientXlmError,
+  OnChainFailureError,
 } from "@meridian/stellar-sdk-helpers";
 import { trackPositionHistoryUser } from "./position-tracking";
 import { createInMemoryIdempotencyStore } from "./idempotency";
@@ -136,7 +171,11 @@ const PUBKEY = "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5";
 
 const USER_FIXABLE_MESSAGES: Record<number, string> = {
   3: "Deposits are currently paused. Try again later.",
+  4: "Enter an amount greater than zero.",
+  5: "This deposit is too small to receive any shares. Deposit a larger amount.",
+  6: "The vault has no shares to withdraw against.",
   7: "Insufficient shares for this withdrawal.",
+  8: "This withdrawal is too small to return any USDC. Withdraw a larger amount.",
   15: "Withdrawal returned less USDC than your minimum. Adjust slippage and retry.",
   18: "Slippage tolerance exceeded. Adjust slippage and retry.",
   31: "That USDC amount needs more shares than your maximum allows. Try a smaller amount or retry.",
@@ -162,7 +201,11 @@ describe.each([
     [18, 400, USER_FIXABLE_MESSAGES[18]],
     [15, 400, USER_FIXABLE_MESSAGES[15]],
     [3, 400, USER_FIXABLE_MESSAGES[3]],
+    [4, 400, USER_FIXABLE_MESSAGES[4]],
+    [5, 400, USER_FIXABLE_MESSAGES[5]],
+    [6, 400, USER_FIXABLE_MESSAGES[6]],
     [7, 400, USER_FIXABLE_MESSAGES[7]],
+    [8, 400, USER_FIXABLE_MESSAGES[8]],
     [
       17,
       500,
@@ -193,6 +236,27 @@ describe.each([
         expect(result.body).toEqual({ error: FALLBACK_MESSAGES[action] });
       }
       expect(result.error).toBe(err);
+    }
+  );
+
+  it.each([...INTERNAL_CONTRACT_ERRORS])(
+    "keeps contract error %i on the HTTP 500 fallback",
+    async (code) => {
+      vi.mocked(builder).mockRejectedValueOnce(
+        new ContractSimulationError(
+          code,
+          `HostError: Error(Contract, #${code})`
+        )
+      );
+      const result = await handler({
+        walletAddress: PUBKEY,
+        vaultId: "meridian-usdc",
+        amount: "10",
+        shares: "5",
+        riskAcknowledged: true,
+      });
+      expect(result.status).toBe(500);
+      expect(result.body).toEqual({ error: FALLBACK_MESSAGES[action] });
     }
   );
 
@@ -495,7 +559,10 @@ describe("handleWithdrawAssetsRequest", () => {
 
   it.each([
     [31, USER_FIXABLE_MESSAGES[31]],
+    [4, USER_FIXABLE_MESSAGES[4]],
+    [6, USER_FIXABLE_MESSAGES[6]],
     [7, USER_FIXABLE_MESSAGES[7]],
+    [8, USER_FIXABLE_MESSAGES[8]],
     [41, USER_FIXABLE_MESSAGES[41]],
   ] as const)(
     "maps contract error %i from the builder to HTTP 400",
@@ -692,6 +759,46 @@ describe("handleSetPausedRequest", () => {
   });
 });
 
+describe("handleCancelMigrationRequest", () => {
+  it.each([
+    ["an empty body", {}],
+    ["a missing vault", { walletAddress: PUBKEY }],
+    ["an invalid wallet address", { walletAddress: "nope", vaultId: "v" }],
+  ])("returns 400 for %s", async (_label, body) => {
+    const result = await handleCancelMigrationRequest(body);
+    expect(result.status).toBe(400);
+    expect(buildCancelMigrationTx).not.toHaveBeenCalled();
+  });
+
+  it("builds the unsigned cancel transaction", async () => {
+    const result = await handleCancelMigrationRequest({
+      walletAddress: PUBKEY,
+      vaultId: "meridian-usdc",
+    });
+    expect(result.status).toBe(200);
+    expect(result.body).toEqual({ xdr: "CANCEL_XDR", fee: "100" });
+    expect(buildCancelMigrationTx).toHaveBeenCalledWith(
+      "meridian-usdc",
+      PUBKEY,
+      expect.anything()
+    );
+  });
+
+  it("hides builder errors from the caller while retaining them for logging", async () => {
+    const err = new Error("vault lookup failed");
+    vi.mocked(buildCancelMigrationTx).mockRejectedValueOnce(err);
+    const result = await handleCancelMigrationRequest({
+      walletAddress: PUBKEY,
+      vaultId: "meridian-usdc",
+    });
+    expect(result.status).toBe(500);
+    expect(result.body).toEqual({
+      error: "Failed to build cancel migration transaction",
+    });
+    expect(result.error).toBe(err);
+  });
+});
+
 describe("handleSubmitRequest", () => {
   it("returns 400 without an xdr", async () => {
     const result = await handleSubmitRequest({});
@@ -776,6 +883,37 @@ describe("handleSubmitRequest", () => {
     const result = await handleSubmitRequest({ xdr: "SIGNED" });
     expect(result.status).toBe(400);
     expect(result.body).toEqual({ error: USER_FIXABLE_MESSAGES[18] });
+  });
+
+  // error class -> HTTP status -> API code; never the generic message
+  it.each([
+    [new TransactionExpiredError(), 409, "TX_EXPIRED"],
+    [new StaleSequenceError(), 409, "TX_STALE"],
+    [new InsufficientFeeError(), 409, "TX_FEE_TOO_LOW"],
+    [new InsufficientXlmError(), 400, "TX_NO_XLM"],
+    [
+      new OnChainFailureError("HASH", "invokeHostFunctionTrapped"),
+      422,
+      "TX_FAILED",
+    ],
+  ] as const)("maps %s to %i %s", async (err, status, code) => {
+    vi.mocked(submitTx).mockRejectedValueOnce(err);
+    const result = await handleSubmitRequest({ xdr: "SIGNED" });
+    expect(result.status).toBe(status);
+    expect(result.body).toMatchObject({ code });
+    expect(result.body).not.toEqual({ error: "Failed to submit transaction" });
+    expect(result.error).toBe(err);
+  });
+
+  it("returns the result code for a failed transaction", async () => {
+    vi.mocked(submitTx).mockRejectedValueOnce(
+      new OnChainFailureError("HASH", "invokeHostFunctionTrapped")
+    );
+    const result = await handleSubmitRequest({ xdr: "SIGNED" });
+    expect(result.body).toMatchObject({
+      code: "TX_FAILED",
+      resultCode: "invokeHostFunctionTrapped",
+    });
   });
 
   it("answers 400 when the signed envelope cannot be parsed", async () => {
@@ -1003,5 +1141,43 @@ describe("Idempotency-Key handling", () => {
     await handleDepositRequest(depositBody);
     await handleDepositRequest(depositBody);
     expect(buildDepositTx).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("handleTxStatusRequest", () => {
+  const VALID_HASH = "a".repeat(64);
+
+  it.each(["", "abc", "g".repeat(64), "a".repeat(63), "a".repeat(65), null])(
+    "returns 400 for an invalid transaction hash: %s",
+    async (badHash) => {
+      const result = await handleTxStatusRequest(badHash);
+      expect(result.status).toBe(400);
+      expect(getTxStatus).not.toHaveBeenCalled();
+    }
+  );
+
+  it.each(["SUCCESS", "FAILED", "NOT_FOUND"] as const)(
+    "normalizes hash and returns %s from Soroban RPC",
+    async (rpcStatus) => {
+      vi.mocked(getTxStatus).mockResolvedValueOnce({
+        status: rpcStatus,
+        hash: VALID_HASH,
+      });
+
+      const result = await handleTxStatusRequest(VALID_HASH.toUpperCase());
+
+      expect(result.status).toBe(200);
+      expect(result.body).toEqual({ status: rpcStatus, hash: VALID_HASH });
+      expect(getTxStatus).toHaveBeenCalledWith(VALID_HASH, expect.any(Object));
+    }
+  );
+
+  it("returns 500 when Soroban RPC lookup fails", async () => {
+    vi.mocked(getTxStatus).mockRejectedValueOnce(new Error("RPC down"));
+
+    const result = await handleTxStatusRequest(VALID_HASH);
+
+    expect(result.status).toBe(500);
+    expect(result.error).toBeInstanceOf(Error);
   });
 });
