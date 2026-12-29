@@ -18,6 +18,7 @@ describe("network selection", () => {
     const mod = await import("./constants");
     expect(mod.APP_NETWORK.network).toBe("mainnet");
     expect(mod.APP_ADDRESSES).toBe(mod.CONTRACT_ADDRESSES.mainnet);
+    expect(mod.APP_VAULTS).toBe(mod.VAULT_REGISTRY.mainnet);
   });
 
   it("selects testnet when STELLAR_NETWORK is testnet", async () => {
@@ -26,6 +27,7 @@ describe("network selection", () => {
     const mod = await import("./constants");
     expect(mod.APP_NETWORK.network).toBe("testnet");
     expect(mod.APP_ADDRESSES.defindex.vault).toBe(TESTNET_DEFINDEX_VAULT);
+    expect(mod.APP_VAULTS).toBe(mod.VAULT_REGISTRY.testnet);
   });
 });
 

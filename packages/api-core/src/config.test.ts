@@ -54,17 +54,17 @@ describe("handleGetConfig", () => {
     expect(result.status).toBe(200);
     expect(result.error).toBeUndefined();
     expect(helpers.fetchCoordinatorState).toHaveBeenCalledWith({
-      contractId: shared.CONTRACT_ADDRESSES.mainnet.vault,
+      contractId: shared.VAULT_REGISTRY.mainnet.USDC!.vault,
       network: shared.STELLAR_NETWORKS.mainnet,
     });
     expect(result.body).toEqual({
       network: shared.STELLAR_NETWORKS.mainnet.network,
       passphrase: shared.STELLAR_NETWORKS.mainnet.passphrase,
       contracts: {
-        vault: shared.CONTRACT_ADDRESSES.mainnet.vault,
-        usdc: shared.CONTRACT_ADDRESSES.mainnet.usdc,
-        musdc: shared.CONTRACT_ADDRESSES.mainnet.musdc,
-        eurc: shared.CONTRACT_ADDRESSES.mainnet.eurc,
+        vault: shared.VAULT_REGISTRY.mainnet.USDC!.vault,
+        usdc: shared.CONTRACT_ADDRESSES.mainnet.assets.usdc,
+        musdc: shared.VAULT_REGISTRY.mainnet.USDC!.shareToken,
+        eurc: shared.CONTRACT_ADDRESSES.mainnet.assets.eurc,
         blendPool: shared.CONTRACT_ADDRESSES.mainnet.blend.pool,
         defindexVault: null,
         defindexFactory: null,
@@ -98,10 +98,10 @@ describe("handleGetConfig", () => {
       network: "testnet",
       passphrase: shared.STELLAR_NETWORKS.testnet.passphrase,
       contracts: {
-        vault: shared.CONTRACT_ADDRESSES.testnet.vault,
-        usdc: shared.CONTRACT_ADDRESSES.testnet.usdc,
-        musdc: shared.CONTRACT_ADDRESSES.testnet.musdc,
-        eurc: shared.CONTRACT_ADDRESSES.testnet.eurc,
+        vault: shared.VAULT_REGISTRY.testnet.USDC!.vault,
+        usdc: shared.CONTRACT_ADDRESSES.testnet.assets.usdc,
+        musdc: shared.VAULT_REGISTRY.testnet.USDC!.shareToken,
+        eurc: shared.CONTRACT_ADDRESSES.testnet.assets.eurc,
         blendPool: shared.CONTRACT_ADDRESSES.testnet.blend.pool,
         defindexVault: shared.CONTRACT_ADDRESSES.testnet.defindex.vault,
         defindexFactory: shared.CONTRACT_ADDRESSES.testnet.defindex.factory,
@@ -163,10 +163,7 @@ describe("handleGetConfig", () => {
       const actual = await importOriginal<typeof import("@meridian/shared")>();
       return {
         ...actual,
-        APP_ADDRESSES: {
-          ...actual.APP_ADDRESSES,
-          vault: "",
-        },
+        APP_VAULTS: {},
       };
     });
 

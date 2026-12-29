@@ -1,4 +1,27 @@
 import { APP_NETWORK } from "@meridian/shared";
+import {
+  PING_TIMEOUT_MS,
+  WALLET_TIMEOUTS,
+  WalletCancelledError,
+  WalletTimeoutError,
+  withWalletDeadline,
+  type WalletAdapter,
+  type WalletCallOptions,
+  type WalletOperation,
+} from "./walletErrors";
+import { isWalletConnectConfigured } from "./walletconnect/client";
+import { WalletConnectWallet } from "./walletconnect/adapter";
+
+export {
+  PING_TIMEOUT_MS,
+  WALLET_TIMEOUTS,
+  WalletCancelledError,
+  WalletTimeoutError,
+  withWalletDeadline,
+  type WalletAdapter,
+  type WalletCallOptions,
+  type WalletOperation,
+};
 
 // Closing the Albedo popup does not reject the request the way a genuine
 // failure does: @albedo-link/intent's transportCloseHandler() resolves every
@@ -162,122 +185,6 @@ async function withMockWallet<T>(
   const mock = mockWallet();
   if (mock) return mocked(mock);
   return real();
-}
-
-/** The wallet interactions that can hang and therefore need a deadline. */
-export type WalletOperation = "install" | "authorize" | "connect" | "sign";
-
-/**
- * Default deadline per operation. A wallet popup that is blocked or hidden
- * behind the browser never resolves its promise, so these bounds are what
- * guarantee the UI leaves its pending state. `sign` is longer than `connect`
- * because the user may need time to review the transaction in their wallet.
- */
-export const WALLET_TIMEOUTS: Record<WalletOperation, number> = {
-  install: 5_000,
-  authorize: 10_000,
-  connect: 90_000,
-  sign: 120_000,
-};
-
-export interface WalletCallOptions {
-  /** Aborts the call, rejecting with {@link WalletCancelledError}. */
-  signal?: AbortSignal;
-  /** Overrides {@link WALLET_TIMEOUTS} for this call. */
-  timeoutMs?: number;
-}
-
-/** Typed timeout so callers can distinguish "slow wallet" from a real error. */
-export class WalletTimeoutError extends Error {
-  readonly code = "WALLET_TIMEOUT";
-  constructor(
-    readonly operation: WalletOperation,
-    readonly timeoutMs: number
-  ) {
-    super(`Wallet ${operation} timed out after ${timeoutMs}ms`);
-    this.name = "WalletTimeoutError";
-  }
-}
-
-/** Thrown when the caller aborts an in-flight wallet call. */
-export class WalletCancelledError extends Error {
-  readonly code = "WALLET_CANCELLED";
-  constructor(readonly operation: WalletOperation) {
-    super(`Wallet ${operation} cancelled`);
-    this.name = "WalletCancelledError";
-  }
-}
-
-/**
- * Races `task` against a timeout and an optional AbortSignal. Whichever
- * settles first wins; the underlying wallet promise may keep running (the
- * SDKs expose no cancellation API), but its eventual result is ignored.
- */
-function withWalletDeadline<T>(
-  operation: WalletOperation,
-  task: () => T | Promise<T>,
-  options: WalletCallOptions = {}
-): Promise<T> {
-  const timeoutMs = options.timeoutMs ?? WALLET_TIMEOUTS[operation];
-  const { signal } = options;
-
-  if (signal?.aborted) {
-    return Promise.reject(new WalletCancelledError(operation));
-  }
-
-  return new Promise<T>((resolve, reject) => {
-    let settled = false;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-
-    function settle(action: () => void) {
-      if (settled) return;
-      settled = true;
-      if (timer !== undefined) clearTimeout(timer);
-      signal?.removeEventListener("abort", onAbort);
-      action();
-    }
-
-    function onAbort() {
-      settle(() => reject(new WalletCancelledError(operation)));
-    }
-
-    timer = setTimeout(() => {
-      settle(() => reject(new WalletTimeoutError(operation, timeoutMs)));
-    }, timeoutMs);
-    signal?.addEventListener("abort", onAbort, { once: true });
-
-    // Promise.resolve().then(task) catches a synchronous throw from `task`
-    // as well as an async rejection, so the promise always settles.
-    Promise.resolve()
-      .then(task)
-      .then(
-        (value) => settle(() => resolve(value)),
-        (err) => settle(() => reject(err))
-      );
-  });
-}
-
-/**
- * Common interface every supported wallet implements. Call sites depend on
- * this, not on any wallet-specific API, so adding a wallet means adding an
- * implementation and selecting it below, not touching callers.
- */
-export interface WalletAdapter {
-  isInstalled(options?: WalletCallOptions): Promise<boolean>;
-  // Whether the user has granted this site access. False if the wallet is
-  // absent or the site permission was revoked.
-  isAuthorized(options?: WalletCallOptions): Promise<boolean>;
-  connect(options?: WalletCallOptions): Promise<string>;
-  sign(
-    xdr: string,
-    networkPassphrase: string,
-    options?: WalletCallOptions
-  ): Promise<string>;
-  getAddress?(): Promise<string | null>;
-  getNetwork?(): Promise<string | null>;
-  signMessage?(message: string): Promise<string>;
-  /** Ends the wallet session. Resolves when done or when unsupported. */
-  disconnect?(): Promise<void>;
 }
 
 class FreighterWallet implements WalletAdapter {
@@ -742,80 +649,6 @@ export class AlbedoWallet implements WalletAdapter {
 }
 
 // ---------------------------------------------------------------------------
-// WalletConnect adapter (#1597)
-// ---------------------------------------------------------------------------
-
-// Dynamically imported so the WalletConnect SDK bundle is excluded from the
-// initial chunk. All imports are deferred inside each async method.
-export class WalletConnectWallet implements WalletAdapter {
-  // WalletConnect is protocol-based: there is nothing to "install" on the
-  // user's device. isInstalled always returns true so the picker never
-  // shows an "install" prompt for this wallet.
-  async isInstalled(): Promise<boolean> {
-    return true;
-  }
-
-  async isAuthorized(): Promise<boolean> {
-    const { isAuthorized: wc } = await import("./walletconnect/client");
-    return wc();
-  }
-
-  async connect(): Promise<string> {
-    const { connect: wc } = await import("./walletconnect/client");
-    return wc();
-  }
-
-  async sign(
-    xdr: string,
-    networkPassphrase: string,
-    options: WalletCallOptions = {}
-  ): Promise<string> {
-    return withWalletDeadline(
-      "sign",
-      async () => {
-        const { getSignClient, getStoredTopic } =
-          await import("./walletconnect/client");
-        const topic = getStoredTopic();
-        if (!topic) throw new Error("No active WalletConnect session");
-        const client = await getSignClient();
-        const result = await client.request<string>({
-          topic,
-          chainId:
-            networkPassphrase ===
-            "Public Global Stellar Network ; September 2015"
-              ? "stellar:pubnet"
-              : "stellar:testnet",
-          request: {
-            method: "stellar_signXDR",
-            params: { xdr },
-          },
-        });
-        if (typeof result !== "string" || !result) {
-          throw new Error("WalletConnect signing returned no XDR");
-        }
-        return result;
-      },
-      options
-    );
-  }
-
-  async getAddress(): Promise<string | null> {
-    const { getAddress: wc } = await import("./walletconnect/client");
-    return wc();
-  }
-
-  async getNetwork(): Promise<string | null> {
-    const { getNetwork: wc } = await import("./walletconnect/client");
-    return wc();
-  }
-
-  async disconnect(): Promise<void> {
-    const { disconnect: wc } = await import("./walletconnect/client");
-    return wc();
-  }
-}
-
-// ---------------------------------------------------------------------------
 // Wallet registry (#611)
 // ---------------------------------------------------------------------------
 
@@ -853,16 +686,22 @@ export const WALLETS: WalletMeta[] = [
     installUrl: "https://xbull.app",
     adapter: new XBullWallet(),
   },
+  // Listed only when a WalletConnect project ID is configured (or the e2e
+  // mock client is injected), so a build without one never offers a mobile
+  // wallet option that cannot connect.
+  ...(isWalletConnectConfigured()
+    ? [
+        {
+          id: "walletconnect" as const,
+          name: "Mobile wallet",
+          installUrl: "https://walletconnect.com",
+          adapter: new WalletConnectWallet(),
+        },
+      ]
+    : []),
   // AlbedoWallet is implemented and tested but deliberately not wired in
   // here yet: wallet-picker UI exposure is out of scope for the PR that
   // added it (#674), gated on #611 landing separately.
-  {
-    id: "walletconnect",
-    name: "WalletConnect",
-    // WalletConnect is protocol-based; no extension to install.
-    installUrl: "https://walletconnect.com",
-    adapter: new WalletConnectWallet(),
-  },
 ];
 
 const DEFAULT_WALLET_ID: WalletId = "freighter";
@@ -882,6 +721,18 @@ export function getSelectedWalletId(): WalletId {
 export function setSelectedWalletId(id: WalletId): void {
   if (typeof window === "undefined") return;
   window.localStorage.setItem(SELECTED_WALLET_STORAGE_KEY, id);
+}
+
+const WALLETCONNECT_SESSION_TOPIC_STORAGE_KEY = "meridian-wc-session-topic";
+
+/** Returns the stored WalletConnect v2 session topic, if any. */
+export function getWalletConnectSessionTopic(): string | null {
+  if (typeof window === "undefined") return null;
+  try {
+    return window.localStorage.getItem(WALLETCONNECT_SESSION_TOPIC_STORAGE_KEY);
+  } catch {
+    return null;
+  }
 }
 
 // A general usage acknowledgement (#720), shown before any wallet is
@@ -940,9 +791,6 @@ export const wallet: WalletAdapter = {
       );
     return adapter.signMessage(message);
   },
-  disconnect: () => {
-    const adapter = getWalletAdapter(getSelectedWalletId());
-    if (!adapter.disconnect) return Promise.resolve();
-    return adapter.disconnect();
-  },
+  disconnect: () =>
+    getWalletAdapter(getSelectedWalletId()).disconnect?.() ?? Promise.resolve(),
 };

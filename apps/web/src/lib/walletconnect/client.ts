@@ -26,7 +26,7 @@ export const STELLAR_CHAIN_TESTNET = "stellar:testnet";
 // Signing method defined by the Stellar WalletConnect CAIPs.
 export const STELLAR_SIGN_METHOD = "stellar_signXDR";
 
-const WC_TOPIC_KEY = "meridian-wc-topic";
+export const WC_TOPIC_KEY = "meridian-wc-topic";
 
 // Project ID registered at https://cloud.walletconnect.com.
 // Injected at build time via Vite; falls back to an empty string so the
@@ -132,7 +132,7 @@ export async function getActiveSession(): Promise<SessionTypes.Struct | null> {
 }
 
 // ---------------------------------------------------------------------------
-// isAuthorized / getAddress / getNetwork (passive — no request to wallet)
+// isAuthorized / getAddress / getNetwork (passive, no request to wallet)
 // ---------------------------------------------------------------------------
 
 /**
@@ -188,7 +188,7 @@ export async function getNetwork(): Promise<"mainnet" | "testnet" | null> {
   // Fall back to parsing the first account's chain prefix.
   for (const account of namespace.accounts) {
     const parts = account.split(":");
-    // "stellar:pubnet:address" → parts[0]="stellar", parts[1]="pubnet"
+    // "stellar:pubnet:address" gives parts[0]="stellar" and parts[1]="pubnet"
     const chain = parts.slice(0, 2).join(":");
     const network = networkForChainId(chain);
     if (network) return network;
@@ -314,4 +314,9 @@ export async function disconnect(): Promise<void> {
     // A failed disconnect still leaves the stored topic cleared above.
     // The wallet will time out the session on its own.
   }
+}
+
+/** True when a WalletConnect project ID is configured for this build. */
+export function isWalletConnectConfigured(): boolean {
+  return typeof PROJECT_ID === "string" && PROJECT_ID.trim().length > 0;
 }

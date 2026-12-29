@@ -43,9 +43,6 @@ beforeEach(() => {
   useWalletStore.setState({
     publicKey: null,
     connected: false,
-    // Use APP_NETWORK.network so the reset matches the store's actual default
-    // and doesn't mask regressions if the build network changes (#851).
-    network: APP_NETWORK.network,
     walletNetwork: null,
   });
   vi.clearAllMocks();
@@ -234,7 +231,7 @@ describe("useWalletStore", () => {
       });
     });
 
-    it("updates store, shows toast, and invalidates queries on network switch", async () => {
+    it("records walletNetwork without adopting it, showing a toast, or invalidating queries (#1572)", async () => {
       const NEW_NETWORK =
         APP_NETWORK.network === "mainnet" ? "testnet" : "mainnet";
       const pushMock = vi.fn();
@@ -245,7 +242,6 @@ describe("useWalletStore", () => {
       useWalletStore.setState({
         publicKey: KEY,
         connected: true,
-        network: APP_NETWORK.network,
       });
       vi.mocked(wallet.isAuthorized).mockResolvedValue(true);
       vi.mocked(wallet.getAddress!).mockResolvedValue(KEY);
@@ -253,14 +249,10 @@ describe("useWalletStore", () => {
 
       await useWalletStore.getState().revalidate();
 
-      expect(useWalletStore.getState().network).toBe(NEW_NETWORK);
-      expect(pushMock).toHaveBeenCalledWith(
-        "info",
-        expect.stringContaining("switched")
-      );
-      expect(queryClient.invalidateQueries).toHaveBeenCalledWith({
-        queryKey: ["positions"],
-      });
+      expect(useWalletStore.getState().walletNetwork).toBe(NEW_NETWORK);
+      expect("network" in useWalletStore.getState()).toBe(false);
+      expect(pushMock).not.toHaveBeenCalled();
+      expect(queryClient.invalidateQueries).not.toHaveBeenCalled();
     });
 
     it("makes no changes and shows no toast on unchanged focus", async () => {
@@ -272,7 +264,6 @@ describe("useWalletStore", () => {
       useWalletStore.setState({
         publicKey: KEY,
         connected: true,
-        network: APP_NETWORK.network,
       });
       vi.mocked(wallet.isAuthorized).mockResolvedValue(true);
       vi.mocked(wallet.getAddress!).mockResolvedValue(KEY);
@@ -281,7 +272,7 @@ describe("useWalletStore", () => {
       await useWalletStore.getState().revalidate();
 
       expect(useWalletStore.getState().publicKey).toBe(KEY);
-      expect(useWalletStore.getState().network).toBe(APP_NETWORK.network);
+      expect(useWalletStore.getState().walletNetwork).toBe(APP_NETWORK.network);
       expect(pushMock).not.toHaveBeenCalled();
       expect(queryClient.invalidateQueries).not.toHaveBeenCalled();
     });
@@ -374,7 +365,6 @@ describe("useWalletStore", () => {
       useWalletStore.setState({
         publicKey: KEY,
         connected: true,
-        network: APP_NETWORK.network,
       });
       const pending = useWalletStore.getState().revalidate();
 
@@ -384,10 +374,10 @@ describe("useWalletStore", () => {
       resolveNetwork(NEW_NETWORK);
       await pending;
 
-      // Network must remain unchanged, no toast, no query invalidation
+      // Wallet remains disconnected, no toast, no query invalidation
       expect(useWalletStore.getState().publicKey).toBeNull();
       expect(useWalletStore.getState().connected).toBe(false);
-      expect(useWalletStore.getState().network).toBe(APP_NETWORK.network);
+      expect(useWalletStore.getState().walletNetwork).toBeNull();
       expect(pushMock).not.toHaveBeenCalled();
       expect(queryClient.invalidateQueries).not.toHaveBeenCalled();
     });
@@ -401,7 +391,6 @@ describe("useWalletStore", () => {
       useWalletStore.setState({
         publicKey: KEY,
         connected: true,
-        network: APP_NETWORK.network,
       });
       vi.mocked(wallet.isAuthorized).mockResolvedValue(true);
       vi.mocked(wallet.getAddress!).mockResolvedValue(null);
@@ -410,9 +399,24 @@ describe("useWalletStore", () => {
       await useWalletStore.getState().revalidate();
 
       expect(useWalletStore.getState().publicKey).toBe(KEY);
-      expect(useWalletStore.getState().network).toBe(APP_NETWORK.network);
+      expect(useWalletStore.getState().walletNetwork).toBeNull();
       expect(pushMock).not.toHaveBeenCalled();
       expect(queryClient.invalidateQueries).not.toHaveBeenCalled();
+    });
+
+    it("migrates a persisted v1 store by discarding the legacy network field (#1572)", async () => {
+      const otherNetwork =
+        APP_NETWORK.network === "mainnet" ? "testnet" : "mainnet";
+      localStorage.setItem(
+        "meridian-wallet",
+        JSON.stringify({
+          state: { publicKey: KEY, network: otherNetwork },
+          version: 1,
+        })
+      );
+      await useWalletStore.persist.rehydrate();
+      expect(useWalletStore.getState().publicKey).toBe(KEY);
+      expect("network" in useWalletStore.getState()).toBe(false);
     });
   });
 });

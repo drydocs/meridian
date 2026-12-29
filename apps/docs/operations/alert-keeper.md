@@ -57,6 +57,9 @@ channel.
 | `adapter`   | `adapter switched to`                    | Shortened new adapter address and ledger sequence.                  |
 | `migrate`   | `migrated adapter from`                  | Shortened old and new adapter addresses and ledger sequence.        |
 | `mig_begin` | `migration cooldown started for`         | Shortened target adapter, ledger, and `earliest completion ledger`. |
+| `mig_canc`  | `migration to ... cancelled`             | Shortened cancelled target adapter and ledger sequence.             |
+| `rescue`    | `tokens rescued:`                        | Amount, shortened token address, shortened recipient, and ledger.   |
+| `cap`       | `total deposit cap set to`               | New deposit cap (in stroops, `0` for uncapped) and ledger sequence. |
 
 ### Payload Examples
 
@@ -105,6 +108,33 @@ PAUSED`.
 {
   "text": "[meridian] meridian-usdc: migration cooldown started for CABAEAQC...FNSZ at ledger 300 (earliest completion ledger 17380)",
   "content": "[meridian] meridian-usdc: migration cooldown started for CABAEAQC...FNSZ at ledger 300 (earliest completion ledger 17380)"
+}
+```
+
+#### `mig_canc`
+
+```json
+{
+  "text": "[meridian] meridian-usdc: migration to CABAEAQC...FNSZ cancelled at ledger 300",
+  "content": "[meridian] meridian-usdc: migration to CABAEAQC...FNSZ cancelled at ledger 300"
+}
+```
+
+#### `rescue`
+
+```json
+{
+  "text": "[meridian] meridian-usdc: tokens rescued: 50000000 of CAAQCAIB...C526 sent to GC7MCAT5...OUIN at ledger 300",
+  "content": "[meridian] meridian-usdc: tokens rescued: 50000000 of CAAQCAIB...C526 sent to GC7MCAT5...OUIN at ledger 300"
+}
+```
+
+#### `cap`
+
+```json
+{
+  "text": "[meridian] meridian-usdc: total deposit cap set to 1000000000000 at ledger 300",
+  "content": "[meridian] meridian-usdc: total deposit cap set to 1000000000000 at ledger 300"
 }
 ```
 
@@ -194,8 +224,8 @@ To rotate the webhook shared secret (`MERIDIAN_ALERT_WEBHOOK_SECRET`) without dr
 
 ## Which Events Alert
 
-Only `paused`, `transfer`, `adapter`, `migrate`, and `mig_begin` trigger an
-alert.
+Only `paused`, `transfer`, `adapter`, `migrate`, `mig_begin`, `mig_canc`,
+`rescue`, and `cap` trigger an alert.
 `accept_admin` is deliberately excluded: it is the second half of an
 already-alerted `transfer_admin` nomination, not a new risk on its own.
 
