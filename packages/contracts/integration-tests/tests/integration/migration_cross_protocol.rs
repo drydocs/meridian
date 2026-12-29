@@ -7,11 +7,14 @@ use meridian_vault::{ContractError, MIN_LEDGER_GAP};
 use soroban_sdk::{testutils::Address as _, Address};
 
 fn run_migration(f: &Fixture, target: &soroban_sdk::Address, max_slippage_bps: u32) {
-    f.authorize_admin("begin_migration", (target.clone(),));
-    f.vault.begin_migration(target);
+    f.authorize_admin("begin_migration", (f.admin.clone(), target.clone()));
+    f.vault.begin_migration(&f.admin, target);
     f.advance_ledgers(MIN_LEDGER_GAP);
-    f.authorize_admin("migrate_adapter", (target.clone(), max_slippage_bps));
-    f.vault.migrate_adapter(target, &max_slippage_bps);
+    f.authorize_admin(
+        "migrate_adapter",
+        (f.admin.clone(), target.clone(), max_slippage_bps),
+    );
+    f.vault.migrate_adapter(&f.admin, target, &max_slippage_bps);
 }
 
 #[test]
@@ -133,14 +136,21 @@ fn migration_value_drift_triggered_through_defindex_mock() {
     // Simulate 10% deposit slippage on the DeFindex target (90% fill).
     dfx.defindex_vault().set_fill_bps(&9_000);
 
-    f.authorize_admin("begin_migration", (dfx.adapter_address().clone(),));
-    f.vault.begin_migration(dfx.adapter_address());
+    f.authorize_admin(
+        "begin_migration",
+        (f.admin.clone(), dfx.adapter_address().clone()),
+    );
+    f.vault.begin_migration(&f.admin, dfx.adapter_address());
     f.advance_ledgers(MIN_LEDGER_GAP);
 
     // 50 bps max slippage cannot absorb a 10% value drop.
-    f.authorize_admin("migrate_adapter", (dfx.adapter_address().clone(), 50_u32));
+    f.authorize_admin(
+        "migrate_adapter",
+        (f.admin.clone(), dfx.adapter_address().clone(), 50_u32),
+    );
     assert_eq!(
-        f.vault.try_migrate_adapter(dfx.adapter_address(), &50),
+        f.vault
+            .try_migrate_adapter(&f.admin, dfx.adapter_address(), &50),
         Err(Ok(ContractError::MigrationValueDrift))
     );
 
@@ -162,8 +172,11 @@ fn migration_stability_drift_triggered_through_defindex_mock() {
     dfx.defindex_vault()
         .set_shares(dfx.adapter_address(), &usdc(100));
 
-    f.authorize_admin("begin_migration", (dfx.adapter_address().clone(),));
-    f.vault.begin_migration(dfx.adapter_address());
+    f.authorize_admin(
+        "begin_migration",
+        (f.admin.clone(), dfx.adapter_address().clone()),
+    );
+    f.vault.begin_migration(&f.admin, dfx.adapter_address());
     assert_eq!(f.vault.get_migration_snapshot().total_assets, usdc(100));
 
     f.advance_ledgers(MIN_LEDGER_GAP);
@@ -173,9 +186,13 @@ fn migration_stability_drift_triggered_through_defindex_mock() {
     dfx.defindex_vault()
         .set_shares(dfx.adapter_address(), &usdc(50));
 
-    f.authorize_admin("migrate_adapter", (dfx.adapter_address().clone(), 50_u32));
+    f.authorize_admin(
+        "migrate_adapter",
+        (f.admin.clone(), dfx.adapter_address().clone(), 50_u32),
+    );
     assert_eq!(
-        f.vault.try_migrate_adapter(dfx.adapter_address(), &50),
+        f.vault
+            .try_migrate_adapter(&f.admin, dfx.adapter_address(), &50),
         Err(Ok(ContractError::MigrationStabilityDrift))
     );
 

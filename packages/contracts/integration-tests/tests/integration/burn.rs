@@ -109,16 +109,17 @@ fn one_stroop_burn_keeps_residual_assets_safe_and_migration_available() {
     );
     f.authorize_admin(
         "begin_migration",
-        (f.admin.clone(), next.adapter.address.clone()),
+        (f.admin.clone(), next.adapter_address().clone()),
     );
-    f.vault.begin_migration(&f.admin, &next.adapter.address);
+    f.vault.begin_migration(&f.admin, next.adapter_address());
     f.advance_ledgers(MIN_LEDGER_GAP);
     f.authorize_admin(
         "migrate_adapter",
-        (f.admin.clone(), next.adapter.address.clone(), 0_u32),
+        (f.admin.clone(), next.adapter_address().clone(), 0_u32),
     );
-    f.vault.migrate_adapter(&f.admin, &next.adapter.address, &0);
-    assert_eq!(f.vault.get_adapter(), next.adapter.address);
+    f.vault
+        .migrate_adapter(&f.admin, next.adapter_address(), &0);
+    assert_eq!(f.vault.get_adapter(), *next.adapter_address());
     assert_eq!(f.vault.get_total_assets(), 1);
     assert_eq!(f.vault.get_total_shares(), 0);
 }

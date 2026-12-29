@@ -19,9 +19,9 @@ fn migration_moves_the_whole_position_after_the_full_timelock() {
     // Phase 1: snapshot the target and start the clock.
     f.authorize_admin(
         "begin_migration",
-        (f.admin.clone(), new.adapter.address.clone()),
+        (f.admin.clone(), new.adapter_address().clone()),
     );
-    f.vault.begin_migration(&f.admin, &new.adapter.address);
+    f.vault.begin_migration(&f.admin, new.adapter_address());
     let snapshot = f.vault.get_migration_snapshot();
     assert_eq!(snapshot.adapter, *new.adapter_address());
     assert_eq!(snapshot.total_assets, 0);
@@ -29,21 +29,21 @@ fn migration_moves_the_whole_position_after_the_full_timelock() {
     // Immediately and one ledger short of the gap: still locked.
     f.authorize_admin(
         "migrate_adapter",
-        (f.admin.clone(), new.adapter.address.clone(), 50_u32),
+        (f.admin.clone(), new.adapter_address().clone(), 50_u32),
     );
     assert_eq!(
         f.vault
-            .try_migrate_adapter(&f.admin, &new.adapter.address, &50),
+            .try_migrate_adapter(&f.admin, new.adapter_address(), &50),
         Err(Ok(ContractError::MigrationCooldownNotMet))
     );
     f.advance_ledgers(MIN_LEDGER_GAP - 1);
     f.authorize_admin(
         "migrate_adapter",
-        (f.admin.clone(), new.adapter.address.clone(), 50_u32),
+        (f.admin.clone(), new.adapter_address().clone(), 50_u32),
     );
     assert_eq!(
         f.vault
-            .try_migrate_adapter(&f.admin, &new.adapter.address, &50),
+            .try_migrate_adapter(&f.admin, new.adapter_address(), &50),
         Err(Ok(ContractError::MigrationCooldownNotMet))
     );
     assert_eq!(f.vault.get_adapter(), *old.adapter_address());
@@ -52,9 +52,10 @@ fn migration_moves_the_whole_position_after_the_full_timelock() {
     f.advance_ledgers(1);
     f.authorize_admin(
         "migrate_adapter",
-        (f.admin.clone(), new.adapter.address.clone(), 50_u32),
+        (f.admin.clone(), new.adapter_address().clone(), 50_u32),
     );
-    f.vault.migrate_adapter(&f.admin, &new.adapter.address, &50);
+    f.vault
+        .migrate_adapter(&f.admin, new.adapter_address(), &50);
 
     // The vault now routes to the new adapter and the old venue is empty.
     assert_eq!(f.vault.get_adapter(), *new.adapter_address());
@@ -89,15 +90,15 @@ fn users_deposit_and_withdraw_against_the_new_adapter_after_migrating() {
     let new = f.new_venue();
     f.authorize_admin(
         "begin_migration",
-        (f.admin.clone(), new.adapter.address.clone()),
+        (f.admin.clone(), new.adapter_address().clone()),
     );
-    f.vault.begin_migration(&f.admin, &new.adapter.address);
+    f.vault.begin_migration(&f.admin, new.adapter_address());
     f.advance_ledgers(MIN_LEDGER_GAP);
     f.authorize_admin(
         "migrate_adapter",
-        (f.admin.clone(), new.adapter.address.clone(), 0_u32),
+        (f.admin.clone(), new.adapter_address().clone(), 0_u32),
     );
-    f.vault.migrate_adapter(&f.admin, &new.adapter.address, &0);
+    f.vault.migrate_adapter(&f.admin, new.adapter_address(), &0);
 
     // A new deposit lands on the new adapter, priced at the migrated par.
     let bob_shares = f.deposit_into(&new, &bob, usdc(50));
@@ -122,12 +123,12 @@ fn migrate_without_a_begin_migration_snapshot_is_rejected() {
     f.advance_ledgers(MIN_LEDGER_GAP);
     f.authorize_admin(
         "migrate_adapter",
-        (f.admin.clone(), new.adapter.address.clone(), 0_u32),
+        (f.admin.clone(), new.adapter_address().clone(), 0_u32),
     );
 
     assert_eq!(
         f.vault
-            .try_migrate_adapter(&f.admin, &new.adapter.address, &0),
+            .try_migrate_adapter(&f.admin, new.adapter_address(), &0),
         Err(Ok(ContractError::MigrationNotInitialized))
     );
 }
@@ -143,19 +144,19 @@ fn a_snapshot_for_one_adapter_cannot_authorize_migrating_to_another() {
 
     f.authorize_admin(
         "begin_migration",
-        (f.admin.clone(), snapshotted.adapter.address.clone()),
+        (f.admin.clone(), snapshotted.adapter_address().clone()),
     );
     f.vault
-        .begin_migration(&f.admin, &snapshotted.adapter.address);
+        .begin_migration(&f.admin, snapshotted.adapter_address());
     f.advance_ledgers(MIN_LEDGER_GAP);
 
     f.authorize_admin(
         "migrate_adapter",
-        (f.admin.clone(), other.adapter.address.clone(), 0_u32),
+        (f.admin.clone(), other.adapter_address().clone(), 0_u32),
     );
     assert_eq!(
         f.vault
-            .try_migrate_adapter(&f.admin, &other.adapter.address, &0),
+            .try_migrate_adapter(&f.admin, other.adapter_address(), &0),
         Err(Ok(ContractError::MigrationNotInitialized))
     );
     assert_eq!(f.vault.get_adapter(), *f.venue.adapter_address());
@@ -170,18 +171,18 @@ fn migration_cannot_exceed_the_admin_slippage_ceiling() {
     let new = f.new_venue();
     f.authorize_admin(
         "begin_migration",
-        (f.admin.clone(), new.adapter.address.clone()),
+        (f.admin.clone(), new.adapter_address().clone()),
     );
-    f.vault.begin_migration(&f.admin, &new.adapter.address);
+    f.vault.begin_migration(&f.admin, new.adapter_address());
     f.advance_ledgers(MIN_LEDGER_GAP);
 
     f.authorize_admin(
         "migrate_adapter",
-        (f.admin.clone(), new.adapter.address.clone(), 501_u32),
+        (f.admin.clone(), new.adapter_address().clone(), 501_u32),
     );
     assert_eq!(
         f.vault
-            .try_migrate_adapter(&f.admin, &new.adapter.address, &501),
+            .try_migrate_adapter(&f.admin, new.adapter_address(), &501),
         Err(Ok(ContractError::InvalidSlippageBps))
     );
 }
@@ -199,12 +200,12 @@ fn only_the_admin_can_begin_or_complete_a_migration() {
         &alice,
         &f.vault.address,
         "begin_migration",
-        (alice.clone(), new.adapter.address.clone()),
+        (alice.clone(), new.adapter_address().clone()),
         &[],
     );
     assert!(f
         .vault
-        .try_begin_migration(&alice, &new.adapter.address)
+        .try_begin_migration(&alice, new.adapter_address())
         .is_err());
     assert!(f.vault.try_get_migration_snapshot().is_err());
 
@@ -212,12 +213,12 @@ fn only_the_admin_can_begin_or_complete_a_migration() {
         &alice,
         &f.vault.address,
         "migrate_adapter",
-        (alice.clone(), new.adapter.address.clone(), 0_u32),
+        (alice.clone(), new.adapter_address().clone(), 0_u32),
         &[],
     );
     assert!(f
         .vault
-        .try_migrate_adapter(&alice, &new.adapter.address, &0)
+        .try_migrate_adapter(&alice, new.adapter_address(), &0)
         .is_err());
     assert_eq!(f.vault.get_adapter(), *f.venue.adapter_address());
 }
@@ -236,20 +237,20 @@ fn operator_can_migrate_approved_adapter_and_is_rejected_on_unapproved() {
     // Admin sets operator and approves only `approved`.
     f.authorize_admin("set_operator", (operator.clone(),));
     f.vault.set_operator(&operator);
-    f.authorize_admin("approve_adapter", (approved.adapter.address.clone(),));
-    f.vault.approve_adapter(&approved.adapter.address);
+    f.authorize_admin("approve_adapter", (approved.adapter_address().clone(),));
+    f.vault.approve_adapter(approved.adapter_address());
 
     // Operator is rejected on unapproved adapter.
     f.authorize(
         &operator,
         &f.vault.address,
         "begin_migration",
-        (operator.clone(), unapproved.adapter.address.clone()),
+        (operator.clone(), unapproved.adapter_address().clone()),
         &[],
     );
     assert_eq!(
         f.vault
-            .try_begin_migration(&operator, &unapproved.adapter.address),
+            .try_begin_migration(&operator, unapproved.adapter_address()),
         Err(Ok(ContractError::AdapterNotApproved))
     );
 
@@ -258,22 +259,22 @@ fn operator_can_migrate_approved_adapter_and_is_rejected_on_unapproved() {
         &operator,
         &f.vault.address,
         "begin_migration",
-        (operator.clone(), approved.adapter.address.clone()),
+        (operator.clone(), approved.adapter_address().clone()),
         &[],
     );
     f.vault
-        .begin_migration(&operator, &approved.adapter.address);
+        .begin_migration(&operator, approved.adapter_address());
     f.advance_ledgers(MIN_LEDGER_GAP);
     f.authorize(
         &operator,
         &f.vault.address,
         "migrate_adapter",
-        (operator.clone(), approved.adapter.address.clone(), 50_u32),
+        (operator.clone(), approved.adapter_address().clone(), 50_u32),
         &[],
     );
     f.vault
-        .migrate_adapter(&operator, &approved.adapter.address, &50);
+        .migrate_adapter(&operator, approved.adapter_address(), &50);
 
-    assert_eq!(f.vault.get_adapter(), approved.adapter.address);
+    assert_eq!(f.vault.get_adapter(), *approved.adapter_address());
     assert_eq!(f.vault.get_total_assets(), usdc(100));
 }
