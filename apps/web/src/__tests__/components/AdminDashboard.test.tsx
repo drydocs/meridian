@@ -21,10 +21,9 @@ vi.mock("../../components/dashboard/AdminActionHistory", () => ({
     <div data-testid="admin-action-history">{vaultId}</div>
   ),
 }));
+type VaultList = { vaults: { id: string; asset: string; label: string }[] };
 const vaultsMock = vi.hoisted(() => ({
-  data: undefined as
-    | { vaults: { id: string; asset: string; label: string }[] }
-    | undefined,
+  data: undefined as VaultList | undefined,
 }));
 vi.mock("../../hooks/useVaults", () => ({
   useVaults: () => ({ data: vaultsMock.data }),

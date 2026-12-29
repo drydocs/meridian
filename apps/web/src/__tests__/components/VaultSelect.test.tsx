@@ -72,7 +72,7 @@ function createMockResult(
     remove: vi.fn(),
     failed: false,
   };
-  return result as any;
+  return result as unknown as ReturnType<typeof useVaults>;
 }
 
 function setupUrl(vaultId: string | null) {
