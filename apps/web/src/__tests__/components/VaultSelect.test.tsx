@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, fireEvent, act } from "@testing-library/react";
 import { VaultSelect } from "../../components/admin/VaultSelect";
 import { useVaults } from "../../hooks/useVaults";
@@ -76,27 +76,16 @@ function createMockResult(
 }
 
 function setupUrl(vaultId: string | null) {
-  vi.stubGlobal("window", {
-    location: {
-      search: vaultId ? `?vault=${vaultId}` : "",
-      pathname: "/admin",
-    },
-    history: {
-      pushState: vi.fn(),
-    },
-    addEventListener: vi.fn(),
-    removeEventListener: vi.fn(),
-    dispatchEvent: vi.fn(),
-  });
+  window.history.replaceState(
+    {},
+    "",
+    vaultId ? `/admin?vault=${vaultId}` : "/admin"
+  );
 }
 
 beforeEach(() => {
   vi.clearAllMocks();
   setupUrl(null);
-});
-
-afterEach(() => {
-  vi.unstubAllGlobals();
 });
 
 describe("VaultSelect", () => {
@@ -107,9 +96,7 @@ describe("VaultSelect", () => {
 
     render(<VaultSelect />);
 
-    expect(
-      screen.queryByLabelText("admin.vaultSelect.label")
-    ).not.toBeDefined();
+    expect(screen.queryByLabelText("admin.vaultSelect.label")).toBeNull();
   });
 
   it("renders the selector when there are multiple vaults", () => {
@@ -146,7 +133,7 @@ describe("VaultSelect", () => {
     expect((select as HTMLSelectElement).value).toBe("vault-2");
   });
 
-  it("defaults to first vault when URL has unknown vault", () => {
+  it("ignores an unknown vault in the URL", () => {
     setupUrl("unknown-vault");
 
     vi.mocked(useVaults).mockReturnValue(createMockResult());
@@ -157,21 +144,20 @@ describe("VaultSelect", () => {
     expect((select as HTMLSelectElement).value).toBe("vault-1");
   });
 
-  it("updates URL when selection changes", () => {
-    const pushState = vi.fn();
-    vi.stubGlobal("window", {
-      location: {
-        search: "",
-        pathname: "/admin",
-      },
-      history: {
-        pushState,
-      },
-      addEventListener: vi.fn(),
-      removeEventListener: vi.fn(),
-      dispatchEvent: vi.fn(),
-    });
+  it("defaults to the Meridian vault when it is not listed first", () => {
+    vi.mocked(useVaults).mockReturnValue(
+      createMockResult({
+        vaults: [MOCK_VAULTS[0], { ...MOCK_VAULTS[1], id: "meridian-usdc" }],
+      })
+    );
 
+    render(<VaultSelect />);
+
+    const select = screen.getByRole("combobox");
+    expect((select as HTMLSelectElement).value).toBe("meridian-usdc");
+  });
+
+  it("updates URL and selection when selection changes", () => {
     vi.mocked(useVaults).mockReturnValue(createMockResult());
 
     render(<VaultSelect />);
@@ -181,6 +167,7 @@ describe("VaultSelect", () => {
       fireEvent.change(select, { target: { value: "vault-2" } });
     });
 
-    expect(pushState).toHaveBeenCalledWith({}, "", "/admin?vault=vault-2");
+    expect(window.location.search).toBe("?vault=vault-2");
+    expect((select as HTMLSelectElement).value).toBe("vault-2");
   });
 });

@@ -1,4 +1,3 @@
-import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { APP_NETWORK } from "@meridian/shared";
 import { GovernancePanel } from "../components/admin/GovernancePanel";
@@ -9,11 +8,7 @@ import { VaultSelect } from "../components/admin/VaultSelect";
 import { AdminActionHistory } from "../components/dashboard/AdminActionHistory";
 import { ErrorBoundary } from "../components/ui/ErrorBoundary";
 import { useVaults } from "../hooks/useVaults";
-
-function getVaultIdFromUrl(): string | null {
-  const params = new URLSearchParams(window.location.search);
-  return params.get("vault");
-}
+import { useSelectedVaultId } from "../hooks/useSelectedVaultId";
 
 // The panel shell for the admin route (#615, #616). Auth is handled entirely
 // by AdminLogin, which only renders this once the connected wallet has been
@@ -22,28 +17,7 @@ function getVaultIdFromUrl(): string | null {
 export function AdminDashboard() {
   const { t } = useTranslation();
   const { data: vaultsData } = useVaults();
-  const [urlVaultId, setUrlVaultId] = useState<string>(
-    () => getVaultIdFromUrl() ?? ""
-  );
-
-  // Sync with URL on popstate (browser back/forward)
-  useEffect(() => {
-    function handlePopState() {
-      setUrlVaultId(getVaultIdFromUrl() ?? "");
-    }
-
-    window.addEventListener("popstate", handlePopState);
-    return () => window.removeEventListener("popstate", handlePopState);
-  }, []);
-
-  // Determine selected vault: URL takes priority, then first vault
-  const selectedVaultId = (() => {
-    if (!vaultsData) return urlVaultId;
-    if (urlVaultId && vaultsData.vaults.some((v) => v.id === urlVaultId)) {
-      return urlVaultId;
-    }
-    return vaultsData.vaults[0]?.id ?? urlVaultId;
-  })();
+  const [selectedVaultId] = useSelectedVaultId(vaultsData?.vaults);
 
   return (
     <main
