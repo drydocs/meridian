@@ -9,11 +9,7 @@ import {
 } from "../../lib/run-charts";
 import type { ChartSnapshot } from "../../lib/run-charts";
 
-function snap(
-  timestamp: number,
-  cash: string,
-  value: string
-): ChartSnapshot {
+function snap(timestamp: number, cash: string, value: string): ChartSnapshot {
   return {
     timestamp,
     cash: FixedPointDecimal.fromString(cash),

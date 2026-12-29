@@ -414,10 +414,7 @@ export function RunChartsPanel({
           <DrawdownChart points={points} />
         </div>
       ) : (
-        <ChartEmptyState
-          pointCount={points.length}
-          testId="run-charts-empty"
-        />
+        <ChartEmptyState pointCount={points.length} testId="run-charts-empty" />
       )}
     </section>
   );

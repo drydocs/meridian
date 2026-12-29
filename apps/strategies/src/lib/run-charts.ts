@@ -3,7 +3,10 @@ import type { BacktestSnapshot, FixedPointDecimal } from "@meridian/strategies";
 import { SERIES_SCALE } from "./risk-series";
 
 /** Snapshot fields needed to derive the single-run chart series. */
-export type ChartSnapshot = Pick<BacktestSnapshot, "timestamp" | "cash" | "value">;
+export type ChartSnapshot = Pick<
+  BacktestSnapshot,
+  "timestamp" | "cash" | "value"
+>;
 
 export interface RunChartPoint {
   readonly timestamp: number;
