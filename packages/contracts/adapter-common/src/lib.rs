@@ -8,6 +8,8 @@
 
 use soroban_sdk::{contracterror, panic_with_error, symbol_short, Address, Env, Error, Symbol};
 
+pub mod shared_constants;
+
 // ---------------------------------------------------------------------------
 // TTL constants — shared across all adapters so a policy change (e.g.
 // adjusting the 30-day bump window) is made in one place rather than
