@@ -77,6 +77,14 @@ paths:
         Returns the vault list. `view=state` returns the coordinator vault's operational state and
         `view=history` returns its admin action history; both are public on-chain data.
       parameters:
+        - name: vault
+          in: query
+          required: false
+          description: >-
+            Used with `view=state`. Omit for the network's coordinator vault. An unknown id, or a
+            vault that is not a coordinator, returns 404.
+          schema:
+            type: string
         - name: view
           in: query
           required: false
@@ -1139,6 +1147,15 @@ paths:
       security:
         - adminSession: []
       description: Behind the admin session. The same state is public at GET /api/v1/vaults?view=state.
+      parameters:
+        - name: vault
+          in: query
+          required: false
+          description: >-
+            Omit for the network's coordinator vault. An unknown id, or a vault that is not a
+            coordinator, returns 404.
+          schema:
+            type: string
   /api/v1/admin/governance:
     get:
       operationId: getGovernanceState

@@ -140,16 +140,44 @@ export async function handleGetKeeperHealth(
   }
 }
 
-export async function handleGetPublicVaultState(): Promise<RouteResult> {
-  const vault = resolveCoordinatorVault();
-  if (!vault) {
-    return {
-      status: 404,
-      body: {
-        error: "No Meridian coordinator vault configured for this network",
-      },
-    };
+const NO_COORDINATOR_ERROR =
+  "No Meridian coordinator vault configured for this network";
+
+/**
+ * Picks the coordinator vault a state read is for. With no `vaultId` this is
+ * the network's coordinator. A requested id has to name a registered pool that
+ * is a coordinator: anything else is a 404, never another vault's state.
+ */
+function selectCoordinatorVault(
+  vaultId: string | undefined
+): { contractId: string } | RouteResult {
+  if (vaultId === undefined) {
+    return (
+      resolveCoordinatorVault() ?? {
+        status: 404,
+        body: { error: NO_COORDINATOR_ERROR },
+      }
+    );
   }
+  const pools =
+    APP_NETWORK.network === "testnet"
+      ? KNOWN_POOLS.testnet
+      : KNOWN_POOLS.mainnet;
+  const pool = Object.values(pools).find((p) => p.id === vaultId);
+  if (!pool) {
+    return { status: 404, body: { error: "vault not found", vaultId } };
+  }
+  if (pool.protocol !== "meridian" || !pool.contractId) {
+    return { status: 404, body: { error: NO_COORDINATOR_ERROR, vaultId } };
+  }
+  return { contractId: pool.contractId };
+}
+
+export async function handleGetPublicVaultState(
+  vaultId?: string
+): Promise<RouteResult> {
+  const vault = selectCoordinatorVault(vaultId);
+  if ("status" in vault) return vault;
   try {
     const state = await withUpstreamDeadline(
       () =>
@@ -166,11 +194,9 @@ export async function handleGetPublicVaultState(): Promise<RouteResult> {
 }
 
 /**
- * Reads the Meridian coordinator vault's current operational state for the
- * admin dashboard's Vault State card. There is exactly one coordinator vault
- * per network in KNOWN_POOLS today (see known-pools.ts); if that ever
- * changes, this picks the first one rather than guessing which is "the"
- * vault the dashboard should show.
+ * Reads a Meridian coordinator vault's current operational state for the
+ * admin dashboard's Vault State card. `vaultId` selects the vault; without it
+ * the network's coordinator vault is read.
  *
  * `authorization` must be a valid `Authorization: Bearer <token>` value from
  * a completed challenge/verify flow. verifyAdmin re-reads `get_admin()` on
@@ -178,33 +204,20 @@ export async function handleGetPublicVaultState(): Promise<RouteResult> {
  * waiting for the session to expire.
  */
 export async function handleGetVaultState(
-  authorization: string | undefined
+  authorization: string | undefined,
+  vaultId?: string
 ): Promise<RouteResult> {
-  const pools =
-    APP_NETWORK.network === "testnet"
-      ? KNOWN_POOLS.testnet
-      : KNOWN_POOLS.mainnet;
-  const entry = Object.values(pools).find(
-    (p): p is typeof p & { contractId: string } =>
-      p.protocol === "meridian" && Boolean(p.contractId)
-  );
-  if (!entry) {
-    return {
-      status: 404,
-      body: {
-        error: "No Meridian coordinator vault configured for this network",
-      },
-    };
-  }
+  const vault = selectCoordinatorVault(vaultId);
+  if ("status" in vault) return vault;
 
-  const authError = await verifyAdmin(entry.contractId, authorization);
+  const authError = await verifyAdmin(vault.contractId, authorization);
   if (authError) return authError;
 
   try {
     const state = await withUpstreamDeadline(
       () =>
         fetchCoordinatorState({
-          contractId: entry.contractId,
+          contractId: vault.contractId,
           network: APP_NETWORK,
         }),
       "vault state"

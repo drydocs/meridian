@@ -299,6 +299,25 @@ describe("handleGetVaultState", () => {
   });
 });
 
+describe("vault selection for state reads", () => {
+  const reads = [
+    ["admin", (id: string) => handleGetVaultState("Bearer valid-token", id)],
+    ["public", (id: string) => handleGetPublicVaultState(id)],
+  ] as const;
+
+  it.each(reads)("reads the named vault (%s)", async (_name, read) => {
+    const result = await read("meridian-usdc");
+    expect(result.status).toBe(200);
+  });
+
+  it.each(reads)("rejects an unknown vault (%s)", async (_name, read) => {
+    const result = await read("nope");
+    expect(result.status).toBe(404);
+    expect(result.body).toEqual({ error: "vault not found", vaultId: "nope" });
+    expect(fetchCoordinatorState).not.toHaveBeenCalled();
+  });
+});
+
 describe("handleGetPublicVaultState", () => {
   it("returns the coordinator vault state without checking a session", async () => {
     const result = await handleGetPublicVaultState();

@@ -54,9 +54,15 @@ async function handleVaults(
     return;
   }
 
+  const stateVaultId = req.query?.["vault"];
+  if (view === "state" && Array.isArray(stateVaultId)) {
+    sendResponse(req, res, 400, { error: "Invalid vault" });
+    return;
+  }
+
   const result =
     view === "state"
-      ? await handleGetPublicVaultState()
+      ? await handleGetPublicVaultState(stateVaultId as string | undefined)
       : await handleGetVaults();
   if (result.error) {
     logError("vaults.failed", req, result.error);
