@@ -298,7 +298,10 @@ describe("run history storage", () => {
       makeRun("115"),
       new Date("2025-01-02T00:00:00.000Z")
     );
-    saveRunHistory([fromTabB, ...loadRunHistory(tabBStorage).records], tabBStorage);
+    saveRunHistory(
+      [fromTabB, ...loadRunHistory(tabBStorage).records],
+      tabBStorage
+    );
     const event = new StorageEvent("storage", {
       key: RUN_HISTORY_STORAGE_KEY,
       newValue: tabBStorage.getItem(RUN_HISTORY_STORAGE_KEY),
@@ -348,18 +351,21 @@ describe("run history storage", () => {
   it("downsamples runs over 500 steps while preserving final value and risk metrics", () => {
     const steps = 1200;
     const initialCash = FixedPointDecimal.fromString("100");
-    const snapshots: BacktestSnapshot[] = Array.from({ length: steps }, (_, index) => {
-      const value = FixedPointDecimal.fromString(
-        (100 + index * 0.25 + (index % 7 === 0 ? -3 : 0)).toFixed(2)
-      );
-      return {
-        index,
-        timestamp: Date.UTC(2025, 0, 1) + index * 3600_000,
-        cash: value,
-        positions: [],
-        value,
-      };
-    });
+    const snapshots: BacktestSnapshot[] = Array.from(
+      { length: steps },
+      (_, index) => {
+        const value = FixedPointDecimal.fromString(
+          (100 + index * 0.25 + (index % 7 === 0 ? -3 : 0)).toFixed(2)
+        );
+        return {
+          index,
+          timestamp: Date.UTC(2025, 0, 1) + index * 3600_000,
+          cash: value,
+          positions: [],
+          value,
+        };
+      }
+    );
     const finalValue = snapshots[snapshots.length - 1]!.value;
     const largeRun: ScenarioRun = {
       scenario: buildRegimeScenario("trending"),

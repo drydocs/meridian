@@ -160,10 +160,12 @@ describe("App shell", () => {
     fireEvent.click(screen.getByTestId(`compare-run-${second.id}`));
 
     expect(
-      (screen.getByTestId(`compare-run-${first.id}`) as HTMLInputElement).checked
+      (screen.getByTestId(`compare-run-${first.id}`) as HTMLInputElement)
+        .checked
     ).toBe(true);
     expect(
-      (screen.getByTestId(`compare-run-${second.id}`) as HTMLInputElement).checked
+      (screen.getByTestId(`compare-run-${second.id}`) as HTMLInputElement)
+        .checked
     ).toBe(true);
 
     // Simulate another tab deleting `first` and broadcasting a storage event.
@@ -178,7 +180,8 @@ describe("App shell", () => {
 
     expect(screen.queryByTestId(`compare-run-${first.id}`)).toBeNull();
     expect(
-      (screen.getByTestId(`compare-run-${second.id}`) as HTMLInputElement).checked
+      (screen.getByTestId(`compare-run-${second.id}`) as HTMLInputElement)
+        .checked
     ).toBe(true);
   });
 });
