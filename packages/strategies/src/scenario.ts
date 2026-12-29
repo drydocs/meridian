@@ -378,11 +378,9 @@ export const CompositionMemberSchema = z
  */
 export const CompositionConfigSchema = z
   .object({
-    members: z
-      .array(CompositionMemberSchema)
-      .min(1, {
-        message: "composition.members must contain at least one member",
-      }),
+    members: z.array(CompositionMemberSchema).min(1, {
+      message: "composition.members must contain at least one member",
+    }),
     constraints: CompositionConstraintsSchema.optional(),
     drift: CompositionDriftSchema.optional(),
   })

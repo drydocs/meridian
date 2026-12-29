@@ -182,8 +182,7 @@ export async function executeScenario(
 
   for (const entry of strategiesToCheck) {
     const isRegistered = STRATEGY_DEFINITIONS.some(
-      (d) =>
-        d.id === entry.strategy.id && d.version === entry.strategy.version
+      (d) => d.id === entry.strategy.id && d.version === entry.strategy.version
     );
     if (!isRegistered) {
       const err = new UnknownStrategyError(
