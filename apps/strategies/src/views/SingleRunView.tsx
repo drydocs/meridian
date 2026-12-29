@@ -584,6 +584,13 @@ export function SingleRunView({
       {riskMetrics && error === null && (
         <RiskMetricsPanel riskMetrics={riskMetrics} />
       )}
+
+      {run && error === null && (
+        <RunChartsPanel
+          snapshots={run.result.snapshots}
+          initialCash={run.result.initialCash}
+        />
+      )}
     </div>
   );
 }
