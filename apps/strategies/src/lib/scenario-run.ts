@@ -120,7 +120,9 @@ export function validateMarket(
     if (!model || !FIXED_POINT_PATTERN.test(model.startPrice)) {
       fields[`market.${asset}.startPrice`] =
         `market.${asset}.startPrice: must be a positive decimal with at most 7 decimal places`;
-    } else if (FixedPointDecimal.fromString(model.startPrice).toStroops() <= 0n) {
+    } else if (
+      FixedPointDecimal.fromString(model.startPrice).toStroops() <= 0n
+    ) {
       fields[`market.${asset}.startPrice`] =
         `market.${asset}.startPrice: must be greater than zero`;
     }
@@ -133,7 +135,9 @@ export function validateMarket(
     if (!model || !FIXED_POINT_PATTERN.test(model.volatility)) {
       fields[`market.${asset}.volatility`] =
         `market.${asset}.volatility: must be a non-negative decimal with at most 7 decimal places`;
-    } else if (FixedPointDecimal.fromString(model.volatility).toStroops() < 0n) {
+    } else if (
+      FixedPointDecimal.fromString(model.volatility).toStroops() < 0n
+    ) {
       fields[`market.${asset}.volatility`] =
         `market.${asset}.volatility: must be non-negative`;
     }

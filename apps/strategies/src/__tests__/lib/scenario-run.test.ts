@@ -169,7 +169,8 @@ describe("runScenario", () => {
       error: {
         kind: "validation",
         fields: {
-          "market.USDC.startPrice": expect.stringContaining("greater than zero"),
+          "market.USDC.startPrice":
+            expect.stringContaining("greater than zero"),
           "market.USDC.drift": expect.any(String),
           "market.USDC.volatility": expect.stringContaining("non-negative"),
         },

@@ -15,7 +15,8 @@
   "dependencies": {
     "@meridian/strategies": "workspace:*",
     "react": "^19.3.1",
-    "react-dom": "^19.3.1"
+    "react-dom": "^19.3.1",
+    "recharts": "^3.10.1"
   },
   "devDependencies": {
     "@testing-library/react": "^16.3.3",
