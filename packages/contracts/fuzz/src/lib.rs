@@ -18,5 +18,6 @@
 #[path = "../../integration-tests/tests/integration/common.rs"]
 pub mod fixture;
 pub mod harness;
+pub mod invariants;
 
 pub use harness::{check, run, Entry, Input};

@@ -2,7 +2,7 @@ name: Contracts Fuzz
 
 on:
   schedule:
-    # Nightly at 03:00 UTC. Each of the six targets gets a bounded session.
+    # Nightly at 03:00 UTC. Each target gets a bounded session.
     - cron: "0 3 * * *"
   workflow_dispatch: {}
 
@@ -28,10 +28,21 @@ jobs:
         target:
           - fuzz_deposit
           - fuzz_withdraw
+          - fuzz_withdraw_assets
           - fuzz_on_transfer
           - fuzz_set_adapter
           - fuzz_begin_migration
+          - fuzz_cancel_migration
           - fuzz_migrate_adapter
+          - fuzz_rescue_token
+          - fuzz_sync_total_shares
+          - fuzz_set_cap
+          - fuzz_extend_ttl
+          - fuzz_token_transfer
+          - fuzz_token_transfer_from
+          - fuzz_token_burn
+          - fuzz_token_approve
+          - fuzz_admin_handover
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

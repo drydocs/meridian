@@ -1,4 +1,7 @@
 use crate::fixture::{rate_with_yield_bps, Fixture, USDC_UNIT};
+use crate::invariants::{
+    assert_invariants, assert_share_price_did_not_drop, assert_unchanged_after_failure, Snapshot,
+};
 use arbitrary::Arbitrary;
 use soroban_sdk::{testutils::Address as _, token::StellarAssetClient, Address, InvokeError};
 use std::fmt::Debug;
@@ -14,10 +17,21 @@ const MAX_LEDGER_JUMP: u32 = 200_000;
 pub enum Entry {
     Deposit,
     Withdraw,
+    WithdrawAssets,
     OnTransfer,
     SetAdapter,
     BeginMigration,
+    CancelMigration,
     MigrateAdapter,
+    RescueToken,
+    SyncTotalShares,
+    SetCap,
+    ExtendTtl,
+    TokenTransfer,
+    TokenTransferFrom,
+    TokenBurn,
+    TokenApprove,
+    AdminHandover,
 }
 
 /// A state-building operation run before the entry point.
@@ -28,6 +42,8 @@ pub enum Setup {
     Withdraw { user: u8, shares: u32 },
     Transfer { from: u8, to: u8, shares: u32 },
     Yield { bps: u16 },
+    RateDown { bps: u16 },
+    Illiquid { cap: u64 },
     Advance { ledgers: u32 },
     BeginMigration,
 }
@@ -88,6 +104,7 @@ pub struct Input {
     setup: Vec<Setup>,
     who: Who,
     other: Who,
+    spender: Who,
     amount: Amount,
     min_out: Amount,
     sender_before: Amount,
@@ -95,19 +112,23 @@ pub struct Input {
     target: Target,
     slippage_bps: u32,
     ledgers_before: u32,
+    expiration_delta: u32,
+    burn_from: bool,
+    accept_admin: bool,
 }
 
 /// Fails the run when a call aborted instead of returning a typed error.
+/// Returns `true` if the call succeeded, `false` if it returned a typed error.
 pub fn check<T: Debug, C: Debug, E: Debug>(
     label: &str,
     result: Result<Result<T, C>, Result<E, InvokeError>>,
-) {
+) -> bool {
     match result {
-        Ok(Ok(_)) => {}
+        Ok(Ok(_)) => true,
         // A typed contract error returned by the vault.
-        Err(Ok(_)) => {}
+        Err(Ok(_)) => false,
         // A typed error raised by another contract (token, adapter, pool).
-        Err(Err(InvokeError::Contract(_))) => {}
+        Err(Err(InvokeError::Contract(_))) => false,
         Ok(Err(conversion)) => {
             panic!("{label}: result did not convert to its return type: {conversion:?}")
         }
@@ -117,14 +138,16 @@ pub fn check<T: Debug, C: Debug, E: Debug>(
     }
 }
 
-struct World {
-    fx: Fixture,
-    users: Vec<Address>,
-    stranger: Address,
+pub struct World {
+    pub fx: Fixture,
+    pub users: Vec<Address>,
+    pub stranger: Address,
+    pub net_deposits: i128,
+    pub allow_supply_mismatch: bool,
 }
 
 impl World {
-    fn new() -> Self {
+    pub fn new() -> Self {
         let fx = Fixture::new();
         let users = (0..USERS).map(|_| Address::generate(&fx.env)).collect();
         let stranger = Address::generate(&fx.env);
@@ -132,11 +155,26 @@ impl World {
             fx,
             users,
             stranger,
+            net_deposits: 0,
+            allow_supply_mismatch: false,
         }
     }
 
-    fn user(&self, index: u8) -> Address {
+    pub fn user(&self, index: u8) -> Address {
         self.users[usize::from(index) % USERS].clone()
+    }
+
+    /// All distinct addresses that can hold USDC or mUSDC in this harness.
+    pub fn known_holders(&self) -> Vec<Address> {
+        let mut holders = self.users.clone();
+        holders.push(self.fx.treasury.clone());
+        holders.push(self.fx.admin.clone());
+        holders.push(self.stranger.clone());
+        holders.push(self.fx.vault.address.clone());
+        holders.push(self.fx.venue.adapter.address.clone());
+        holders.push(self.fx.usdc.clone());
+        holders.push(self.fx.musdc.clone());
+        holders
     }
 
     fn address(&self, who: &Who) -> Address {
@@ -168,52 +206,109 @@ impl World {
         self.fx.env.mock_all_auths();
     }
 
-    fn setup(&self, step: &Setup) {
-        let fx = &self.fx;
+    fn setup(&mut self, step: &Setup) {
         self.authorize_all();
         match step {
             Setup::Fund { user, units } => {
-                StellarAssetClient::new(&fx.env, &fx.usdc)
-                    .mint(&self.user(*user), &(i128::from(*units) * USDC_UNIT));
+                let target = self.user(*user);
+                StellarAssetClient::new(&self.fx.env, &self.fx.usdc)
+                    .mint(&target, &(i128::from(*units) * USDC_UNIT));
             }
-            Setup::Deposit { user, units } => check(
-                "setup deposit",
-                fx.vault.try_deposit(
-                    &self.user(*user),
-                    &(i128::from(*units) * USDC_UNIT),
-                    &0_i128,
-                ),
-            ),
-            Setup::Withdraw { user, shares } => check(
-                "setup withdraw",
-                fx.vault.try_withdraw(
-                    &self.user(*user),
-                    &(i128::from(*shares) * USDC_UNIT),
-                    &0_i128,
-                ),
-            ),
-            Setup::Transfer { from, to, shares } => check(
-                "setup transfer",
-                fx.musdc_token().try_transfer(
-                    &self.user(*from),
-                    &self.user(*to),
-                    &(i128::from(*shares) * USDC_UNIT),
-                ),
-            ),
+            Setup::Deposit { user, units } => {
+                let target = self.user(*user);
+                let amount = i128::from(*units) * USDC_UNIT;
+                let before = Snapshot::capture(self);
+                let assets_before = before.health.live_assets;
+                let shares_before = self.fx.vault.get_total_shares();
+                let ok = check(
+                    "setup deposit",
+                    self.fx.vault.try_deposit(&target, &amount, &0_i128),
+                );
+                if ok {
+                    self.net_deposits = self.net_deposits.saturating_add(amount);
+                    let assets_after = self.fx.vault.get_total_assets();
+                    let shares_after = self.fx.vault.get_total_shares();
+                    assert_share_price_did_not_drop(
+                        "setup deposit",
+                        assets_before,
+                        shares_before,
+                        assets_after,
+                        shares_after,
+                    );
+                } else {
+                    assert_unchanged_after_failure("setup deposit", &before, self);
+                }
+            }
+            Setup::Withdraw { user, shares } => {
+                let target = self.user(*user);
+                let before = Snapshot::capture(self);
+                let ok = check(
+                    "setup withdraw",
+                    self.fx.vault.try_withdraw(
+                        &target,
+                        &(i128::from(*shares) * USDC_UNIT),
+                        &0_i128,
+                    ),
+                );
+                if !ok {
+                    assert_unchanged_after_failure("setup withdraw", &before, self);
+                }
+            }
+            Setup::Transfer { from, to, shares } => {
+                let from_addr = self.user(*from);
+                let to_addr = self.user(*to);
+                let before = Snapshot::capture(self);
+                let ok = check(
+                    "setup transfer",
+                    self.fx.musdc_token().try_transfer(
+                        &from_addr,
+                        &to_addr,
+                        &(i128::from(*shares) * USDC_UNIT),
+                    ),
+                );
+                if !ok {
+                    assert_unchanged_after_failure("setup transfer", &before, self);
+                }
+            }
             Setup::Yield { bps } => {
-                fx.simulate_yield(rate_with_yield_bps(i128::from(*bps)));
+                self.fx.simulate_yield(rate_with_yield_bps(i128::from(*bps)));
                 self.authorize_all();
             }
-            Setup::Advance { ledgers } => fx.advance_ledgers(*ledgers % MAX_LEDGER_JUMP),
+            Setup::RateDown { bps } => {
+                let current = self.fx.venue.pool.rate();
+                let drop_bps = i128::from(*bps).min(9_999);
+                let new_rate = (current * (10_000 - drop_bps) / 10_000).max(1);
+                self.fx.simulate_yield(new_rate);
+                self.authorize_all();
+            }
+            Setup::Illiquid { cap } => {
+                let cap = i128::from(*cap);
+                let pool = self.fx.venue.pool.address.clone();
+                let balance = self.fx.usdc_balance(&pool);
+                if balance > cap {
+                    let drain = balance - cap;
+                    self.fx
+                        .usdc_client()
+                        .transfer(&pool, &self.stranger, &drain);
+                }
+            }
+            Setup::Advance { ledgers } => {
+                self.fx.advance_ledgers(*ledgers % MAX_LEDGER_JUMP);
+            }
             Setup::BeginMigration => {
-                let venue = fx.new_venue();
-                check(
+                let venue = self.fx.new_venue();
+                let before = Snapshot::capture(self);
+                let ok = check(
                     "setup begin_migration",
                     fx.vault
                         .try_begin_migration(&fx.admin, &venue.adapter.address),
                 );
+                if !ok {
+                    assert_unchanged_after_failure("setup begin_migration", &before, self);
+                }
             }
         }
+        assert_invariants(self);
     }
 }
 
@@ -239,33 +334,220 @@ fn transfer_arguments(input: &Input) -> (i128, i128, i128) {
 
 /// Builds a vault from the input's setup, then calls `entry` with its arguments.
 pub fn run(input: &Input, entry: Entry) {
-    let world = World::new();
+    let mut world = World::new();
     for step in input.setup.iter().take(MAX_SETUP) {
         world.setup(step);
     }
-    let fx = &world.fx;
     world.authorize_all();
-    fx.advance_ledgers(input.ledgers_before % MAX_LEDGER_JUMP);
+    world.fx.advance_ledgers(input.ledgers_before % MAX_LEDGER_JUMP);
 
     let who = world.address(&input.who);
+    let other = world.address(&input.other);
+    let spender = world.address(&input.spender);
     let amount = input.amount.value();
     let min_out = input.min_out.value();
 
+    let before = Snapshot::capture(&world);
+
     match entry {
-        Entry::Deposit => check("deposit", fx.vault.try_deposit(&who, &amount, &min_out)),
-        Entry::Withdraw => check("withdraw", fx.vault.try_withdraw(&who, &amount, &min_out)),
+        Entry::Deposit => {
+            let assets_before = before.health.live_assets;
+            let shares_before = world.fx.vault.get_total_shares();
+            let ok = check(
+                "deposit",
+                world.fx.vault.try_deposit(&who, &amount, &min_out),
+            );
+            if ok {
+                world.net_deposits = world.net_deposits.saturating_add(amount);
+                let assets_after = world.fx.vault.get_total_assets();
+                let shares_after = world.fx.vault.get_total_shares();
+                assert_share_price_did_not_drop(
+                    "deposit",
+                    assets_before,
+                    shares_before,
+                    assets_after,
+                    shares_after,
+                );
+            } else {
+                assert_unchanged_after_failure("deposit", &before, &world);
+            }
+        }
+        Entry::Withdraw => {
+            let ok = check(
+                "withdraw",
+                world.fx.vault.try_withdraw(&who, &amount, &min_out),
+            );
+            if !ok {
+                assert_unchanged_after_failure("withdraw", &before, &world);
+            }
+        }
+        Entry::WithdrawAssets => {
+            let ok = check(
+                "withdraw_assets",
+                world.fx.vault.try_withdraw_assets(&who, &amount, &min_out),
+            );
+            if !ok {
+                assert_unchanged_after_failure("withdraw_assets", &before, &world);
+            }
+        }
         Entry::OnTransfer => {
             let (moved, sender_before, receiver_before) = transfer_arguments(input);
-            check(
+            let ok = check(
                 "on_transfer",
-                fx.vault.try_on_transfer(
+                world.fx.vault.try_on_transfer(
                     &who,
-                    &world.address(&input.other),
+                    &other,
                     &moved,
                     &sender_before,
                     &receiver_before,
                 ),
-            )
+            );
+            if !ok {
+                assert_unchanged_after_failure("on_transfer", &before, &world);
+            }
+        }
+        Entry::SetAdapter => {
+            let target = world.target(&input.target);
+            let ok = check("set_adapter", world.fx.vault.try_set_adapter(&target));
+            if !ok {
+                assert_unchanged_after_failure("set_adapter", &before, &world);
+            }
+        }
+        Entry::BeginMigration => {
+            let target = world.target(&input.target);
+            let ok = check(
+                "begin_migration",
+                world.fx.vault.try_begin_migration(&target),
+            );
+            if !ok {
+                assert_unchanged_after_failure("begin_migration", &before, &world);
+            }
+        }
+        Entry::CancelMigration => {
+            let ok = check("cancel_migration", world.fx.vault.try_cancel_migration());
+            if !ok {
+                assert_unchanged_after_failure("cancel_migration", &before, &world);
+            }
+        }
+        Entry::MigrateAdapter => {
+            let target = world.target(&input.target);
+            let ok = check(
+                "migrate_adapter",
+                world
+                    .fx
+                    .vault
+                    .try_migrate_adapter(&target, &input.slippage_bps),
+            );
+            if !ok {
+                assert_unchanged_after_failure("migrate_adapter", &before, &world);
+            }
+        }
+        Entry::RescueToken => {
+            let ok = check(
+                "rescue_token",
+                world.fx.vault.try_rescue_token(&who, &other, &amount),
+            );
+            if !ok {
+                assert_unchanged_after_failure("rescue_token", &before, &world);
+            }
+        }
+        Entry::SyncTotalShares => {
+            let ok = check(
+                "sync_total_shares",
+                world.fx.vault.try_sync_total_shares(),
+            );
+            if ok {
+                world.allow_supply_mismatch = false;
+            } else {
+                assert_unchanged_after_failure("sync_total_shares", &before, &world);
+            }
+        }
+        Entry::SetCap => {
+            let ok = check(
+                "set_total_deposit_cap",
+                world.fx.vault.try_set_total_deposit_cap(&amount),
+            );
+            if !ok {
+                assert_unchanged_after_failure("set_total_deposit_cap", &before, &world);
+            }
+        }
+        Entry::ExtendTtl => {
+            let ok = check(
+                "extend_position_ttl",
+                world.fx.vault.try_extend_position_ttl(&who),
+            );
+            if !ok {
+                assert_unchanged_after_failure("extend_position_ttl", &before, &world);
+            }
+        }
+        Entry::TokenTransfer => {
+            let ok = check(
+                "token transfer",
+                world.fx.musdc_token().try_transfer(&who, &other, &amount),
+            );
+            if !ok {
+                assert_unchanged_after_failure("token transfer", &before, &world);
+            }
+        }
+        Entry::TokenTransferFrom => {
+            let ok = check(
+                "token transfer_from",
+                world
+                    .fx
+                    .musdc_token()
+                    .try_transfer_from(&spender, &who, &other, &amount),
+            );
+            if !ok {
+                assert_unchanged_after_failure("token transfer_from", &before, &world);
+            }
+        }
+        Entry::TokenBurn => {
+            let ok = if input.burn_from {
+                check(
+                    "token burn_from",
+                    world
+                        .fx
+                        .musdc_token()
+                        .try_burn_from(&spender, &who, &amount),
+                )
+            } else {
+                check("token burn", world.fx.musdc_token().try_burn(&who, &amount))
+            };
+            if ok {
+                // Direct holder burns reduce mUSDC total_supply without notifying
+                // the vault's diagnostic TOTAL_SH counter until sync_total_shares.
+                world.allow_supply_mismatch = true;
+            } else {
+                assert_unchanged_after_failure("token burn", &before, &world);
+            }
+        }
+        Entry::TokenApprove => {
+            let expiration = world
+                .fx
+                .env
+                .ledger()
+                .sequence()
+                .saturating_add(input.expiration_delta % MAX_LEDGER_JUMP);
+            let ok = check(
+                "token approve",
+                world
+                    .fx
+                    .musdc_token()
+                    .try_approve(&who, &spender, &amount, &expiration),
+            );
+            if !ok {
+                assert_unchanged_after_failure("token approve", &before, &world);
+            }
+        }
+        Entry::AdminHandover => {
+            let ok = if input.accept_admin {
+                check("accept_admin", world.fx.vault.try_accept_admin())
+            } else {
+                check("transfer_admin", world.fx.vault.try_transfer_admin(&who))
+            };
+            if !ok {
+                assert_unchanged_after_failure("admin handover", &before, &world);
+            }
         }
         Entry::SetAdapter => check(
             "set_adapter",
@@ -285,15 +567,18 @@ pub fn run(input: &Input, entry: Entry) {
             ),
         ),
     }
+
+    assert_invariants(&world);
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use meridian_vault::ADPT_SH;
 
     #[test]
     fn setup_reaches_an_initialized_vault_with_a_deposit() {
-        let world = World::new();
+        let mut world = World::new();
         world.setup(&Setup::Fund {
             user: 0,
             units: 100,
@@ -308,7 +593,7 @@ mod tests {
 
     #[test]
     fn setup_builds_yield_and_a_pending_migration() {
-        let world = World::new();
+        let mut world = World::new();
         world.setup(&Setup::Fund { user: 1, units: 10 });
         world.setup(&Setup::Deposit { user: 1, units: 10 });
         world.setup(&Setup::Yield { bps: 500 });
@@ -319,10 +604,52 @@ mod tests {
     }
 
     #[test]
+    fn setup_supports_rate_down_and_illiquidity() {
+        let mut world = World::new();
+        world.setup(&Setup::Fund { user: 0, units: 50 });
+        world.setup(&Setup::Deposit { user: 0, units: 50 });
+        world.setup(&Setup::RateDown { bps: 500 });
+        world.fx.venue.adapter.refresh();
+        assert!(world.fx.venue.adapter.total_assets() < 50 * USDC_UNIT);
+
+        world.setup(&Setup::Illiquid {
+            cap: (10 * USDC_UNIT) as u64,
+        });
+        assert_eq!(
+            world.fx.vault.available_liquidity(),
+            10 * USDC_UNIT
+        );
+    }
+
+    #[test]
+    #[should_panic(expected = "ADPT_SH mismatch")]
+    fn invariant_checker_detects_a_skipped_adapter_shares_update() {
+        let mut world = World::new();
+        world.setup(&Setup::Fund {
+            user: 0,
+            units: 100,
+        });
+        world.setup(&Setup::Deposit {
+            user: 0,
+            units: 100,
+        });
+
+        // Simulate an accounting bug that skips updating ADPT_SH.
+        world.fx.env.as_contract(&world.fx.vault.address, || {
+            world.fx.env.storage().instance().set(&ADPT_SH, &0_i128);
+        });
+
+        assert_invariants(&world);
+    }
+
+    #[test]
     fn check_accepts_success_and_typed_errors() {
-        check::<(), (), ()>("ok", Ok(Ok(())));
-        check::<(), (), u32>("vault error", Err(Ok(7)));
-        check::<(), (), u32>("token error", Err(Err(InvokeError::Contract(10))));
+        assert!(check::<(), (), ()>("ok", Ok(Ok(()))));
+        assert!(!check::<(), (), u32>("vault error", Err(Ok(7))));
+        assert!(!check::<(), (), u32>(
+            "token error",
+            Err(Err(InvokeError::Contract(10)))
+        ));
     }
 
     #[test]
