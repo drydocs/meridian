@@ -17,7 +17,7 @@ async function handleConfig(
       .json({ error: "Rate limiter unavailable; refusing to run" });
     return;
   }
-
+  
   const result = await handleGetConfig();
   if (result.error) {
     console.error("[config] active adapter lookup failed:", result.error);
