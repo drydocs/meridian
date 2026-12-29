@@ -1,61 +1,91 @@
 import type { KnownAssetSymbol } from "./config";
+import { DEFAULT_DECIMAL_SCALE, Decimal } from "./decimal";
 
 export const STROOPS_PER_UNIT = 10_000_000n;
 
-export class FixedPointDecimal {
-  readonly #stroops: bigint;
+const FIXED_POINT_SCALE = DEFAULT_DECIMAL_SCALE;
 
-  private constructor(stroops: bigint) {
-    this.#stroops = stroops;
+/** Thrown by `FixedPointDecimal.fromString` for input it cannot represent exactly. */
+export class InvalidFixedPointStringError extends TypeError {
+  readonly input: string;
+  readonly reason: "non-numeric" | "excess-decimals";
+
+  constructor(input: string, reason: "non-numeric" | "excess-decimals") {
+    super(
+      reason === "excess-decimals"
+        ? `Cannot parse '${input}' as FixedPointDecimal: more than ${FIXED_POINT_SCALE} fractional digits`
+        : `Cannot parse '${input}' as FixedPointDecimal: not a decimal number`
+    );
+    this.name = "InvalidFixedPointStringError";
+    this.input = input;
+    this.reason = reason;
+  }
+}
+
+const FIXED_POINT_PATTERN = /^([+-]?)(\d+)(?:\.(\d+))?$/;
+
+/**
+ * Scale 7 (stroop) fixed-point value, a thin wrapper over `Decimal`.
+ *
+ * `mul` and `div` truncate toward zero, unlike `Decimal`'s half-up default, so
+ * results can differ from the same computation through `Decimal` by one stroop.
+ */
+export class FixedPointDecimal {
+  readonly #value: Decimal;
+
+  private constructor(value: Decimal) {
+    this.#value = value;
   }
 
   static fromStroops(stroops: bigint): FixedPointDecimal {
-    return new FixedPointDecimal(stroops);
+    return new FixedPointDecimal(new Decimal(stroops, FIXED_POINT_SCALE));
   }
 
+  /**
+   * Parses a plain decimal literal such as "-12.5".
+   *
+   * @throws InvalidFixedPointStringError for non-numeric text (including empty
+   * strings, exponents and surrounding whitespace) and for more than 7
+   * fractional digits. Excess digits are rejected, never truncated.
+   */
   static fromString(value: string): FixedPointDecimal {
-    const negative = value.startsWith("-");
-    const absValue = negative ? value.slice(1) : value;
-    const [whole = "0", frac = ""] = absValue.split(".");
-    const fracPadded = frac.padEnd(7, "0").slice(0, 7);
-    const stroops = BigInt(whole) * STROOPS_PER_UNIT + BigInt(fracPadded);
-    return new FixedPointDecimal(negative ? -stroops : stroops);
+    const match = FIXED_POINT_PATTERN.exec(value);
+    if (!match) throw new InvalidFixedPointStringError(value, "non-numeric");
+    const frac = match[3] ?? "";
+    if (frac.length > FIXED_POINT_SCALE) {
+      throw new InvalidFixedPointStringError(value, "excess-decimals");
+    }
+    return new FixedPointDecimal(
+      Decimal.fromString(
+        `${match[1]}${match[2]}.${frac || "0"}`,
+        FIXED_POINT_SCALE
+      )
+    );
   }
 
   toStroops(): bigint {
-    return this.#stroops;
+    return this.#value.raw;
   }
 
   toString(): string {
-    const negative = this.#stroops < 0n;
-    const abs = negative ? -this.#stroops : this.#stroops;
-    const whole = abs / STROOPS_PER_UNIT;
-    const remainder = abs % STROOPS_PER_UNIT;
-    const sign = negative ? "-" : "";
-    if (remainder === 0n) return `${sign}${whole}`;
-    const decimal = remainder.toString().padStart(7, "0").replace(/0+$/, "");
-    return `${sign}${whole}.${decimal}`;
+    const text = this.#value.toString();
+    return text.includes(".") ? text.replace(/\.?0+$/, "") : text;
   }
 
   add(other: FixedPointDecimal): FixedPointDecimal {
-    return new FixedPointDecimal(this.#stroops + other.#stroops);
+    return new FixedPointDecimal(this.#value.add(other.#value));
   }
 
   sub(other: FixedPointDecimal): FixedPointDecimal {
-    return new FixedPointDecimal(this.#stroops - other.#stroops);
+    return new FixedPointDecimal(this.#value.sub(other.#value));
   }
 
   /**
    * Multiplies two fixed-point values, e.g. 100 * 0.003 = 0.3.
-   *
-   * Truncates toward zero. `Decimal.mul` in this package defaults to half-up,
-   * so a result computed through this type can differ by one stroop from the
-   * same computation through `Decimal`.
+   * Truncates toward zero.
    */
   mul(other: FixedPointDecimal): FixedPointDecimal {
-    return new FixedPointDecimal(
-      (this.#stroops * other.#stroops) / STROOPS_PER_UNIT
-    );
+    return new FixedPointDecimal(this.#value.mul(other.#value, "trunc"));
   }
 
   /**
@@ -64,21 +94,35 @@ export class FixedPointDecimal {
    * @throws RangeError if other is zero.
    */
   div(other: FixedPointDecimal): FixedPointDecimal {
-    if (other.#stroops === 0n) throw new RangeError("division by zero");
-    return new FixedPointDecimal(
-      (this.#stroops * STROOPS_PER_UNIT) / other.#stroops
-    );
+    if (other.#value.isZero()) throw new RangeError("division by zero");
+    return new FixedPointDecimal(this.#value.div(other.#value, "trunc"));
   }
 
   equals(other: FixedPointDecimal): boolean {
-    return this.#stroops === other.#stroops;
+    return this.#value.eq(other.#value);
   }
 
   compareTo(other: FixedPointDecimal): number {
-    if (this.#stroops < other.#stroops) return -1;
-    if (this.#stroops > other.#stroops) return 1;
+    if (this.#value.lt(other.#value)) return -1;
+    if (this.#value.gt(other.#value)) return 1;
     return 0;
   }
+}
+
+/**
+ * Converts a `FixedPointDecimal` to a `Decimal`. Exact at scale 7; a finer
+ * `scale` widens the result without changing its value.
+ */
+export function toDecimal(
+  value: FixedPointDecimal,
+  scale: number = DEFAULT_DECIMAL_SCALE
+): Decimal {
+  return Decimal.fromStroops(value.toStroops()).rescale(scale);
+}
+
+/** Converts a `Decimal` to a `FixedPointDecimal`, rounding half-up to scale 7. */
+export function toFixedPoint(value: Decimal): FixedPointDecimal {
+  return FixedPointDecimal.fromStroops(value.toStroops());
 }
 
 /** Assets the strategy engine can price; distinct from vault deposit assets. */

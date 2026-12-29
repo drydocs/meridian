@@ -184,6 +184,36 @@ fi
 echo "Test USDC: $USDC_ID"
 
 # ---------------------------------------------------------------------------
+# Fund the admin with test USDC
+# ---------------------------------------------------------------------------
+
+echo ""
+echo "=== Funding admin with test USDC ==="
+
+# A classic-asset SAC only moves balances for accounts that trust the issuer,
+# so the admin opens a USDC trustline before the issuer mints to it.
+if ! run_stellar stellar tx new change-trust \
+  "${STELLAR_NETWORK_FLAGS[@]}" \
+  --source "$ADMIN_SECRET" \
+  --line "USDC:${USDC_ISSUER_ADDRESS}"; then
+  echo "ERROR: failed to create the admin USDC trustline." >&2
+  printf '%s\n' "$LAST_INVOKE_OUTPUT" >&2
+  exit 1
+fi
+
+if ! run_stellar stellar contract invoke \
+  "${STELLAR_NETWORK_FLAGS[@]}" \
+  --source "$USDC_ISSUER_SECRET" \
+  --id "$USDC_ID" \
+  --send yes \
+  -- mint --to "$ADMIN_ADDRESS" --amount 10000000; then
+  echo "ERROR: failed to mint test USDC to the admin." >&2
+  printf '%s\n' "$LAST_INVOKE_OUTPUT" >&2
+  exit 1
+fi
+echo "Admin funded with 10000000 stroops of test USDC."
+
+# ---------------------------------------------------------------------------
 # Mock Blend pool WASM + two deployed instances
 # ---------------------------------------------------------------------------
 
