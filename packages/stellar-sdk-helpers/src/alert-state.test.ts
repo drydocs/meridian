@@ -4,6 +4,7 @@ import {
   createInMemoryAlertStateStore,
   createUpstashAlertStateStore,
   loadAlertStateStore,
+  probeUpstashAlertStateStore,
 } from "./alert-state";
 import type { KeeperLogger } from "./keeper-retry";
 
@@ -135,5 +136,118 @@ describe("loadAlertStateStore", () => {
     const deployed = logger();
     loadAlertStateStore({ VERCEL_ENV: "production" }, { logger: deployed });
     expect(deployed.warn).toHaveBeenCalled();
+  });
+});
+
+describe("probeUpstashAlertStateStore", () => {
+  function probeFetch(readBack?: (key: string) => unknown, status = 200) {
+    const sent: unknown[][] = [];
+    const values = new Map<string, unknown>();
+    const fetchImpl = vi.fn(async (_url: string, init: RequestInit) => {
+      const args = JSON.parse(init.body as string) as unknown[];
+      sent.push(args);
+      if (status !== 200) return { ok: false, status };
+      const [op, key, value] = args as [string, string, unknown];
+      if (op === "SET") {
+        values.set(key, value);
+        return { ok: true, json: async () => ({ result: "OK" }) };
+      }
+      if (op === "GET") {
+        const stored = readBack ? readBack(key) : values.get(key);
+        return { ok: true, json: async () => ({ result: stored }) };
+      }
+      values.delete(key);
+      return { ok: true, json: async () => ({ result: 1 }) };
+    }) as unknown as typeof fetch;
+    return { fetchImpl, sent };
+  }
+
+  it("writes, reads back, and deletes a throwaway key on the trimmed URL", async () => {
+    const { fetchImpl, sent } = probeFetch();
+    await probeUpstashAlertStateStore({
+      url: "https://redis.example//",
+      token: "token",
+      network: "testnet",
+      fetchImpl,
+    });
+    expect(sent.map((args) => args[0])).toEqual(["SET", "GET", "DEL"]);
+    const key = sent[0]![1] as string;
+    expect(key).toMatch(/^meridian:keeper:alert:doctor-probe:testnet:/);
+    expect(sent[2]).toEqual(["DEL", key]);
+    expect(vi.mocked(fetchImpl).mock.calls[0]![0]).toBe(
+      "https://redis.example"
+    );
+  });
+
+  it("still deletes the probe key when the read back mismatches", async () => {
+    const { fetchImpl, sent } = probeFetch(() => "something-else");
+    await expect(
+      probeUpstashAlertStateStore({
+        url: "https://redis.example",
+        token: "token",
+        network: "testnet",
+        fetchImpl,
+      })
+    ).rejects.toThrow(/readback mismatch/);
+    expect(sent.at(-1)![0]).toBe("DEL");
+  });
+
+  it("reports a readback mismatch when GET returns no result", async () => {
+    const { fetchImpl, sent } = probeFetch(() => undefined);
+    await expect(
+      probeUpstashAlertStateStore({
+        url: "https://redis.example",
+        token: "token",
+        network: "testnet",
+        fetchImpl,
+      })
+    ).rejects.toThrow(/readback mismatch/);
+    expect(sent.at(-1)![0]).toBe("DEL");
+  });
+
+  it("builds a timestamp-based probe key when crypto.randomUUID is unavailable", async () => {
+    vi.stubGlobal("crypto", {});
+    try {
+      const { fetchImpl, sent } = probeFetch();
+      await probeUpstashAlertStateStore({
+        url: "https://redis.example",
+        token: "token",
+        network: "testnet",
+        fetchImpl,
+      });
+      expect(sent.map((args) => args[0])).toEqual(["SET", "GET", "DEL"]);
+      expect(sent[0]![1]).toMatch(
+        /^meridian:keeper:alert:doctor-probe:testnet:\d+-[0-9a-f]+$/
+      );
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("surfaces an HTTP failure on the first write", async () => {
+    const { fetchImpl } = probeFetch(undefined, 500);
+    await expect(
+      probeUpstashAlertStateStore({
+        url: "https://redis.example",
+        token: "token",
+        network: "testnet",
+        fetchImpl,
+      })
+    ).rejects.toThrow(/HTTP 500/);
+  });
+
+  it("surfaces a Redis error body", async () => {
+    const fetchImpl = (async () => ({
+      ok: true,
+      json: async () => ({ error: "ERR denied" }),
+    })) as never;
+    await expect(
+      probeUpstashAlertStateStore({
+        url: "https://redis.example",
+        token: "token",
+        network: "testnet",
+        fetchImpl,
+      })
+    ).rejects.toThrow(/Upstash Redis error: ERR denied/);
   });
 });

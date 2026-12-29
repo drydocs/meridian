@@ -1,5 +1,5 @@
 import { Contract, rpc as SorobanRpc, xdr } from "@stellar/stellar-sdk";
-import { MAX_ADMIN_SLIPPAGE_BPS } from "@meridian/shared";
+import { MAX_ADMIN_SLIPPAGE_BPS, OFFSET } from "@meridian/shared";
 import { prepareSorobanTx, simulateView } from "@meridian/stellar-sdk-helpers";
 import {
   TimeoutError,
@@ -105,10 +105,7 @@ export type Rounding = "down" | "up";
 /**
  * Virtual share/asset offset that protects the first depositor against the
  * ERC-4626 inflation attack. The vault contract prices every deposit against
- * `total_assets + OFFSET` over `total_shares + OFFSET`
- * (`packages/contracts/vault/src/storage.rs`); mirroring the same value here
- * keeps the SDK's pure conversion math in sync with what the contract
- * actually mints.
+ * `total_assets + OFFSET` over `total_shares + OFFSET`.
  *
  * With an offset of 1_000 on both sides:
  *
@@ -123,7 +120,7 @@ export type Rounding = "down" | "up";
  * every other depositor the offset is negligible: 1_000 stroops is 0.0001
  * USDC.
  */
-export const VIRTUAL_OFFSET = 1_000n;
+export const VIRTUAL_OFFSET = BigInt(OFFSET);
 
 /**
  * Convert an asset amount to shares using ERC-4626 virtual-offset math.
@@ -542,7 +539,9 @@ export abstract class VaultBase {
    */
   async setPaused(paused: boolean): Promise<Transaction> {
     return this.run("setPaused", { paused }, "build", () =>
-      this.prepare(this.callVault("set_paused", { paused }))
+      this.prepare(
+        this.callVault("set_paused", { caller: this.caller, paused })
+      )
     );
   }
 
@@ -573,7 +572,10 @@ export abstract class VaultBase {
   async beginMigration(newAdapter: string): Promise<Transaction> {
     return this.run("beginMigration", { newAdapter }, "build", () =>
       this.prepare(
-        this.callVault("begin_migration", { new_adapter: newAdapter })
+        this.callVault("begin_migration", {
+          caller: this.caller,
+          new_adapter: newAdapter,
+        })
       )
     );
   }
@@ -605,6 +607,7 @@ export abstract class VaultBase {
       () =>
         this.prepare(
           this.callVault("migrate_adapter", {
+            caller: this.caller,
             new_adapter: newAdapter,
             max_slippage_bps: maxSlippageBps,
           })

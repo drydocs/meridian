@@ -1,8 +1,50 @@
 import type SignClient from "@walletconnect/sign-client";
+import type {
+  StellarChainId,
+  StellarRequiredNamespaces,
+  WalletConnectSessionLike,
+} from "./stellar";
 
-type SignClientInstance = InstanceType<typeof SignClient>;
+export interface WalletConnectSession extends WalletConnectSessionLike {
+  topic: string;
+}
 
-let clientPromise: Promise<SignClientInstance> | null = null;
+export interface WalletConnectConnectResult {
+  uri?: string;
+  approval: () => Promise<WalletConnectSession>;
+}
+
+export interface WalletConnectSignClient {
+  connect(params: {
+    requiredNamespaces: StellarRequiredNamespaces;
+  }): Promise<WalletConnectConnectResult>;
+  ping(params: { topic: string }): Promise<void>;
+  disconnect?(params: {
+    topic: string;
+    reason: { code: number; message: string };
+  }): Promise<void>;
+  request(params: {
+    topic: string;
+    chainId: StellarChainId;
+    request: { method: "stellar_signXDR"; params: { xdr: string } };
+  }): Promise<{ signedXDR?: unknown }>;
+}
+
+declare global {
+  interface Window {
+    /** Injected by Playwright e2e runs only; never present in production. */
+    __E2E_WALLETCONNECT__?: WalletConnectSignClient;
+  }
+}
+
+let clientPromise: Promise<WalletConnectSignClient> | null = null;
+
+function e2eSignClient(): WalletConnectSignClient | undefined {
+  if (!import.meta.env.PROD && typeof window !== "undefined") {
+    return window.__E2E_WALLETCONNECT__;
+  }
+  return undefined;
+}
 
 function resolveProjectId(override?: string): string {
   const raw =
@@ -17,6 +59,7 @@ function resolveProjectId(override?: string): string {
  * Returns false when unset, empty, or whitespace-only.
  */
 export function isWalletConnectConfigured(projectId?: string): boolean {
+  if (projectId === undefined && e2eSignClient()) return true;
   return resolveProjectId(projectId).length > 0;
 }
 
@@ -26,7 +69,9 @@ export function isWalletConnectConfigured(projectId?: string): boolean {
  * If initialization rejects, the cached promise is cleared so the next call
  * retries.
  */
-export function getSignClient(): Promise<SignClientInstance> {
+export function getSignClient(): Promise<WalletConnectSignClient> {
+  const mock = e2eSignClient();
+  if (mock) return Promise.resolve(mock);
   if (clientPromise) return clientPromise;
 
   const projectId = resolveProjectId();
@@ -41,7 +86,9 @@ export function getSignClient(): Promise<SignClientInstance> {
       ? window.location.origin
       : "https://usemeridian.vercel.app";
 
-  const pending = import("@walletconnect/sign-client")
+  const pending: Promise<WalletConnectSignClient> = import(
+    "@walletconnect/sign-client"
+  )
     .then((mod) => {
       const Client = mod.default ?? mod.SignClient;
       return Client.init({
@@ -54,6 +101,7 @@ export function getSignClient(): Promise<SignClientInstance> {
         },
       });
     })
+    .then((client) => client as unknown as WalletConnectSignClient)
     .catch((err) => {
       if (clientPromise === pending) {
         clientPromise = null;

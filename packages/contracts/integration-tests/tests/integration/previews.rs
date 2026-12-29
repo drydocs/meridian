@@ -131,8 +131,14 @@ fn preview_deposit_and_withdraw_return_typed_errors_on_edge_cases() {
     );
 
     // Deposits paused
-    f.authorize(&f.admin, &f.vault.address, "set_paused", (true,), &[]);
-    f.vault.set_paused(&true);
+    f.authorize(
+        &f.admin,
+        &f.vault.address,
+        "set_paused",
+        (f.admin.clone(), true),
+        &[],
+    );
+    f.vault.set_paused(&f.admin, &true);
     let paused_res = f.vault.try_preview_deposit(&usdc(10));
     assert_eq!(paused_res, Err(Ok(ContractError::DepositsPaused)));
 }

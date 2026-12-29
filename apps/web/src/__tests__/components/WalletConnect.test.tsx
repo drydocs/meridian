@@ -44,6 +44,7 @@ vi.mock("../../lib/wallet", () => ({
     id === "lobstr"
       ? { id, name: "LOBSTR", installUrl: "https://lobstr.co" }
       : { id, name: "Freighter", installUrl: "https://freighter.app" },
+  wallet: { disconnect: vi.fn() },
 }));
 
 vi.mock("react-i18next", () => ({

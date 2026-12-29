@@ -7,6 +7,9 @@ export function usePositions(publicKey: string | null) {
     queryFn: async () => {
       if (!publicKey) throw new Error("No public key");
       const data = await api.getPositions(publicKey);
+      if (data.incomplete) {
+        throw new Error("Incomplete position read");
+      }
       return data.positions;
     },
     enabled: !!publicKey,
