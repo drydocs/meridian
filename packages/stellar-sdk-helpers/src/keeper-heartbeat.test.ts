@@ -25,6 +25,12 @@ describe("heartbeatKey", () => {
     expect(heartbeatKey("migration", "mainnet")).toBe(
       "meridian:keeper:heartbeat:migration:mainnet"
     );
+    expect(heartbeatKey("alert", "testnet")).toBe(
+      "meridian:keeper:heartbeat:alert:testnet"
+    );
+    expect(heartbeatKey("snapshot", "mainnet")).toBe(
+      "meridian:keeper:heartbeat:snapshot:mainnet"
+    );
   });
 });
 
@@ -45,6 +51,18 @@ describe("isKeeperHealthy", () => {
     const interval = KEEPER_SCHEDULE_MS.migration;
     expect(isKeeperHealthy("migration", now - interval * 1.9, now)).toBe(true);
     expect(isKeeperHealthy("migration", now - interval * 2.1, now)).toBe(false);
+  });
+
+  it("enforces the 10-minute overdue threshold for alert and 2-hour threshold for snapshot", () => {
+    const now = 10_000_000;
+    expect(KEEPER_SCHEDULE_MS.alert).toBe(5 * 60_000);
+    expect(KEEPER_SCHEDULE_MS.snapshot).toBe(60 * 60_000);
+    expect(isKeeperHealthy("alert", now - 10 * 60_000, now)).toBe(true);
+    expect(isKeeperHealthy("alert", now - (10 * 60_000 + 1), now)).toBe(false);
+    expect(isKeeperHealthy("snapshot", now - 2 * 60 * 60_000, now)).toBe(true);
+    expect(isKeeperHealthy("snapshot", now - (2 * 60 * 60_000 + 1), now)).toBe(
+      false
+    );
   });
 });
 
@@ -67,6 +85,11 @@ describe("recordKeeperHeartbeat / getKeeperHeartbeat", () => {
     expect(
       await getKeeperHeartbeat(store, "migration", "testnet", logger())
     ).toBe(2);
+  });
+
+  it("returns null for a key that was never written to the in-memory store", async () => {
+    const store = createInMemoryKeeperHeartbeatStore();
+    expect(await store.get("missing")).toBeNull();
   });
 
   it("returns null and does not throw when the store read fails", async () => {
@@ -130,6 +153,33 @@ describe("createUpstashKeeperHeartbeatStore", () => {
       fetchImpl: fetchMock({ result: null }),
     });
     expect(await store.get("k")).toBeNull();
+  });
+
+  it("treats a non-numeric stored value as no heartbeat", async () => {
+    const store = createUpstashKeeperHeartbeatStore({
+      url: "https://redis.example",
+      token: "tok",
+      fetchImpl: fetchMock({ result: "not-a-number" }),
+    });
+    expect(await store.get("k")).toBeNull();
+  });
+
+  it("surfaces HTTP and Redis error responses instead of returning a value", async () => {
+    const http = createUpstashKeeperHeartbeatStore({
+      url: "https://redis.example",
+      token: "tok",
+      fetchImpl: vi.fn(async () => ({
+        ok: false,
+        status: 503,
+      })) as unknown as typeof fetch,
+    });
+    await expect(http.get("k")).rejects.toThrow(/HTTP 503/);
+    const redis = createUpstashKeeperHeartbeatStore({
+      url: "https://redis.example",
+      token: "tok",
+      fetchImpl: fetchMock({ error: "WRONGTYPE" }),
+    });
+    await expect(redis.set("k", 1)).rejects.toThrow(/WRONGTYPE/);
   });
 
   it("writes with an unconditional SET, no NX and no expiry", async () => {

@@ -12,7 +12,9 @@ async function handleConfig(
     if (!(await checkRateLimit(req, res))) return;
   } catch (_err) {
     console.error("[config] rate limit check failed:", _err);
-    res.status(503).json({ error: "Rate limiter unavailable; refusing to run" });
+    res
+      .status(503)
+      .json({ error: "Rate limiter unavailable; refusing to run" });
     return;
   }
 

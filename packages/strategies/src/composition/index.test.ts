@@ -732,4 +732,205 @@ describe("ComposedStrategy", () => {
       })
     ).toThrow(CompositionConstraintError);
   });
+
+  it("rejects a rebalance that breaches member leverage", () => {
+    const buy = (size: string): Strategy<null> => ({
+      name: "buy",
+      init: () => undefined,
+      step: () => undefined,
+      rebalance: () => [{ asset: USDC, size: amount(size) }],
+      close: () => [],
+    });
+    const strategy = new ComposedStrategy(
+      [
+        {
+          id: "levered",
+          strategy: buy("800"),
+          allocation: amount("0.5"),
+          config: null,
+        },
+        {
+          id: "calm",
+          strategy: buy("0"),
+          allocation: amount("0.5"),
+          config: null,
+        },
+      ],
+      { constraints: { maxLeverage: amount("1.5") } }
+    );
+    strategy.init({ startingCapital: amount("1000"), config: undefined });
+
+    // levered equity = 500, proposed order = 800 -> leverage = 1.6 > 1.5
+    expect(() =>
+      strategy.rebalance({
+        market: { timestamp: 1, prices: PRICES },
+        portfolio: staticPortfolio("1000", []),
+      })
+    ).toThrow(/member "levered" leverage 1\.6 exceeds limit 1\.5/);
+  });
+
+  it("rejects a rebalance after member drawdown breaches maxDrawdown", () => {
+    const strategy = new ComposedStrategy(
+      [
+        {
+          id: "alpha",
+          strategy: new BuyAndHoldStrategy(),
+          allocation: amount("0.5"),
+          config: { asset: USDC },
+        },
+        {
+          id: "cash",
+          strategy: {
+            name: "cash-only",
+            init: () => undefined,
+            step: () => undefined,
+            rebalance: () => [],
+            close: () => [],
+          },
+          allocation: amount("0.5"),
+          config: null,
+        },
+      ],
+      { constraints: { maxDrawdown: amount("0.1") } }
+    );
+
+    expect(() =>
+      composedBacktest(strategy, [USDC], ["100", "120", "90"], ["1", "1", "1"])
+    ).toThrow(/member "alpha" drawdown .* exceeds limit 0\.1/);
+  });
+
+  it("rejects a rebalance after member volatility breaches maxVolatility", () => {
+    const strategy = new ComposedStrategy(
+      [
+        {
+          id: "swingy",
+          strategy: new BuyAndHoldStrategy(),
+          allocation: amount("0.5"),
+          config: { asset: USDC },
+        },
+        {
+          id: "cash",
+          strategy: {
+            name: "cash-only",
+            init: () => undefined,
+            step: () => undefined,
+            rebalance: () => [],
+            close: () => [],
+          },
+          allocation: amount("0.5"),
+          config: null,
+        },
+      ],
+      { constraints: { maxVolatility: amount("0.1"), periodsPerYear: 4 } }
+    );
+
+    expect(() =>
+      composedBacktest(
+        strategy,
+        [USDC],
+        ["100", "130", "90", "125"],
+        ["1", "1", "1", "1"]
+      )
+    ).toThrow(/member "swingy" volatility .* exceeds limit 0\.1/);
+  });
+
+  it("reports unclampable risk-budget breach in clamp mode", () => {
+    const strategy = new ComposedStrategy(
+      [
+        {
+          id: "levered",
+          strategy: {
+            name: "levered",
+            init: () => undefined,
+            step: () => undefined,
+            rebalance: () => [{ asset: USDC, size: amount("800") }],
+            close: () => [],
+          },
+          allocation: amount("0.5"),
+          config: null,
+        },
+        {
+          id: "calm",
+          strategy: {
+            name: "calm",
+            init: () => undefined,
+            step: () => undefined,
+            rebalance: () => [],
+            close: () => [],
+          },
+          allocation: amount("0.5"),
+          config: null,
+        },
+      ],
+      { constraints: { maxLeverage: amount("1.5") }, mode: "clamp" }
+    );
+    strategy.init({ startingCapital: amount("1000"), config: undefined });
+
+    expect(() =>
+      strategy.rebalance({
+        market: { timestamp: 1, prices: PRICES },
+        portfolio: staticPortfolio("1000", []),
+      })
+    ).toThrow(
+      /cannot clamp member-leverage violation.*member "levered" leverage 1\.6 exceeds limit 1\.5/
+    );
+  });
+
+  it("keeps a member's realized gain in its equity after the position closes", () => {
+    const hold: Strategy<null> = {
+      name: "hold",
+      init: () => undefined,
+      step: () => undefined,
+      rebalance: () => [],
+      close: () => [],
+    };
+    const strategy = new ComposedStrategy(
+      [
+        {
+          id: "alpha",
+          strategy: hold,
+          allocation: amount("0.5"),
+          config: null,
+        },
+        {
+          id: "cash",
+          strategy: hold,
+          allocation: amount("0.5"),
+          config: null,
+        },
+      ],
+      { constraints: { maxDrawdown: amount("0.1") } }
+    );
+    strategy.init({ startingCapital: amount("1000"), config: undefined });
+    const portfolio = new Portfolio(amount("1000"));
+    const tick = (timestamp: number, price: string) =>
+      strategy.rebalance({
+        market: {
+          timestamp,
+          prices: new Map([[USDC, amount(price)]]),
+        },
+        portfolio,
+      });
+
+    // alpha buys 100 at 1 and marks to 600 equity at price 2 (peak).
+    portfolio.applyFill({
+      asset: USDC,
+      size: amount("100"),
+      price: amount("1"),
+      memberId: "alpha",
+    });
+    tick(1, "1");
+    tick(2, "2");
+
+    // Closing at 2 realizes +100 into alpha's equity; equity stays at 600,
+    // so no drawdown is reported. Dropping the realized gain would show a
+    // 500 trough (about 16.7 percent) and breach maxDrawdown.
+    portfolio.applyFill({
+      asset: USDC,
+      size: amount("-100"),
+      price: amount("2"),
+      memberId: "alpha",
+    });
+    expect(() => tick(3, "2")).not.toThrow();
+  });
 });

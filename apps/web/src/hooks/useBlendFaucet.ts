@@ -1,12 +1,10 @@
-import { USDC_ISSUER } from "@meridian/shared";
+import { USDC_ISSUER, type SupportedStablecoin } from "@meridian/shared";
 import { fetchBalances } from "../lib/horizonAccount";
 import { useSignAndSubmit } from "./useSignAndSubmit";
 import { useToastStore } from "../store/toast";
 import { useTranslation } from "react-i18next";
 import { mapError } from "../lib/errorMapper";
 import { WalletCancelledError } from "../lib/wallet";
-
-export type SupportedAsset = "USDC" | "EURC";
 
 // Configurable so the faucet can be rotated or disabled without a code
 // deploy; falls back to Blend's public testnet faucet.
@@ -16,29 +14,35 @@ const BLEND_FAUCET_URL =
 
 const BLEND_FAUCET_TIMEOUT_MS = 15_000;
 
-/** Returns true only for USDC on testnet — the only asset/network the Blend faucet supports. */
-export function faucetAvailableFor(asset: SupportedAsset, network: string): boolean {
+/** The Blend faucet only hands out test USDC. */
+export function faucetAvailableFor(
+  asset: SupportedStablecoin,
+  network: string
+): boolean {
   return asset === "USDC" && network === "testnet";
 }
 
+// Throws when Horizon can't be read (network error, timeout, a non-OK answer,
+// an unreadable body). That is not the same as "the wallet is funded", so it
+// is the caller's job to stop and tell the user rather than carry on. An
+// account that doesn't exist yet (404) is a successful read and passes
+// through unchanged.
 export async function hasBlendUsdcBalance(
   publicKey: string,
   network: string
 ): Promise<boolean> {
   const issuer = USDC_ISSUER[network];
   if (!issuer) return true;
-  try {
-    const account = await fetchBalances(publicKey, network);
-    if (!account) return true;
-    return account.balances.some(
-      (b) =>
-        b.asset_code === "USDC" &&
-        b.asset_issuer === issuer &&
-        parseFloat(b.balance) > 0
-    );
-  } catch {
-    return true;
-  }
+  const account = await fetchBalances(publicKey, network, {
+    throwOnError: true,
+  });
+  if (!account) return true;
+  return account.balances.some(
+    (b) =>
+      b.asset_code === "USDC" &&
+      b.asset_issuer === issuer &&
+      parseFloat(b.balance) > 0
+  );
 }
 
 export function useBlendFaucet() {

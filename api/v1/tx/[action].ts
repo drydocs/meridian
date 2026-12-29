@@ -5,8 +5,10 @@ import {
   handleWithdrawAssetsRequest,
   handleSubmitRequest,
   handleSetPausedRequest,
+  handleCancelMigrationRequest,
   handleAddTrustlineRequest,
   handleQuoteRequest,
+  handleTxStatusRequest,
 } from "@meridian/api-core";
 import { defineHandler, sendResponse } from "../../_lib/handler.js";
 import { readJsonBody, checkRateLimit } from "../../_lib/middleware.js";
@@ -24,6 +26,7 @@ const ACTIONS = {
   submit: handleSubmitRequest,
   "add-trustline": handleAddTrustlineRequest,
   "set-paused": handleSetPausedRequest,
+  "cancel-migration": handleCancelMigrationRequest,
   quote: handleQuoteRequest,
 } as const;
 
@@ -41,13 +44,24 @@ async function handleTx(
   res: VercelResponse
 ): Promise<void> {
   const action = req.query.action;
-  if (!isAction(action)) {
+  const isGet = req.method === "GET";
+
+  // On GET the dynamic segment carries a transaction hash, not an action.
+  if (isGet ? isAction(action) : req.method !== "POST") {
+    res.setHeader("Allow", isAction(action) ? "POST" : "GET");
+    sendResponse(req, res, 405, { error: "Method not allowed" });
+    return;
+  }
+  if (!isGet && !isAction(action)) {
     sendResponse(req, res, 404, { error: "Unknown action" });
     return;
   }
 
-  const rateLimitRoute =
-    action === "submit" ? "tx-submit" : "tx-build";
+  const rateLimitRoute = isGet
+    ? "read"
+    : action === "submit"
+      ? "tx-submit"
+      : "tx-build";
 
   // Rate limiting with dynamic route
   try {
@@ -60,11 +74,20 @@ async function handleTx(
     return;
   }
 
+  if (isGet) {
+    const result = await handleTxStatusRequest(action);
+    if (result.error) {
+      logError("tx.status_failed", req, result.error);
+    }
+    sendResponse(req, res, result.status, result.body);
+    return;
+  }
+
   const parsed = await readJsonBody(req, res);
   if (!parsed.ok) return;
 
   const rawKey = req.headers["idempotency-key"];
-  const result = await ACTIONS[action](
+  const result = await ACTIONS[action as Action](
     parsed.body,
     typeof rawKey === "string" ? { idempotencyKey: rawKey } : {}
   );
@@ -76,7 +99,6 @@ async function handleTx(
 
 export default defineHandler({
   route: "/api/v1/tx/{action}",
-  methods: ["POST"],
   rateLimit: false, // Handled manually inside handler for dynamic route
   handler: handleTx,
 });

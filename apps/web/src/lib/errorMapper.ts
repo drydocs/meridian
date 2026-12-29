@@ -20,6 +20,31 @@ import { WalletTimeoutError, WalletCancelledError } from "./wallet";
  */
 export const WALLET_DISCONNECTED_ERROR = "WALLET_DISCONNECTED";
 
+/**
+ * WalletConnect v2 JSON-RPC error codes mapped to localized user messages.
+ *  - 5000: user rejected the signing request
+ *  - 5001: user disapproved the chain or method
+ *  - 6000: session disconnected by the wallet
+ *  - 8000: session or request expired
+ */
+const WALLETCONNECT_CODE_TO_KEY: Record<number, string> = {
+  5000: "walletConnect.signRejected",
+  5001: "walletConnect.chainUnsupported",
+  6000: "walletConnect.walletDisconnected",
+  8000: "walletConnect.sessionExpired",
+};
+
+function hasNumericCodeAndMessage(
+  err: unknown
+): err is { code: number; message: string } {
+  return (
+    typeof err === "object" &&
+    err !== null &&
+    typeof (err as { code?: unknown }).code === "number" &&
+    typeof (err as { message?: unknown }).message === "string"
+  );
+}
+
 export class TransactionNotConfirmedError extends Error {
   constructor(
     readonly status: "PENDING" | "OUTCOME_UNKNOWN",
@@ -31,6 +56,48 @@ export class TransactionNotConfirmedError extends Error {
 }
 
 /**
+ * Raised before the wallet is asked to sign when the review's transaction is
+ * too close to its expiry to be signed and submitted in time. It carries the
+ * same code the API uses for an expired submission, so both take one path.
+ */
+export class ReviewExpiredError extends Error {
+  readonly code = "TX_EXPIRED";
+
+  constructor() {
+    super("REVIEW_EXPIRED");
+    this.name = "ReviewExpiredError";
+  }
+}
+
+/** Submit rejections that are fixed by building a new transaction. */
+const REBUILD_CODES = new Set(["TX_EXPIRED", "TX_STALE", "TX_FEE_TOO_LOW"]);
+
+/** The localized message for each submit rejection code. */
+const TX_CODE_TO_KEY: Record<string, string> = {
+  TX_EXPIRED: "errors.txExpired",
+  TX_STALE: "errors.txStale",
+  TX_FEE_TOO_LOW: "errors.txFeeTooLow",
+  TX_NO_XLM: "errors.txNoXlm",
+};
+
+// Read structurally rather than with `instanceof`, so an error carrying a
+// code is recognized wherever it was created.
+function errorCode(err: unknown): string | undefined {
+  const code = (err as { code?: unknown } | null)?.code;
+  return typeof code === "string" ? code : undefined;
+}
+
+/**
+ * True when the failure means the built transaction can no longer land and a
+ * fresh one has to be built and reviewed again. The old XDR must not be
+ * submitted again.
+ */
+export function isRebuildableError(err: unknown): boolean {
+  const code = errorCode(err);
+  return code !== undefined && REBUILD_CODES.has(code);
+}
+
+/**
  * Map from the exact server-sent error strings defined in
  * `packages/api-core/src/tx.ts` to i18n translation keys.
  */
@@ -38,8 +105,22 @@ const SERVER_MESSAGE_TO_KEY: Record<string, string> = {
   // Contract code 3 — DepositsPaused
   "Deposits are currently paused. Try again later.": "errors.depositsPaused",
 
+  // Contract code 4 — ZeroAmount
+  "Enter an amount greater than zero.": "errors.zeroAmount",
+
+  // Contract code 5 — DepositTooSmall
+  "This deposit is too small to receive any shares. Deposit a larger amount.":
+    "errors.depositTooSmall",
+
+  // Contract code 6 — NoSharesOutstanding
+  "The vault has no shares to withdraw against.": "errors.noSharesOutstanding",
+
   // Contract code 7 — InsufficientShares
   "Insufficient shares for this withdrawal.": "errors.insufficientShares",
+
+  // Contract code 8 — WithdrawalTooSmall
+  "This withdrawal is too small to return any USDC. Withdraw a larger amount.":
+    "errors.withdrawalTooSmall",
 
   // Contract code 15 — MinAmountOutNotMet (withdrawal slippage)
   "Withdrawal returned less USDC than your minimum. Adjust slippage and retry.":
@@ -61,13 +142,9 @@ const SERVER_MESSAGE_TO_KEY: Record<string, string> = {
   "Insufficient liquidity in the underlying yield protocol for this withdrawal. Try a smaller amount or retry later.":
     "errors.adapterLiquidityInsufficient",
 
-  // MissingTrustlineError — single asset (USDC) — kept for older servers
+  // MissingTrustlineError — single asset
   "Missing USDC trustline. Add the trustline via POST /api/v1/tx/add-trustline before depositing or withdrawing.":
     "errors.missingUsdcTrustline",
-
-  // MissingTrustlineError — single asset (EURC) — new dynamic message format
-  "Missing EURC trustline. Add the trustline via POST /api/v1/tx/add-trustline before depositing or withdrawing.":
-    "errors.missingAssetTrustline",
 
   // MissingTrustlineError — multiple assets (USDC + mUSDC)
   "Missing MUSDC trustline. Add the trustline via POST /api/v1/tx/add-trustline before depositing or withdrawing.":
@@ -76,7 +153,7 @@ const SERVER_MESSAGE_TO_KEY: Record<string, string> = {
   "Missing required trustlines: USDC, MUSDC. Add them via POST /api/v1/tx/add-trustline before depositing or withdrawing.":
     "errors.missingTrustline",
 
-  // CALLER_FACING_TX_ERRORS passthrough (kept for older servers)
+  // CALLER_FACING_TX_ERRORS passthrough
   "USDC trustline missing": "errors.missingUsdcTrustline",
   "All required trustlines already exist": "errors.trustlinesAlreadyExist",
 
@@ -91,6 +168,7 @@ const SERVER_MESSAGE_TO_KEY: Record<string, string> = {
   // translated `walletConnect.walletDisconnected` string (which differs per
   // locale and so would never match here in fr).
   [WALLET_DISCONNECTED_ERROR]: "errors.walletDisconnected",
+  "Wallet is not connected": "errors.walletDisconnected",
 
   // wallet.connect() / wallet.sign() — user closed the popup or rejected the
   // request. These strings come from the wallet adapters / SDKs, which do not
@@ -119,25 +197,6 @@ function isMissingTrustlineMessage(message: string): boolean {
     message.includes("trustline") &&
     message.includes("add-trustline")
   );
-}
-
-/**
- * Extract the asset code from a MissingTrustlineError message.
- * Expected formats:
- *   "Missing USDC trustline. Add the trustline via POST /api/v1/tx/add-trustline before depositing or withdrawing."
- *   "Missing EURC trustline. Add the trustline via POST /api/v1/tx/add-trustline before depositing or withdrawing."
- *   "Missing required trustlines: USDC, MUSDC. Add them via POST /api/v1/tx/add-trustline before depositing or withdrawing."
- */
-function extractMissingAsset(message: string): string | undefined {
-  // Single asset format: "Missing {ASSET} trustline..."
-  const singleMatch = message.match(/^Missing (USDC|EURC) trustline/);
-  if (singleMatch) return singleMatch[1];
-
-  // Multiple assets format: "Missing required trustlines: USDC, MUSDC..."
-  const multiMatch = message.match(/^Missing required trustlines: ([^.]+)/);
-  if (multiMatch) return multiMatch[1].trim();
-
-  return undefined;
 }
 
 /**
@@ -198,6 +257,10 @@ export function mapError(
   t: TFunction,
   fallbackKey?: string
 ): MappedError {
+  if (hasNumericCodeAndMessage(err) && err.code in WALLETCONNECT_CODE_TO_KEY) {
+    return { message: t(WALLETCONNECT_CODE_TO_KEY[err.code]!) };
+  }
+
   if (err instanceof TransactionNotConfirmedError) {
     return {
       message: t(
@@ -222,6 +285,24 @@ export function mapError(
     return { message: t("errors.walletCancelled") };
   }
 
+  // A submit rejection the API classified. The code decides the message, so
+  // it never falls through to the generic submit failure.
+  const txCode = errorCode(err);
+  if (txCode === "TX_FAILED") {
+    const resultCode = (err as { resultCode?: unknown }).resultCode;
+    return {
+      message: t("errors.txFailed", {
+        resultCode: typeof resultCode === "string" ? resultCode : "unknown",
+      }),
+    };
+  }
+  if (err instanceof ReviewExpiredError) {
+    return { message: t("errors.reviewExpired") };
+  }
+  if (txCode !== undefined && txCode in TX_CODE_TO_KEY) {
+    return { message: t(TX_CODE_TO_KEY[txCode]!) };
+  }
+
   const raw = err.message;
 
   // 1. Exact match in the lookup table.
@@ -231,7 +312,7 @@ export function mapError(
 
   // 2. MissingTrustlineError — dynamic asset list in message.
   if (isMissingTrustlineMessage(raw)) {
-    const asset = extractMissingAsset(raw);
+    const asset = /^Missing (USDC|EURC) trustline/.exec(raw)?.[1];
     if (asset) {
       return { message: t("errors.missingAssetTrustline", { asset }) };
     }

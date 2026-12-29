@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { renderHook, waitFor } from "@testing-library/react";
-import { USDC_ISSUER, EURC_ISSUER } from "@meridian/shared";
+import { APP_NETWORK, EURC_ISSUER, USDC_ISSUER } from "@meridian/shared";
 import {
   fetchSpendableBalance,
   useAssetBalance,
@@ -12,21 +12,20 @@ vi.mock("../../lib/horizonAccount", () => ({
   fetchBalances: vi.fn(),
 }));
 
-const TESTNET_USDC_ISSUER = USDC_ISSUER.testnet;
-const TESTNET_EURC_ISSUER = EURC_ISSUER.testnet;
+const TESTNET_ISSUER = USDC_ISSUER.testnet;
 
 describe("fetchSpendableBalance", () => {
   beforeEach(() => {
     vi.clearAllMocks();
   });
 
-  it("calculates spendable USDC balance deducting selling liabilities", async () => {
+  it("calculates spendable balance deducting selling liabilities", async () => {
     vi.mocked(fetchBalances).mockResolvedValueOnce({
       balances: [
         {
           asset_type: "credit_alphanum4",
           asset_code: "USDC",
-          asset_issuer: TESTNET_USDC_ISSUER,
+          asset_issuer: TESTNET_ISSUER,
           balance: "100.5000000",
           selling_liabilities: "20.5000000",
         },
@@ -37,30 +36,13 @@ describe("fetchSpendableBalance", () => {
     expect(balance).toBe(80);
   });
 
-  it("calculates spendable EURC balance deducting selling liabilities", async () => {
-    vi.mocked(fetchBalances).mockResolvedValueOnce({
-      balances: [
-        {
-          asset_type: "credit_alphanum4",
-          asset_code: "EURC",
-          asset_issuer: TESTNET_EURC_ISSUER,
-          balance: "100.5000000",
-          selling_liabilities: "20.5000000",
-        },
-      ],
-    } as unknown as Awaited<ReturnType<typeof fetchBalances>>);
-
-    const balance = await fetchSpendableBalance("GANYONE", "testnet", "EURC");
-    expect(balance).toBe(80);
-  });
-
   it("clamps spendable balance to 0 if liabilities exceed balance", async () => {
     vi.mocked(fetchBalances).mockResolvedValueOnce({
       balances: [
         {
           asset_type: "credit_alphanum4",
           asset_code: "USDC",
-          asset_issuer: TESTNET_USDC_ISSUER,
+          asset_issuer: TESTNET_ISSUER,
           balance: "10.0000000",
           selling_liabilities: "25.0000000",
         },
@@ -85,12 +67,31 @@ describe("fetchSpendableBalance", () => {
     expect(balance).toBe(0);
   });
 
-  it("returns 0 when account holds no EURC trustline", async () => {
+  it("reads the EURC line net of selling liabilities", async () => {
     vi.mocked(fetchBalances).mockResolvedValueOnce({
       balances: [
         {
-          asset_type: "native",
-          balance: "50.0000000",
+          asset_type: "credit_alphanum4",
+          asset_code: "EURC",
+          asset_issuer: EURC_ISSUER.testnet,
+          balance: "100.5000000",
+          selling_liabilities: "20.5000000",
+        },
+      ],
+    } as unknown as Awaited<ReturnType<typeof fetchBalances>>);
+
+    const balance = await fetchSpendableBalance("GANYONE", "testnet", "EURC");
+    expect(balance).toBe(80);
+  });
+
+  it("returns 0 for EURC when the account only holds USDC", async () => {
+    vi.mocked(fetchBalances).mockResolvedValueOnce({
+      balances: [
+        {
+          asset_type: "credit_alphanum4",
+          asset_code: "USDC",
+          asset_issuer: TESTNET_ISSUER,
+          balance: "100.0000000",
         },
       ],
     } as unknown as Awaited<ReturnType<typeof fetchBalances>>);
@@ -102,9 +103,9 @@ describe("fetchSpendableBalance", () => {
   it("throws when Horizon fetch fails", async () => {
     vi.mocked(fetchBalances).mockResolvedValueOnce(null);
 
-    await expect(fetchSpendableBalance("GANYONE", "testnet", "USDC")).rejects.toThrow(
-      "Failed to fetch balance from Horizon"
-    );
+    await expect(
+      fetchSpendableBalance("GANYONE", "testnet", "USDC")
+    ).rejects.toThrow("Failed to fetch balance from Horizon");
   });
 
   it("returns undefined when no USDC issuer is configured for the network", async () => {
@@ -122,22 +123,6 @@ describe("fetchSpendableBalance", () => {
     const balance = await fetchSpendableBalance("GANYONE", "unknown", "USDC");
     expect(balance).toBeUndefined();
   });
-
-  it("returns undefined when no EURC issuer is configured for the network", async () => {
-    vi.mocked(fetchBalances).mockResolvedValueOnce({
-      balances: [
-        {
-          asset_type: "credit_alphanum4",
-          asset_code: "EURC",
-          asset_issuer: "GSOMEOTHERISSUER",
-          balance: "100.0000000",
-        },
-      ],
-    } as unknown as Awaited<ReturnType<typeof fetchBalances>>);
-
-    const balance = await fetchSpendableBalance("GANYONE", "unknown", "EURC");
-    expect(balance).toBeUndefined();
-  });
 });
 
 describe("useAssetBalance hook", () => {
@@ -145,7 +130,6 @@ describe("useAssetBalance hook", () => {
     vi.clearAllMocks();
     useWalletStore.setState({
       publicKey: "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5",
-      network: "testnet",
       connected: true,
     });
   });
@@ -160,13 +144,17 @@ describe("useAssetBalance hook", () => {
     });
   });
 
-  it("returns spendable USDC balance on successful fetch", async () => {
+  it("returns spendable balance on successful fetch using APP_NETWORK even when walletNetwork differs", async () => {
+    const otherNetwork =
+      APP_NETWORK.network === "mainnet" ? "testnet" : "mainnet";
+    useWalletStore.setState({ walletNetwork: otherNetwork });
+    const appIssuer = USDC_ISSUER[APP_NETWORK.network];
     vi.mocked(fetchBalances).mockResolvedValueOnce({
       balances: [
         {
           asset_type: "credit_alphanum4",
           asset_code: "USDC",
-          asset_issuer: TESTNET_USDC_ISSUER,
+          asset_issuer: appIssuer,
           balance: "50.0000000",
           selling_liabilities: "5.0000000",
         },
@@ -177,27 +165,11 @@ describe("useAssetBalance hook", () => {
 
     await waitFor(() => {
       expect(result.current.balance).toBe(45);
-      expect(result.current.isError).toBe(false);
-    });
-  });
-
-  it("returns spendable EURC balance on successful fetch", async () => {
-    vi.mocked(fetchBalances).mockResolvedValueOnce({
-      balances: [
-        {
-          asset_type: "credit_alphanum4",
-          asset_code: "EURC",
-          asset_issuer: TESTNET_EURC_ISSUER,
-          balance: "50.0000000",
-          selling_liabilities: "5.0000000",
-        },
-      ],
-    } as unknown as Awaited<ReturnType<typeof fetchBalances>>);
-
-    const { result } = renderHook(() => useAssetBalance("EURC"));
-
-    await waitFor(() => {
-      expect(result.current.balance).toBe(45);
+      expect(fetchBalances).toHaveBeenCalledWith(
+        "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5",
+        APP_NETWORK.network,
+        { missingAsEmpty: true }
+      );
       expect(result.current.isError).toBe(false);
     });
   });
@@ -214,12 +186,13 @@ describe("useAssetBalance hook", () => {
   });
 
   it("refetches when refetch is called", async () => {
+    const appIssuer = USDC_ISSUER[APP_NETWORK.network];
     vi.mocked(fetchBalances).mockResolvedValueOnce({
       balances: [
         {
           asset_type: "credit_alphanum4",
           asset_code: "USDC",
-          asset_issuer: TESTNET_USDC_ISSUER,
+          asset_issuer: appIssuer,
           balance: "50.0000000",
         },
       ],
@@ -236,7 +209,7 @@ describe("useAssetBalance hook", () => {
         {
           asset_type: "credit_alphanum4",
           asset_code: "USDC",
-          asset_issuer: TESTNET_USDC_ISSUER,
+          asset_issuer: appIssuer,
           balance: "75.0000000",
         },
       ],

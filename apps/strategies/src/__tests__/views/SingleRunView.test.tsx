@@ -149,6 +149,28 @@ describe("SingleRunView", () => {
     }
   });
 
+  it("mounts the run charts for a completed run only", async () => {
+    const onRunComplete = vi.fn<(run: ScenarioRun) => void>();
+    render(<SingleRunView onRunComplete={onRunComplete} />);
+
+    expect(screen.queryByTestId("run-charts-panel")).toBeNull();
+
+    submit();
+
+    const panel = await screen.findByTestId("run-charts-panel");
+    const run = onRunComplete.mock.calls[0]![0];
+    expect(panel.textContent).toContain(
+      `${run.result.snapshots.length} snapshots`
+    );
+    expect(screen.getByTestId("chart-drawdown")).toBeTruthy();
+
+    change("input-startingCapital", "0");
+    submit();
+
+    await screen.findByTestId("run-error");
+    expect(screen.queryByTestId("run-charts-panel")).toBeNull();
+  });
+
   it("drops the previous run when a later submission fails", async () => {
     const onRunCleared = vi.fn();
     render(<SingleRunView onRunCleared={onRunCleared} />);
