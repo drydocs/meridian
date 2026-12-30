@@ -406,7 +406,16 @@ Closes #N
 
 ### Changelog
 
-Maintainers own the changelog. Contributors do not need to update it.
+Maintainers own the changelog and the release process. Contributors do not need to update `CHANGELOG.md` or add a changeset.
+
+#### Cutting a release (maintainers)
+
+The five public packages (`@meridian/sdk`, `@meridian/shared`, `@meridian/api-core`, `@meridian/stellar-sdk-helpers`, and `@meridian/strategies`) are versioned together as a fixed Changesets group (`.changeset/config.json`). `@meridian/contracts` and the private apps are ignored.
+
+1. Confirm `CHANGELOG.md` has the upcoming notes under `## [Unreleased]` and run `pnpm release:check` locally if desired.
+2. In GitHub Actions, run the **Release** workflow (`.github/workflows/release.yml`) via **Run workflow** (`workflow_dispatch`) and choose `patch`, `minor`, or `major` for `bump`.
+3. The workflow creates a changeset for the fixed group, runs `changeset version`, moves `## [Unreleased]` in `CHANGELOG.md` into `## [X.Y.Z] - YYYY-MM-DD` with a fresh `## [Unreleased]` heading above it, and opens a `chore(release): vX.Y.Z` pull request.
+4. Review and merge that pull request into `main`. Merging it triggers the second job in `.github/workflows/release.yml`, which creates the `vX.Y.Z` git tag and publishes a GitHub Release using the new changelog section as the release notes. Packages are not published to npm by this workflow.
 
 ### Rules
 

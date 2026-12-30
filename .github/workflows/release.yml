@@ -1,0 +1,172 @@
+name: Release
+
+permissions: {}
+
+on:
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: "Semver bump for the grouped public packages"
+        required: true
+        type: choice
+        options:
+          - patch
+          - minor
+          - major
+  pull_request:
+    types:
+      - closed
+    branches:
+      - main
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  prepare-release:
+    if: github.event_name == 'workflow_dispatch'
+    name: Prepare Release PR
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Verify pre-release state
+        run: pnpm release:check
+
+      - name: Create changeset and version grouped packages
+        id: version
+        env:
+          BUMP: ${{ inputs.bump }}
+        run: |
+          case "$BUMP" in
+            patch|minor|major) ;;
+            *)
+              echo "Invalid bump: $BUMP" >&2
+              exit 1
+              ;;
+          esac
+
+          cat <<EOF > .changeset/release-bump.md
+          ---
+          "@meridian/sdk": ${BUMP}
+          "@meridian/shared": ${BUMP}
+          "@meridian/api-core": ${BUMP}
+          "@meridian/stellar-sdk-helpers": ${BUMP}
+          "@meridian/strategies": ${BUMP}
+          ---
+
+          Maintainer-triggered ${BUMP} release.
+          EOF
+
+          pnpm exec changeset version
+          VERSION="$(node -p 'JSON.parse(require("node:fs").readFileSync("packages/sdk/package.json", "utf8")).version')"
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+
+      - name: Update CHANGELOG.md
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          pnpm exec tsx scripts/release-changelog.ts roll "$VERSION"
+          pnpm release:check
+
+      - name: Push release branch and open pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          BRANCH="chore/release-v${VERSION}"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -b "$BRANCH"
+          git add -A
+          git commit -m "chore(release): v${VERSION}"
+
+          AUTH_HEADER="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+          git -c "http.https://github.com/.extraheader=${AUTH_HEADER}" push --set-upstream origin "$BRANCH"
+
+          gh pr create \
+            --base main \
+            --head "$BRANCH" \
+            --title "chore(release): v${VERSION}" \
+            --body "$(cat <<EOF
+          ## Summary
+
+          - Bump the grouped public packages (\`@meridian/sdk\`, \`@meridian/shared\`, \`@meridian/api-core\`, \`@meridian/stellar-sdk-helpers\`, \`@meridian/strategies\`) to \`v${VERSION}\`.
+          - Date the \`[Unreleased]\` section of \`CHANGELOG.md\` as \`[${VERSION}]\` and add a fresh \`[Unreleased]\` heading.
+
+          ## Test plan
+
+          - [x] \`pnpm release:check\` passed in the release workflow
+          - [ ] Verify CI checks pass before merging
+          EOF
+          )"
+
+  publish-release:
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.merged == true &&
+      startsWith(github.event.pull_request.title, 'chore(release): v')
+    name: Tag & Publish GitHub Release
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.merge_commit_sha }}
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Verify release state and extract notes
+        id: release
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          pnpm release:check
+          VERSION="$(node -p 'JSON.parse(require("node:fs").readFileSync("packages/sdk/package.json", "utf8")).version')"
+          EXPECTED_TITLE="chore(release): v${VERSION}"
+          if [ "$PR_TITLE" != "$EXPECTED_TITLE" ]; then
+            echo "PR title '${PR_TITLE}' does not match expected '${EXPECTED_TITLE}'" >&2
+            exit 1
+          fi
+          pnpm exec tsx scripts/release-changelog.ts notes "$VERSION" > /tmp/release-notes.md
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+
+      - name: Create git tag and GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.release.outputs.version }}
+          MERGE_SHA: ${{ github.event.pull_request.merge_commit_sha }}
+        run: |
+          gh release create "v${VERSION}" \
+            --target "$MERGE_SHA" \
+            --title "v${VERSION}" \
+            --notes-file /tmp/release-notes.md
