@@ -52,9 +52,9 @@ pub enum ContractError {
     /// ADPT_SH/TOTAL_SH ratio shifted between when the caller estimated
     /// their proceeds and when their transaction landed.
     MinAmountOutNotMet = 15,
-    /// `accept_admin` was called with no pending nominee recorded (no
-    /// `transfer_admin` call has happened, or a previous nomination was
-    /// already accepted).
+    /// `accept_admin` or `cancel_admin_transfer` was called with no pending
+    /// nominee recorded (no `transfer_admin` call has happened, or a previous
+    /// nomination was already accepted or cancelled).
     NoPendingAdmin = 16,
     /// The adapter reported zero or negative total assets while the vault
     /// still has shares outstanding, indicating a broken adapter or
@@ -178,4 +178,10 @@ pub enum ContractError {
     /// `clear_operator` was called when no operator is set, or a non-admin
     /// caller invoked an operator-capable entry point when no operator is set.
     OperatorNotSet = 44,
+    /// `accept_admin` was called before `ADMIN_HANDOVER_DELAY_LEDGERS` had
+    /// elapsed since the matching `transfer_admin`.
+    AdminTransferNotReady = 45,
+    /// `accept_admin` was called after `ADMIN_NOMINATION_TTL_LEDGERS` had
+    /// elapsed since the matching `transfer_admin`.
+    AdminTransferExpired = 46,
 }

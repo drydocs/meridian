@@ -45,9 +45,9 @@
       "memory_bytes": 14108
     },
     "vault.accept_admin": {
-      "cpu_instructions": 61283,
-      "fee_stroops": 1330406,
-      "memory_bytes": 14436
+      "cpu_instructions": 73321,
+      "fee_stroops": 1400582,
+      "memory_bytes": 17760
     },
     "blend_adapter.deposit": {
       "cpu_instructions": 325220,
