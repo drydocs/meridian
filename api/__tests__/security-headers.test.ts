@@ -83,7 +83,7 @@ describe("vercel.json security headers", () => {
     expect(directive(policy, "img-src")).toBe("img-src 'self' data:");
     expect(directive(policy, "font-src")).toBe("font-src 'self' data:");
     expect(directive(policy, "connect-src")).toBe(
-      "connect-src 'self' https://horizon.stellar.org https://horizon-testnet.stellar.org https://ewqw4hx7oa.execute-api.us-east-1.amazonaws.com https://*.ingest.sentry.io https://*.ingest.us.sentry.io wss://relay.walletconnect.org"
+      "connect-src 'self' https://horizon.stellar.org https://horizon-testnet.stellar.org https://ewqw4hx7oa.execute-api.us-east-1.amazonaws.com https://*.ingest.sentry.io https://*.ingest.us.sentry.io wss://relay.walletconnect.org https://verify.walletconnect.org https://verify.walletconnect.com https://pulse.walletconnect.org"
     );
     expect(policy).not.toContain("unsafe-eval");
     expect(directive(policy, "frame-src")).toBe("frame-src 'none'");
