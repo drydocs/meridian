@@ -38,6 +38,8 @@ export interface ComposedStrategyMember<TConfig = unknown> {
   readonly strategy: Strategy<TConfig>;
   readonly allocation: FixedPointDecimal;
   readonly config: TConfig;
+  /** Asset the member is exposed to; required by `netExposureByAsset`. */
+  readonly underlyingAsset?: AssetSymbol | undefined;
 }
 
 interface InitializedMember {
