@@ -1,14 +1,13 @@
 @import "tailwindcss";
+@import "@meridian/brand/tokens.css";
 
-/* Brand tokens (apps/docs/overview/brand-guidelines.md).
-   Mirrored in apps/landing/index.html and
-   apps/docs/.vitepress/theme/custom.css. */
+/* Brand tokens come from @meridian/brand/tokens.css. */
 @theme {
-  --color-night: #070d19;
-  --color-deep: #0d1e35;
-  --color-paper: #f0f4ff;
-  --color-entry: #3b82f6;
-  --color-settled: #10b981;
+  --color-night: var(--brand-night);
+  --color-deep: var(--brand-deep);
+  --color-paper: var(--brand-paper);
+  --color-entry: var(--brand-entry);
+  --color-settled: var(--brand-settled);
 }
 
 /* The oversized fixed-position watermark in App.tsx isn't clipped by an
