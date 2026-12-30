@@ -126,3 +126,22 @@ export interface WaitForConfirmationOptions {
   /** Polling interval, in milliseconds. Default 1000. */
   pollIntervalMs?: number;
 }
+
+/**
+ * A valuation snapshot recorded when a simulation run completes.
+ *
+ * Values are fixed-point decimal strings keyed by unit (asset symbol or
+ * `"total"`), and the price table records the asset prices used to produce
+ * them. Snapshots are immutable once written: re-running the same inputs
+ * never rewrites a stored snapshot.
+ */
+export interface ValuationSnapshot {
+  /** Identifier of the run that produced this snapshot. */
+  runId: string;
+  /** Unix timestamp (milliseconds) when the snapshot was recorded. */
+  timestamp: number;
+  /** Value of the run in each unit, as fixed-point decimal strings. */
+  values: Record<string, string>;
+  /** Asset prices used to compute the values, as fixed-point decimal strings. */
+  prices: Record<string, string>;
+}

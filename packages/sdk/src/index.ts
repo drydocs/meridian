@@ -19,6 +19,7 @@ export type {
   WaitForConfirmationOptions,
 } from "./types.js";
 export type { Rounding } from "./vault-base.js";
+export type { ValuationSnapshot } from "./valuation-snapshot.js";
 export {
   VaultBase,
   VIRTUAL_OFFSET,
