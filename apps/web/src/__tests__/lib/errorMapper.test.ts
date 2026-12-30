@@ -89,6 +89,19 @@ describe("mapError", () => {
       "Deposits are currently paused. Try again later.",
       "errors.depositsPaused",
     ],
+    ["Enter an amount greater than zero.", "errors.zeroAmount"],
+    [
+      "This deposit is too small to receive any shares. Deposit a larger amount.",
+      "errors.depositTooSmall",
+    ],
+    [
+      "The vault has no shares to withdraw against.",
+      "errors.noSharesOutstanding",
+    ],
+    [
+      "This withdrawal is too small to return any USDC. Withdraw a larger amount.",
+      "errors.withdrawalTooSmall",
+    ],
     ["Insufficient shares for this withdrawal.", "errors.insufficientShares"],
     [
       "Withdrawal returned less USDC than your minimum. Adjust slippage and retry.",
@@ -136,6 +149,18 @@ describe("mapError", () => {
     ["Signing cancelled", "errors.walletDeclined"],
     ["Connection cancelled", "errors.walletDeclined"],
   ];
+
+  it("names the asset for a missing EURC trustline", () => {
+    const result = mapError(
+      new Error(
+        "Missing EURC trustline. Add the trustline via POST /api/v1/tx/add-trustline before depositing or withdrawing."
+      ),
+      t
+    );
+    expect(result.message).toBe(
+      'errors.missingAssetTrustline({"asset":"EURC"})'
+    );
+  });
 
   knownCases.forEach(([serverMessage, expectedKey]) => {
     it(`maps known message "${serverMessage.slice(0, 50)}…" → ${expectedKey}`, () => {
@@ -269,12 +294,17 @@ describe("errors i18n keys", () => {
   const errorKeys = [
     "depositsPaused",
     "insufficientShares",
+    "zeroAmount",
+    "depositTooSmall",
+    "noSharesOutstanding",
+    "withdrawalTooSmall",
     "withdrawalSlippage",
     "adapterLiquidityInsufficient",
     "slippageExceeded",
     "maxSharesExceeded",
     "depositCapExceeded",
     "missingUsdcTrustline",
+    "missingAssetTrustline",
     "missingTrustline",
     "trustlinesAlreadyExist",
     "depositBuildFailed",

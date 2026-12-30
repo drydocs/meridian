@@ -1,12 +1,12 @@
 import { useState } from "react";
 import { useQueryClient, type QueryClient } from "@tanstack/react-query";
-import { APP_NETWORK } from "@meridian/shared";
+import { APP_NETWORK, type SupportedStablecoin } from "@meridian/shared";
 import { useWalletStore } from "../store/wallet";
 import { api, type ApiPosition, type VaultState } from "../lib/api";
 import { useToastStore } from "../store/toast";
 import { useSignAndSubmit } from "./useSignAndSubmit";
 import { useTrustlines } from "./useTrustlines";
-import { useBlendFaucet } from "./useBlendFaucet";
+import { faucetAvailableFor, useBlendFaucet } from "./useBlendFaucet";
 import { usePositionPolling } from "./usePositionPolling";
 import { useTranslation } from "react-i18next";
 import { parseMoneyInput } from "../lib/format";
@@ -16,7 +16,11 @@ import {
   fetchFreshVaultState,
 } from "./useVaultState";
 import { useActivityStore } from "../store/activity";
-import { isRebuildableError, mapError } from "../lib/errorMapper";
+import {
+  isRebuildableError,
+  mapError,
+  TransactionNotConfirmedError,
+} from "../lib/errorMapper";
 import { WalletCancelledError } from "../lib/wallet";
 import {
   useTransactionReviewStore,
@@ -112,7 +116,7 @@ export function useVaultActions() {
   async function deposit(
     amount: string,
     vaultId: string,
-    asset: string,
+    asset: SupportedStablecoin,
     minSharesOut?: string,
     riskAcknowledged?: boolean
   ): Promise<boolean> {
@@ -175,18 +179,18 @@ export function useVaultActions() {
       // on and failing on-chain.
       let hasTrustlines: boolean;
       try {
-        hasTrustlines = await hasRequiredTrustlines(publicKey, network);
+        hasTrustlines = await hasRequiredTrustlines(publicKey, network, asset);
       } catch (err) {
         return failAccountCheck(err);
       }
       if (!hasTrustlines) {
-        const ok = await addTrustline();
+        const ok = await addTrustline(asset);
         if (!ok) return false;
       }
 
       // On testnet, automatically fund the wallet from Blend's faucet when the
-      // user has no USDC balance.
-      if (APP_NETWORK.network === "testnet") {
+      // user has no USDC balance. The faucet has nothing for other assets.
+      if (faucetAvailableFor(asset, network)) {
         let hasFunds: boolean;
         try {
           hasFunds = await hasBlendUsdcBalance(publicKey, network);
@@ -287,6 +291,15 @@ export function useVaultActions() {
       return true;
     } catch (err) {
       const msg = mapError(err, t, "vaultActions.depositFailed").message;
+      if (err instanceof TransactionNotConfirmedError) {
+        updateActivity(activityId, {
+          status: "submitted",
+          transactionHash: err.hash,
+          error: undefined,
+        });
+        push("info", msg);
+        return false;
+      }
       if (err instanceof WalletCancelledError) {
         updateActivity(activityId, { status: "failed", error: msg });
         return false;
@@ -464,6 +477,15 @@ export function useVaultActions() {
       return true;
     } catch (err) {
       const msg = mapError(err, t, "vaultActions.withdrawalFailed").message;
+      if (err instanceof TransactionNotConfirmedError) {
+        updateActivity(activityId, {
+          status: "submitted",
+          transactionHash: err.hash,
+          error: undefined,
+        });
+        push("info", msg);
+        return false;
+      }
       if (err instanceof WalletCancelledError) {
         updateActivity(activityId, { status: "failed", error: msg });
         return false;

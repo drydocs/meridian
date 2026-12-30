@@ -72,6 +72,7 @@
     "depositTarget": "Dépôt vers",
     "earned": "Gains",
     "connectUSDC": "Connectez votre portefeuille pour déposer des USDC et commencer à générer du rendement automatiquement.",
+    "connectWallet": "Connectez votre portefeuille pour déposer et commencer à générer du rendement automatiquement.",
     "amount": "Montant",
     "amountAriaLabel": "Montant en {{currency}}",
     "balance": "Solde",
@@ -313,6 +314,10 @@
   "errors": {
     "depositsPaused": "Les dépôts sont suspendus. Veuillez réessayer plus tard.",
     "insufficientShares": "Vous n'avez pas assez de parts pour ce retrait.",
+    "zeroAmount": "Saisissez un montant supérieur à zéro.",
+    "depositTooSmall": "Ce dépôt est trop faible pour recevoir des parts. Déposez un montant plus élevé.",
+    "noSharesOutstanding": "Le coffre n'a aucune part à retirer.",
+    "withdrawalTooSmall": "Ce retrait est trop faible pour renvoyer de l'USDC. Retirez un montant plus élevé.",
     "withdrawalSlippage": "Le retrait a renvoyé moins que votre minimum. Ajustez la tolérance de glissement et réessayez.",
     "maxSharesExceeded": "Ce montant en USDC nécessite plus de parts que le maximum autorisé. Essayez un montant plus petit ou réessayez.",
     "depositCapExceeded": "Ce dépôt dépasserait le plafond de dépôt du coffre. Essayez un montant plus petit.",
@@ -325,6 +330,7 @@
     "adapterLiquidityInsufficient": "Le protocole de rendement sous-jacent ne dispose pas d'assez de liquidités disponibles pour ce retrait actuellement. Essayez un montant plus petit ou réessayez plus tard.",
     "slippageExceeded": "Tolérance de glissement dépassée. Ajustez la tolérance et réessayez.",
     "missingUsdcTrustline": "Votre portefeuille ne dispose pas de la ligne de confiance USDC. Ajoutez-la et réessayez.",
+    "missingAssetTrustline": "Votre portefeuille ne dispose pas de la ligne de confiance {{asset}}. Ajoutez-la et réessayez.",
     "missingTrustline": "Votre portefeuille n'a pas une ou plusieurs lignes de confiance requises. Ajoutez-les et réessayez.",
     "trustlinesAlreadyExist": "Toutes les lignes de confiance requises sont déjà dans votre portefeuille.",
     "depositBuildFailed": "Impossible de préparer le dépôt. Veuillez réessayer.",
@@ -377,6 +383,26 @@
     "audit": {
       "title": "Audit de sécurité",
       "notYetAvailable": "Aucun audit de sécurité indépendant n'a encore été réalisé. Un rapport sera lié ici dès qu'il existera."
+    },
+    "service": {
+      "title": "État du service",
+      "vaultPaused": "Les dépôts sont suspendus. L'administrateur du coffre a arrêté les nouveaux dépôts.",
+      "overall": {
+        "operational": "Opérationnel",
+        "degraded": "Dégradé",
+        "outage": "Panne"
+      },
+      "api": {
+        "label": "API",
+        "operational": "Opérationnel",
+        "degraded": "Dégradé",
+        "unreachable": "Inaccessible"
+      },
+      "keeper": {
+        "lastRun": "il y a {{duration}}",
+        "stale": "En retard",
+        "none": "Aucune donnée de keeper disponible."
+      }
     }
   },
 
@@ -385,6 +411,7 @@
     "receipt": "Reçu de transaction",
     "dismiss": "Fermer le reçu",
     "viewTx": "Voir tx",
+    "didNotFinish": "La signature de la transaction ne s'est pas terminée.",
     "viewAll": "Voir toute l'activité",
     "actions": {
       "deposit": "Déposé",
@@ -392,6 +419,7 @@
     },
     "status": {
       "pending": "En attente",
+      "submitted": "Confirmation",
       "confirmed": "Confirmé",
       "failed": "Échec"
     },

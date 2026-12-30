@@ -109,7 +109,7 @@ afterEach(() => {
 
 describe("useTrustlines", () => {
   it("reports both trustlines present when both already exist", async () => {
-    const result = await hasRequiredTrustlines(KEY, "testnet");
+    const result = await hasRequiredTrustlines(KEY, "testnet", "USDC");
     expect(result).toBe(true);
   });
 
@@ -118,7 +118,7 @@ describe("useTrustlines", () => {
       "fetch",
       vi.fn(async () => missingMusdcTrustlineHorizonResponse())
     );
-    const result = await hasRequiredTrustlines(KEY, "testnet");
+    const result = await hasRequiredTrustlines(KEY, "testnet", "USDC");
     expect(result).toBe(true);
   });
 
@@ -127,7 +127,7 @@ describe("useTrustlines", () => {
       "fetch",
       vi.fn(async () => missingUsdcTrustlineHorizonResponse())
     );
-    const result = await hasRequiredTrustlines(KEY, "testnet");
+    const result = await hasRequiredTrustlines(KEY, "testnet", "USDC");
     expect(result).toBe(false);
   });
 
@@ -138,7 +138,7 @@ describe("useTrustlines", () => {
         throw new TypeError("Failed to fetch");
       })
     );
-    await expect(hasRequiredTrustlines(KEY, "testnet")).rejects.toThrow(
+    await expect(hasRequiredTrustlines(KEY, "testnet", "USDC")).rejects.toThrow(
       "Failed to fetch"
     );
   });
@@ -152,7 +152,9 @@ describe("useTrustlines", () => {
         throw timeout;
       })
     );
-    await expect(hasRequiredTrustlines(KEY, "testnet")).rejects.toBe(timeout);
+    await expect(hasRequiredTrustlines(KEY, "testnet", "USDC")).rejects.toBe(
+      timeout
+    );
   });
 
   it.each([429, 500, 503])(
@@ -162,9 +164,9 @@ describe("useTrustlines", () => {
         "fetch",
         vi.fn(async () => new Response("{}", { status }))
       );
-      await expect(hasRequiredTrustlines(KEY, "testnet")).rejects.toThrow(
-        `Horizon returned ${status}`
-      );
+      await expect(
+        hasRequiredTrustlines(KEY, "testnet", "USDC")
+      ).rejects.toThrow(`Horizon returned ${status}`);
     }
   );
 
@@ -175,7 +177,9 @@ describe("useTrustlines", () => {
         async () => new Response("<html>bad gateway</html>", { status: 200 })
       )
     );
-    await expect(hasRequiredTrustlines(KEY, "testnet")).rejects.toThrow();
+    await expect(
+      hasRequiredTrustlines(KEY, "testnet", "USDC")
+    ).rejects.toThrow();
   });
 
   it("still lets an account that does not exist yet through (404 is a read, not a failure)", async () => {
@@ -183,7 +187,11 @@ describe("useTrustlines", () => {
       "fetch",
       vi.fn(async () => new Response("{}", { status: 404 }))
     );
-    expect(await hasRequiredTrustlines(KEY, "testnet")).toBe(true);
+    expect(await hasRequiredTrustlines(KEY, "testnet", "USDC")).toBe(true);
+  });
+
+  it("reports a missing EURC trustline for a wallet that holds only USDC", async () => {
+    expect(await hasRequiredTrustlines(KEY, "testnet", "EURC")).toBe(false);
   });
 
   it("establishes a missing trustline via addTrustline", async () => {
@@ -191,11 +199,11 @@ describe("useTrustlines", () => {
 
     let ok: boolean | undefined;
     await act(async () => {
-      ok = await result.current.addTrustline();
+      ok = await result.current.addTrustline("USDC");
     });
 
     expect(ok).toBe(true);
-    expect(api.addTrustline).toHaveBeenCalledWith(KEY);
+    expect(api.addTrustline).toHaveBeenCalledWith(KEY, "USDC");
     expect(wallet.sign).toHaveBeenCalledWith(
       "TRUSTLINE_XDR",
       APP_NETWORK.passphrase,

@@ -107,9 +107,9 @@ Returns the ledger timestamp of the address's current deposit, or `0` if it hold
 
 Returns the address's cost basis: the net USDC it has deposited and not yet withdrawn. Yield earned off-chain is computed as `current_share_value - principal`. Reported as `0` for an address holding no mUSDC without modifying storage. An address whose shares arrived by transfer now ([#578](https://github.com/drydocs/meridian/issues/578)) reports the pro-rata basis it inherited via `on_transfer`, not `0`. See [Transferable shares](#transferable-shares) for that split.
 
-### `get_position_summary(address) -> PositionSummary`
+### `get_position_summary(address) -> Result<PositionSummary, ContractError>`
 
-Returns an address's position in a single read: shares, cost basis, entry time and current value. An address with no shares gets all zeros and the call does not fail. The single-field getters (`get_position`, `get_principal`, `get_entry_time`) are unchanged.
+Returns an address's position in a single read: shares, cost basis, entry time and current value. An address with no shares returns all zeros without failing. When a held position cannot be valued (for example, the adapter reports no assets while shares are outstanding), the call fails with `AdapterReportedNoAssets` instead of reporting a current value of `0`. The single-field getters (`get_position`, `get_principal`, `get_entry_time`) are unchanged.
 
 | Field           | Type   | Meaning                                                                                        |
 | --------------- | ------ | ---------------------------------------------------------------------------------------------- |
@@ -162,6 +162,16 @@ Cancels a pending migration during its cooldown. It clears the snapshot recorded
 ### `get_migration_snapshot() -> Result<MigrationSnapshot, ContractError>`
 
 Returns the snapshot recorded by `begin_migration` (`{ adapter, total_assets, ledger_seq }`), or fails with `MigrationNotInitialized` if none is active. Off-chain callers (the migration keeper) use this to tell whether a cooldown is already in progress for a given candidate before deciding whether to call `begin_migration` or `migrate_adapter`.
+
+### `get_migration_status() -> Option<MigrationStatus>`
+
+Read-only. Answers "can this migration execute yet?" in one call, without recomputing the cooldown from `MIN_LEDGER_GAP` off chain. Returns `None` when no migration is pending (the same state in which `get_migration_snapshot` fails with `MigrationNotInitialized`, so there is no error to catch). Otherwise returns `{ snapshot, executable_ledger, remaining_ledgers }`:
+
+- `snapshot` is exactly what `get_migration_snapshot` returns (`{ adapter, total_assets, ledger_seq }`).
+- `executable_ledger` is `snapshot.ledger_seq + MIN_LEDGER_GAP`, the earliest ledger at which `migrate_adapter` accepts the migration. It is computed by the same helper `migrate_adapter` and `get_health` (`migration_earliest_ledger`) use, so the three cannot disagree.
+- `remaining_ledgers` is `executable_ledger` minus the current ledger, and `0` once it has been reached. `remaining_ledgers == 0` means the cooldown has elapsed. The migration can still fail its other checks (slippage, stability), which this view does not evaluate.
+
+`get_migration_snapshot` is unchanged. Unlike `get_health`, this view makes no adapter calls, so it cannot fail or go stale because of an adapter.
 
 ### `migrate_adapter(new_adapter, max_slippage_bps) -> Result<(), ContractError>` (admin only)
 

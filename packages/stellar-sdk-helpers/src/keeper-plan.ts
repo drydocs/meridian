@@ -1,4 +1,4 @@
-import { getRpcServer } from "./internal";
+import { createPooledRpcServer } from "./rpc-pool";
 import { simulateView } from "./tx";
 import { createDefaultRateSource } from "./rate-sources";
 import {
@@ -79,7 +79,7 @@ export async function planMigrationKeeper(
   const sleepFn = deps.sleep ?? sleep;
   const startedAt = new Date().toISOString();
   const deadlineAt = deps.deadlineAt ?? Date.now() + FUNCTION_BUDGET_MS;
-  const server = getRpcServer(config.network.rpcUrl, config.rpcTimeoutMs);
+  const server = createPooledRpcServer(config.network, config.rpcTimeoutMs);
   const rateSource =
     deps.rateSource ??
     createDefaultRateSource(config.network, {

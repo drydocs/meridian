@@ -105,8 +105,22 @@ const SERVER_MESSAGE_TO_KEY: Record<string, string> = {
   // Contract code 3 — DepositsPaused
   "Deposits are currently paused. Try again later.": "errors.depositsPaused",
 
+  // Contract code 4 — ZeroAmount
+  "Enter an amount greater than zero.": "errors.zeroAmount",
+
+  // Contract code 5 — DepositTooSmall
+  "This deposit is too small to receive any shares. Deposit a larger amount.":
+    "errors.depositTooSmall",
+
+  // Contract code 6 — NoSharesOutstanding
+  "The vault has no shares to withdraw against.": "errors.noSharesOutstanding",
+
   // Contract code 7 — InsufficientShares
   "Insufficient shares for this withdrawal.": "errors.insufficientShares",
+
+  // Contract code 8 — WithdrawalTooSmall
+  "This withdrawal is too small to return any USDC. Withdraw a larger amount.":
+    "errors.withdrawalTooSmall",
 
   // Contract code 15 — MinAmountOutNotMet (withdrawal slippage)
   "Withdrawal returned less USDC than your minimum. Adjust slippage and retry.":
@@ -298,6 +312,10 @@ export function mapError(
 
   // 2. MissingTrustlineError — dynamic asset list in message.
   if (isMissingTrustlineMessage(raw)) {
+    const asset = /^Missing (USDC|EURC) trustline/.exec(raw)?.[1];
+    if (asset) {
+      return { message: t("errors.missingAssetTrustline", { asset }) };
+    }
     return { message: t("errors.missingTrustline") };
   }
 

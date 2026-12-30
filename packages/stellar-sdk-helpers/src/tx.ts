@@ -14,14 +14,18 @@ import {
   xdr,
 } from "@stellar/stellar-sdk";
 import type { StellarNetwork } from "./types";
-import { BASE_FEE, passphraseFor, getRpcServer } from "./internal";
+import { BASE_FEE, passphraseFor } from "./internal";
+import { readServer, withRpcWrite } from "./rpc-pool";
 import {
   withRetry,
   withRaceTimeout,
   USDC_ISSUER,
+  EURC_ISSUER,
   MUSDC_ISSUER,
   CONTRACT_ADDRESSES,
   VAULT_REGISTRY,
+  SUPPORTED_STABLECOINS,
+  type SupportedStablecoin,
 } from "@meridian/shared";
 import { buildHorizonServer } from "./horizon";
 import { KNOWN_POOLS } from "./known-pools";
@@ -196,17 +200,29 @@ const withSorobanTimeout = <T>(
     throw err;
   });
 
-function usdcAsset(network: StellarNetwork): Asset {
-  const issuer = USDC_ISSUER[network.network];
+function assetIssuer(
+  asset: SupportedStablecoin,
+  network: StellarNetwork
+): string {
+  if (asset === "USDC") return USDC_ISSUER[network.network] ?? "";
+  if (asset === "EURC") return EURC_ISSUER[network.network] ?? "";
+  throw new Error(`Unsupported asset: ${asset}`);
+}
+
+function stablecoinAsset(
+  asset: SupportedStablecoin,
+  network: StellarNetwork
+): Asset {
+  const issuer = assetIssuer(asset, network);
   if (!issuer)
-    throw new Error(`No USDC issuer for network: ${network.network}`);
-  return new Asset("USDC", issuer);
+    throw new Error(`No ${asset} issuer for network: ${network.network}`);
+  return new Asset(asset, issuer);
 }
 
 function musdcAsset(network: StellarNetwork): Asset {
   const issuer = MUSDC_ISSUER[network.network];
   if (!issuer)
-    throw new Error(`No mUSDC issuer for network: ${network.network}`);
+    throw new Error(`No MUSDC issuer for network: ${network.network}`);
   return new Asset("MUSDC", issuer);
 }
 
@@ -263,14 +279,15 @@ export class MissingTrustlineError extends Error {
 
 /**
  * Query Horizon for the wallet's classic balances and throw
- * {@link MissingTrustlineError} if any required USDC/mUSDC trustline is
+ * {@link MissingTrustlineError} if the required stablecoin/mUSDC trustline is
  * absent. Networks where `MUSDC_ISSUER` is empty (SEP-41 cutover) skip the
  * mUSDC check. An account that does not yet exist on Horizon is treated as
  * missing every required trustline.
  */
 export async function assertRequiredTrustlines(
   walletAddress: string,
-  network: StellarNetwork
+  network: StellarNetwork,
+  asset: SupportedStablecoin = "USDC"
 ): Promise<void> {
   const horizon = horizonServer(network);
   let balances: Horizon.HorizonApi.BalanceLine[];
@@ -282,17 +299,21 @@ export async function assertRequiredTrustlines(
       ?.status;
     if (status === 404) {
       const missing: string[] = [];
-      if (USDC_ISSUER[network.network]) missing.push("USDC");
+      const assetIssuerStr = assetIssuer(asset, network);
+      if (assetIssuerStr) missing.push(asset);
       if (MUSDC_ISSUER[network.network]) missing.push("MUSDC");
-      throw new MissingTrustlineError(missing.length ? missing : ["USDC"]);
+      throw new MissingTrustlineError(missing.length ? missing : [asset]);
     }
     throw err;
   }
 
   const missing: string[] = [];
-  const usdcIssuer = USDC_ISSUER[network.network];
-  if (usdcIssuer && !hasAssetTrustline(balances, "USDC", usdcIssuer)) {
-    missing.push("USDC");
+  const stablecoinIssuer = assetIssuer(asset, network);
+  if (
+    stablecoinIssuer &&
+    !hasAssetTrustline(balances, asset, stablecoinIssuer)
+  ) {
+    missing.push(asset);
   }
   const musdcIssuer = MUSDC_ISSUER[network.network];
   if (musdcIssuer && !hasAssetTrustline(balances, "MUSDC", musdcIssuer)) {
@@ -357,10 +378,11 @@ export async function getInclusionFee(
   network: StellarNetwork
 ): Promise<string> {
   try {
-    const server = getRpcServer(network.rpcUrl, 8_000);
-    const stats = await withSorobanTimeout(
-      () => server.getFeeStats(),
-      FEE_STATS_TIMEOUT_MS
+    const stats = await readServer(
+      network,
+      (server) =>
+        withSorobanTimeout(() => server.getFeeStats(), FEE_STATS_TIMEOUT_MS),
+      { timeoutMs: 8_000 }
     );
     const p90 = Number(stats.sorobanInclusionFee.p90);
     if (!Number.isFinite(p90)) return BASE_FEE;
@@ -595,13 +617,24 @@ async function prepareSorobanTxInternal(
   options?: PrepareSorobanTxOptions
 ): Promise<PreparedSorobanTx & { simulationResult?: string }> {
   const passphrase = passphraseFor(network);
-  const server = getRpcServer(network.rpcUrl, 8_000);
   const loadAccount = () =>
     withRetry(
-      () => withSorobanTimeout(() => server.getAccount(caller)),
+      () =>
+        readServer(
+          network,
+          (server) => withSorobanTimeout(() => server.getAccount(caller)),
+          { timeoutMs: 8_000 }
+        ),
       3,
       200,
       (err) => !(err instanceof SorobanTimeoutError)
+    );
+  const simulate = (candidate: Transaction) =>
+    readServer(
+      network,
+      (server) =>
+        withSorobanTimeout(() => server.simulateTransaction(candidate)),
+      { timeoutMs: 8_000 }
     );
 
   const [initialAccount, inclusionFee] = await Promise.all([
@@ -616,7 +649,7 @@ async function prepareSorobanTxInternal(
     .addOperation(op)
     .setTimeout(300)
     .build();
-  let sim = await withSorobanTimeout(() => server.simulateTransaction(tx));
+  let sim = await simulate(tx);
   if (rpc.Api.isSimulationError(sim)) {
     const code = leadingContractErrorCode(sim.error);
     if (code !== undefined && VAULT_CONTRACT_ERROR_MESSAGES[code]) {
@@ -649,7 +682,7 @@ async function prepareSorobanTxInternal(
         .addOperation(op)
         .setTimeout(300)
         .build();
-      sim = await withSorobanTimeout(() => server.simulateTransaction(tx));
+      sim = await simulate(tx);
       if (rpc.Api.isSimulationError(sim)) {
         const code = leadingContractErrorCode(sim.error);
         if (code !== undefined && VAULT_CONTRACT_ERROR_MESSAGES[code]) {
@@ -692,15 +725,16 @@ async function prepareSorobanTxInternal(
 }
 
 /**
- * Build an unsigned Stellar transaction that adds a USDC trustline (and, on a
- * network where mUSDC still predates the #578 SEP-41 cutover, an mUSDC one
- * too; mUSDC never needs a trustline post-cutover, see `MUSDC_ISSUER` in
- * constants.ts) for `walletAddress`. Skips any trustline that already
- * exists. Throws if all required trustlines are already present.
+ * Build an unsigned Stellar transaction that adds a trustline for the given
+ * stablecoin (and, on a network where mUSDC still predates the #578 SEP-41
+ * cutover, an mUSDC one too; mUSDC never needs a trustline post-cutover, see
+ * `MUSDC_ISSUER` in constants.ts) for `walletAddress`. Skips any trustline
+ * that already exists. Throws if all required trustlines are already present.
  */
 export async function buildAddTrustlineTx(
   walletAddress: string,
-  network: StellarNetwork
+  network: StellarNetwork,
+  asset: SupportedStablecoin = "USDC"
 ): Promise<{ xdr: string }> {
   const passphrase = passphraseFor(network);
   const horizon = horizonServer(network);
@@ -709,10 +743,12 @@ export async function buildAddTrustlineTx(
 
   const ops: ReturnType<typeof Operation.changeTrust>[] = [];
 
+  const stablecoinIssuer = assetIssuer(asset, network);
   if (
-    !hasAssetTrustline(balances, "USDC", USDC_ISSUER[network.network] ?? "")
+    stablecoinIssuer &&
+    !hasAssetTrustline(balances, asset, stablecoinIssuer)
   ) {
-    ops.push(Operation.changeTrust({ asset: usdcAsset(network) }));
+    ops.push(Operation.changeTrust({ asset: stablecoinAsset(asset, network) }));
   }
   const musdcIssuer = MUSDC_ISSUER[network.network];
   if (musdcIssuer && !hasAssetTrustline(balances, "MUSDC", musdcIssuer)) {
@@ -900,8 +936,10 @@ function allowedContractIds(network: StellarNetwork): Set<string> {
 
 function allowedTrustlineIssuers(network: StellarNetwork): Set<string> {
   const issuers = new Set<string>();
-  const usdc = USDC_ISSUER[network.network];
-  if (usdc) issuers.add(usdc);
+  for (const asset of SUPPORTED_STABLECOINS) {
+    const issuer = assetIssuer(asset, network);
+    if (issuer) issuers.add(issuer);
+  }
   const musdc = MUSDC_ISSUER[network.network];
   if (musdc) issuers.add(musdc);
   return issuers;
@@ -974,7 +1012,6 @@ export async function submitTx(
   opts: ConfirmOptions = {}
 ): Promise<SubmitResult> {
   const passphrase = passphraseFor(network);
-  const server = getRpcServer(network.rpcUrl, 8_000);
   let tx: Transaction | FeeBumpTransaction;
   try {
     tx = TransactionBuilder.fromXDR(signedXdr, passphrase);
@@ -984,9 +1021,13 @@ export async function submitTx(
   assertSubmittable(tx, network);
   const transactionHash = tx.hash().toString("hex");
 
-  let sent: Awaited<ReturnType<typeof server.sendTransaction>>;
+  let sent: rpc.Api.SendTransactionResponse;
   try {
-    sent = await withSorobanTimeout(() => server.sendTransaction(tx));
+    sent = await withRpcWrite(
+      network,
+      (server) => withSorobanTimeout(() => server.sendTransaction(tx)),
+      { timeoutMs: 8_000, allowFailover: false }
+    );
   } catch (err) {
     if (err instanceof SorobanTimeoutError) {
       throw new TransactionOutcomeUnknownError(transactionHash);
@@ -1002,8 +1043,40 @@ export async function submitTx(
   if (opts.waitForConfirmation === false) {
     return { hash: sent.hash || transactionHash, status: "PENDING" };
   }
-  const confirmed = await waitForTransaction(server, sent.hash, opts);
+  const reader: TransactionReader = {
+    getTransaction: (hash) =>
+      readServer(network, (server) => server.getTransaction(hash), {
+        timeoutMs: 8_000,
+      }),
+  };
+  const confirmed = await waitForTransaction(reader, sent.hash, opts);
   return { hash: sent.hash, status: "SUCCESS", ledger: confirmed.ledger };
+}
+
+export type TxLookupStatus = "SUCCESS" | "FAILED" | "NOT_FOUND";
+
+export interface TxStatusResult {
+  status: TxLookupStatus;
+  hash: string;
+}
+
+/**
+ * Looks up a previously submitted transaction on Soroban RPC by its 64-char
+ * hex hash and returns its current status (`SUCCESS`, `FAILED`, or `NOT_FOUND`).
+ */
+export async function getTxStatus(
+  hash: string,
+  network: StellarNetwork
+): Promise<TxStatusResult> {
+  const res = await readServer(
+    network,
+    (server) => withSorobanTimeout(() => server.getTransaction(hash)),
+    { timeoutMs: 8_000 }
+  );
+  const rawStatus = res?.status;
+  const status: TxLookupStatus =
+    rawStatus === "SUCCESS" || rawStatus === "FAILED" ? rawStatus : "NOT_FOUND";
+  return { status, hash };
 }
 
 // A faucet grant well above anything a real testnet request would need.
@@ -1035,14 +1108,19 @@ export function assertFaucetPayment(
   }
 
   const usdcIssuer = USDC_ISSUER[networkKey];
+  const eurcIssuer = EURC_ISSUER[networkKey];
   const musdcIssuer = MUSDC_ISSUER[networkKey];
+  const allowedIssuers = [usdcIssuer, eurcIssuer, musdcIssuer].filter(Boolean);
 
   for (const op of tx.operations) {
     if (op.type === "payment") {
       if (op.destination !== expectedPublicKey) {
         throw new Error("Faucet response sends funds to an unexpected address");
       }
-      if (op.asset.isNative() || op.asset.getIssuer() !== usdcIssuer) {
+      if (
+        op.asset.isNative() ||
+        !allowedIssuers.includes(op.asset.getIssuer())
+      ) {
         throw new Error("Faucet response funds an unrecognised asset");
       }
       if (Number(op.amount) > FAUCET_MAX_AMOUNT) {
@@ -1057,7 +1135,7 @@ export function assertFaucetPayment(
         );
       }
       const issuer = op.line.getIssuer();
-      if (issuer !== usdcIssuer && issuer !== musdcIssuer) {
+      if (!allowedIssuers.includes(issuer)) {
         throw new Error(
           "Faucet response establishes a trustline to an unrecognised issuer"
         );

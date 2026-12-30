@@ -149,6 +149,28 @@ describe("SingleRunView", () => {
     }
   });
 
+  it("mounts the run charts for a completed run only", async () => {
+    const onRunComplete = vi.fn<(run: ScenarioRun) => void>();
+    render(<SingleRunView onRunComplete={onRunComplete} />);
+
+    expect(screen.queryByTestId("run-charts-panel")).toBeNull();
+
+    submit();
+
+    const panel = await screen.findByTestId("run-charts-panel");
+    const run = onRunComplete.mock.calls[0]![0];
+    expect(panel.textContent).toContain(
+      `${run.result.snapshots.length} snapshots`
+    );
+    expect(screen.getByTestId("chart-drawdown")).toBeTruthy();
+
+    change("input-startingCapital", "0");
+    submit();
+
+    await screen.findByTestId("run-error");
+    expect(screen.queryByTestId("run-charts-panel")).toBeNull();
+  });
+
   it("drops the previous run when a later submission fails", async () => {
     const onRunCleared = vi.fn();
     render(<SingleRunView onRunCleared={onRunCleared} />);
@@ -193,6 +215,44 @@ describe("SingleRunView", () => {
 
     await screen.findByTestId("run-error");
     expect(screen.queryByTestId("run-summary")).toBeNull();
+  });
+
+  it("shows an invalid per-asset drift at field-error-market.USDC.drift", async () => {
+    const onRunComplete = vi.fn();
+    render(<SingleRunView onRunComplete={onRunComplete} />);
+
+    change("input-market-USDC-drift", "bad-drift");
+    submit();
+
+    const fieldError = await screen.findByTestId(
+      "field-error-market.USDC.drift"
+    );
+    expect(fieldError.textContent).toContain("market.USDC.drift");
+    expect(
+      screen.getByTestId("input-market-USDC-drift").getAttribute("aria-invalid")
+    ).toBe("true");
+    expect(onRunComplete).not.toHaveBeenCalled();
+  });
+
+  it("fills market model fields on regime change without resetting other edits", () => {
+    render(<SingleRunView />);
+
+    change("input-startingCapital", "25000");
+    change("input-market-USDC-volatility", "0.123");
+    expect(
+      (screen.getByTestId("input-market-USDC-volatility") as HTMLInputElement)
+        .value
+    ).toBe("0.123");
+
+    change("input-regime", "ranging");
+
+    expect(
+      (screen.getByTestId("input-startingCapital") as HTMLInputElement).value
+    ).toBe("25000");
+    expect(
+      (screen.getByTestId("input-market-USDC-volatility") as HTMLInputElement)
+        .value
+    ).not.toBe("0.123");
   });
 });
 
