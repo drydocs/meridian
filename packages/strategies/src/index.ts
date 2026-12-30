@@ -50,6 +50,7 @@ export * from "./report-builder";
 export * from "./registry";
 export * from "./composition/capital-allocation";
 export * from "./composition/correlation-matrix";
+export * from "./composition/net-exposure";
 export * from "./composition/constraint-engine";
 
 export * from "./scenario-sources";
