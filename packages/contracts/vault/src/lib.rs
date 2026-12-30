@@ -1570,7 +1570,7 @@ impl MeridianVault {
 
     /// Admin-only: nominate `new_admin` as the next admin. Requires the
     /// current admin's `require_auth()`. Does not itself change who the
-    /// admin is — that only happens once `ADMIN_HANDOVER_DELAY_LEDGERS`
+    /// admin is. The change only happens once `ADMIN_HANDOVER_DELAY_LEDGERS`
     /// has elapsed and the nominee calls `accept_admin` with their own
     /// signature before `ADMIN_NOMINATION_TTL_LEDGERS` expires. Overwrites
     /// any prior, not-yet-accepted nomination and restarts the delay.
