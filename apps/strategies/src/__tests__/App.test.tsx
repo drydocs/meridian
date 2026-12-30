@@ -13,6 +13,7 @@ import {
   deleteRunHistoryRecord,
   saveRunHistory,
 } from "../lib/run-history";
+import { regimeMarket } from "../lib/scenario-run";
 import type { ScenarioRun } from "../lib/scenario-run";
 
 function makeRun(value: string): ScenarioRun {
@@ -36,13 +37,7 @@ function makeRun(value: string): ScenarioRun {
   ];
   return {
     scenario: buildRegimeScenario("trending"),
-    market: {
-      regime: "trending",
-      startPrice: "1",
-      drift: "0",
-      volatility: "0",
-      cashRateAnnual: "0.05",
-    },
+    market: regimeMarket("trending", "0.05"),
     result: {
       strategyName: "buy-and-hold",
       initialCash,
