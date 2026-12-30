@@ -73,7 +73,7 @@ export const USER_FIXABLE_CONTRACT_ERRORS: Readonly<Record<number, string>> = {
  */
 export const INTERNAL_CONTRACT_ERRORS: ReadonlySet<number> = new Set([
   1, 2, 9, 10, 11, 12, 13, 14, 16, 17, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28,
-  29, 30, 32, 33, 34, 35, 36, 37, 38, 39, 42, 43, 44,
+  29, 30, 32, 33, 34, 35, 36, 37, 38, 39, 42, 43, 44, 45, 46,
 ]);
 
 /**
