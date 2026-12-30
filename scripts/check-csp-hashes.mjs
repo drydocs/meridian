@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { renderAll } from "../apps/landing/build.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const vercelConfig = JSON.parse(
@@ -49,17 +50,25 @@ function htmlFiles(directory) {
   return files;
 }
 
-const landingHtml = readFileSync(join(root, "apps/landing/index.html"), "utf8");
-assertPolicyHashes(
-  policyFor("/"),
-  extractHashes(landingHtml, "landing index"),
-  "Landing"
-);
-assertPolicyHashes(
-  policyFor("/index.html"),
-  extractHashes(landingHtml, "landing index"),
-  "Landing /index.html"
-);
+// The landing pages are rendered from a template and one copy file per
+// language, so check what build.mjs produces, not a checked-in file. English is
+// served at "/" and "/index.html", French at "/fr" and "/fr/".
+const landingRoutes = {
+  en: ["/", "/index.html"],
+  fr: ["/fr/:path*"],
+};
+const landingPages = renderAll();
+for (const { locale, html } of landingPages) {
+  const routes = landingRoutes[locale.code];
+  assert.ok(
+    routes,
+    `No header route is checked for landing locale ${locale.code}`
+  );
+  const hashes = extractHashes(html, `landing ${locale.code} page`);
+  for (const route of routes) {
+    assertPolicyHashes(policyFor(route), hashes, `Landing ${route}`);
+  }
+}
 
 const docsDirectory = join(root, "apps/docs/.vitepress/dist");
 const docsHashes = new Set();
@@ -73,5 +82,5 @@ for (const page of pages) {
 assertPolicyHashes(policyFor("/docs/:path*"), docsHashes, "Docs");
 
 console.log(
-  `CSP hash check passed for landing and ${pages.length} generated docs pages.`
+  `CSP hash check passed for ${landingPages.length} landing pages and ${pages.length} generated docs pages.`
 );

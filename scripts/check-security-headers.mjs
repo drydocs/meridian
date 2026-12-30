@@ -132,11 +132,8 @@ const landingPolicy = (policies) => {
       value.includes("style-src-attr 'none'")
   );
   assert.ok(policy, "landing should receive its dedicated report-only policy");
-  assert.match(
-    policy,
-    /sha256-WdxMG\+bu8T\+Derz02Av31p3fbfeL5L\/jepusFRDcpjI=/
-  );
-  assert.match(policy, /sha256-NJ0izZB7cNaFZ4xXmpU4DPQSnBsjoIUNTUphmLjwpeU=/);
+  assert.match(policy, /sha256-qc9fugPl4gww0uHBFSmnL\+zq8WMwtW4uy8vSsIWjjZg=/);
+  assert.match(policy, /sha256-TgNfEsR1usLJis6ndzbxMfaIa5MstLm4NSxhQXfmX60=/);
   assert.match(policy, /https:\/\/fonts\.googleapis\.com/);
   assert.match(policy, /https:\/\/fonts\.gstatic\.com/);
   assert.doesNotMatch(policy, /unsafe-eval/);
@@ -156,6 +153,8 @@ const docsPolicy = (policies) => {
 
 await assertHtml("/", landingPolicy);
 await assertHtml("/index.html", landingPolicy);
+await assertHtml("/fr", landingPolicy);
+await assertHtml("/fr/", landingPolicy);
 await assertHtml("/docs/", docsPolicy);
 await assertHtml("/docs/overview/introduction", docsPolicy);
 

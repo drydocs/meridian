@@ -7,8 +7,16 @@
     <svg viewBox="0 0 260 130" class="chart-svg">
       <defs>
         <linearGradient id="heroApyFill" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stop-color="#10b981" stop-opacity="0.35" />
-          <stop offset="100%" stop-color="#10b981" stop-opacity="0" />
+          <stop
+            offset="0%"
+            stop-color="var(--brand-settled)"
+            stop-opacity="0.35"
+          />
+          <stop
+            offset="100%"
+            stop-color="var(--brand-settled)"
+            stop-opacity="0"
+          />
         </linearGradient>
       </defs>
       <line class="chart-grid" x1="0" y1="110" x2="260" y2="110" />
@@ -45,7 +53,7 @@
 
 .chart-line {
   fill: none;
-  stroke: #10b981;
+  stroke: var(--brand-settled);
   stroke-width: 2.5;
   stroke-linecap: round;
   stroke-dasharray: 220;
@@ -60,7 +68,7 @@
 }
 
 .chart-dot {
-  fill: #10b981;
+  fill: var(--brand-settled);
   opacity: 0;
   animation: hero-apy-dot 2.4s ease-out infinite;
 }
