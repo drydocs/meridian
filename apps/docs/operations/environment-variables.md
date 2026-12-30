@@ -6,10 +6,11 @@ Admin page access is gated by comparing the connected wallet with the vault's
 on-chain admin address, fetched with `fetchVaultAdmin()` in `AdminLogin.tsx`.
 This is a frontend visibility gate, not server-side authorization.
 
-| Variable          | Required | Default | Description                                                                                                                       |
-| ----------------- | -------- | ------- | --------------------------------------------------------------------------------------------------------------------------------- |
-| `VITE_API_URL`    | No       | `""`    | Base URL of the API server. Empty means same origin. In local dev, Vite proxies `/api` to `localhost:3001` so this is not needed. |
-| `VITE_SENTRY_DSN` | No       | `""`    | Public Sentry browser DSN. Empty disables error reporting, including in local development.                                        |
+| Variable                        | Required | Default | Description                                                                                                                       |
+| ------------------------------- | -------- | ------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| `VITE_API_URL`                  | No       | `""`    | Base URL of the API server. Empty means same origin. In local dev, Vite proxies `/api` to `localhost:3001` so this is not needed. |
+| `VITE_SENTRY_DSN`               | No       | `""`    | Public Sentry browser DSN. Empty disables error reporting, including in local development.                                        |
+| `VITE_WALLETCONNECT_PROJECT_ID` | No       | `""`    | Public WalletConnect Cloud project ID used to initialise the lazily loaded WalletConnect sign client for mobile wallet sessions.  |
 
 ### Sentry error reporting
 
