@@ -150,6 +150,18 @@ describe("mapError", () => {
     ["Connection cancelled", "errors.walletDeclined"],
   ];
 
+  it("names the asset for a missing EURC trustline", () => {
+    const result = mapError(
+      new Error(
+        "Missing EURC trustline. Add the trustline via POST /api/v1/tx/add-trustline before depositing or withdrawing."
+      ),
+      t
+    );
+    expect(result.message).toBe(
+      'errors.missingAssetTrustline({"asset":"EURC"})'
+    );
+  });
+
   knownCases.forEach(([serverMessage, expectedKey]) => {
     it(`maps known message "${serverMessage.slice(0, 50)}…" → ${expectedKey}`, () => {
       const result = mapError(new Error(serverMessage), t);
@@ -292,6 +304,7 @@ describe("errors i18n keys", () => {
     "maxSharesExceeded",
     "depositCapExceeded",
     "missingUsdcTrustline",
+    "missingAssetTrustline",
     "missingTrustline",
     "trustlinesAlreadyExist",
     "depositBuildFailed",

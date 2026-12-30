@@ -1,3 +1,4 @@
+import type { SupportedStablecoin } from "@meridian/shared";
 import type {
   ApiVault,
   GovernanceMigration,
@@ -225,17 +226,20 @@ export const api = {
       cached: boolean;
     }>("/api/v1/vaults"),
   getPositions: (publicKey: string) =>
-    apiFetch<{ positions: ApiPosition[] }>(`/api/v1/positions/${publicKey}`),
+    apiFetch<{
+      positions: ApiPosition[];
+      incomplete?: boolean;
+    }>(`/api/v1/positions/${publicKey}`),
   getPositionHistory: (publicKey: string, days: number) =>
     apiFetch<{
       publicKey: string;
       days: number;
       snapshots: PositionSnapshot[];
     }>(`/api/v1/positions/${publicKey}/history?days=${days}`),
-  addTrustline: (walletAddress: string) =>
+  addTrustline: (walletAddress: string, asset?: SupportedStablecoin) =>
     apiFetch<{ xdr: string }>("/api/v1/tx/add-trustline", {
       method: "POST",
-      body: JSON.stringify({ walletAddress }),
+      body: JSON.stringify({ walletAddress, asset }),
     }),
   buildDeposit: (body: {
     walletAddress: string;
@@ -321,6 +325,7 @@ export const api = {
     apiFetch<{ keepers: KeeperHealthEntry[]; checkedAt: string }>(
       "/api/v1/keepers/health"
     ),
+  getReadiness: () => apiFetch<{ status: string }>("/api/v1/health/ready"),
   getPublicVaultState: () => apiFetch<VaultState>("/api/v1/vaults?view=state"),
   getVaultState: () => apiFetch<VaultState>("/api/v1/admin/vault-state"),
   getGovernanceState: () =>

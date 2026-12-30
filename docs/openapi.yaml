@@ -161,7 +161,11 @@ paths:
         "500":
           $ref: "#/components/responses/InternalError"
         "503":
-          $ref: "#/components/responses/ServiceUnavailable"
+          description: Every vault read failed, so no positions could be read, or the upstream deadline was exceeded
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /api/v1/positions/{publicKey}/history:
     get:
       operationId: getPositionHistory
@@ -1518,6 +1522,9 @@ components:
           type: array
           items:
             type: object
+        incomplete:
+          type: boolean
+          description: True when at least one vault read failed. The response carries no ETag and is not cached.
     PositionHistoryResponse:
       type: object
       required:

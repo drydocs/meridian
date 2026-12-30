@@ -36,24 +36,37 @@ pnpm --filter @meridian/web build
 echo "▶ Building docs (base: /docs/)…"
 pnpm --filter @meridian/docs build
 
+echo "▶ Rendering landing pages (en, fr)…"
+node "$ROOT/apps/landing/build.mjs"
+
 echo "▶ Checking CSP hashes against generated HTML…"
 node "$ROOT/scripts/check-csp-hashes.mjs"
 
 echo "▶ Assembling combined output…"
-# Landing page → dist/index.html
+# Landing pages → dist/index.html (English) and dist/fr/index.html (French)
 cp "$ROOT/apps/landing/index.html" "$OUT/index.html"
+mkdir -p "$OUT/fr"
+cp "$ROOT/apps/landing/fr/index.html" "$OUT/fr/index.html"
 
-# Landing favicons, logo mark, and OG image → dist/
-cp "$ROOT/apps/landing/favicon-32x32.png" "$OUT/favicon-32x32.png"
-cp "$ROOT/apps/landing/favicon-180x180.png" "$OUT/favicon-180x180.png"
-cp "$ROOT/apps/landing/logo-mark.svg" "$OUT/logo-mark.svg"
+# Landing favicons, logo mark, brand CSS, and OG image → dist/
+mkdir -p "$OUT/brand"
+cp "$ROOT/packages/brand/src/tokens.css" "$OUT/brand/tokens.css"
+cp "$ROOT/packages/brand/src/typography.css" "$OUT/brand/typography.css"
+cp "$ROOT/packages/brand/assets/favicon-32x32.png" "$OUT/favicon-32x32.png"
+cp "$ROOT/packages/brand/assets/favicon-180x180.png" "$OUT/favicon-180x180.png"
+cp "$ROOT/packages/brand/assets/logo-mark.svg" "$OUT/logo-mark.svg"
 cp "$ROOT/apps/landing/og_image.png" "$OUT/og_image.png"
+cp "$ROOT/apps/landing/robots.txt" "$OUT/robots.txt"
 
 # React SPA build → dist/app/
 cp -r "$ROOT/apps/web/dist/." "$OUT/app/"
 
 # VitePress docs → dist/docs/
 cp -r "$ROOT/apps/docs/.vitepress/dist/." "$OUT/docs/"
+
+node "$ROOT/scripts/generate-sitemap.mjs"
+
+node "$ROOT/scripts/check-built-site.mjs" "$OUT"
 
 echo "✓ dist/ structure:"
 find "$OUT" -maxdepth 3 | sort
