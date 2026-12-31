@@ -11,6 +11,8 @@ type Phase = "idle" | "confirm" | "building" | "signing" | "success";
 
 interface VaultPauseControlsProps {
   vaultId: string;
+  vaultAsset: string;
+  vaultContractId: string;
   paused: boolean;
   onChanged: () => void;
 }
@@ -19,8 +21,15 @@ interface VaultPauseControlsProps {
 // satisfied by accident or lost in translation.
 const CONFIRM_PHRASE = { pause: "PAUSE", unpause: "UNPAUSE" } as const;
 
+function shortenContractId(contractId: string): string {
+  if (contractId.length <= 12) return contractId;
+  return `${contractId.slice(0, 6)}...${contractId.slice(-6)}`;
+}
+
 export function VaultPauseControls({
   vaultId,
+  vaultAsset,
+  vaultContractId,
   paused,
   onChanged,
 }: VaultPauseControlsProps) {
@@ -40,6 +49,7 @@ export function VaultPauseControls({
 
   const phrase = targetPaused ? CONFIRM_PHRASE.pause : CONFIRM_PHRASE.unpause;
   const busy = phase === "building" || phase === "signing";
+  const shortContractId = shortenContractId(vaultContractId);
 
   function open() {
     setTargetPaused(!paused);
@@ -122,6 +132,14 @@ export function VaultPauseControls({
         </div>
       ) : (
         <>
+          <div className="text-xs text-gray-400 mb-2">
+            <p className="font-medium text-gray-300">
+              {t("admin.vaultState.asset")}: {vaultAsset}
+            </p>
+            <p className="font-mono">
+              {t("admin.vaultState.contractId")}: {shortContractId}
+            </p>
+          </div>
           <p className="text-xs font-medium text-gray-300">
             {t(
               targetPaused

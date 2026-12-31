@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, fireEvent } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { VaultStatePanel } from "../../components/admin/VaultStatePanel";
 import { useAdminVaultState, useVaultState } from "../../hooks/useVaultState";
 
@@ -29,12 +30,25 @@ function mock(overrides: Partial<ReturnType<typeof useVaultState>>) {
   vi.mocked(useAdminVaultState).mockReturnValue(value);
 }
 
+function renderPanel() {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  // Seeded so the vault list is never requested over the network.
+  client.setQueryData(["vaults"], { vaults: [] });
+  return render(
+    <QueryClientProvider client={client}>
+      <VaultStatePanel vaultId="test-vault" />
+    </QueryClientProvider>
+  );
+}
+
 beforeEach(() => vi.clearAllMocks());
 
 describe("VaultStatePanel", () => {
   it("shows an error state with a retry button when the fetch fails", () => {
     mock({ isError: true });
-    render(<VaultStatePanel />);
+    renderPanel();
 
     expect(screen.getByText("admin.vaultState.loadError")).toBeDefined();
     fireEvent.click(screen.getByText("common.retry"));
@@ -51,7 +65,7 @@ describe("VaultStatePanel", () => {
         paused: false,
       },
     });
-    render(<VaultStatePanel />);
+    renderPanel();
 
     expect(screen.getByText("Blend Capital")).toBeDefined();
     expect(screen.getByText("1,234.50")).toBeDefined();
@@ -71,7 +85,7 @@ describe("VaultStatePanel", () => {
         paused: true,
       },
     });
-    render(<VaultStatePanel />);
+    renderPanel();
 
     const badge = screen.getByTestId("vault-state-badge");
     expect(badge.textContent).toBe("admin.vaultState.paused");
@@ -88,7 +102,7 @@ describe("VaultStatePanel", () => {
         paused: false,
       },
     });
-    render(<VaultStatePanel />);
+    renderPanel();
 
     expect(screen.getByText("unknown-protocol")).toBeDefined();
   });

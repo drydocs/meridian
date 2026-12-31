@@ -56,7 +56,15 @@ async function handleAdmin(
   }
 
   if (resource === "vault-state") {
-    const result = await handleGetVaultState(req.headers.authorization);
+    const vaultId = req.query["vault"];
+    if (Array.isArray(vaultId)) {
+      sendResponse(req, res, 400, { error: "Invalid vault" });
+      return;
+    }
+    const result = await handleGetVaultState(
+      req.headers.authorization,
+      vaultId
+    );
     if (result.error) logError("admin.vault_state_failed", req, result.error);
     res.setHeader("Cache-Control", "no-store");
     sendResponse(req, res, result.status, result.body);

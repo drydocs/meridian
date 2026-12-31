@@ -1105,6 +1105,19 @@ describe("GET /api/v1/vaults?view=state and ?view=history", () => {
     expect(verifyAdminMock).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ["an unknown vault", "nope", 404],
+    ["a repeated vault parameter", ["meridian-usdc", "nope"], 400],
+  ])("rejects %s", async (_name, vault, status) => {
+    const res = makeRes();
+    await vaultsHandler(
+      fakeReq({ method: "GET", query: { view: "state", vault } }),
+      res
+    );
+    expect(res.statusCode).toBe(status);
+    expect(fetchCoordinatorState).not.toHaveBeenCalled();
+  });
+
   it("serves the admin action history without a session", async () => {
     const res = makeRes();
     await vaultsHandler(
@@ -1976,6 +1989,24 @@ describe("GET /api/v1/keepers/health", () => {
 });
 
 describe("GET /api/v1/admin/vault-state", () => {
+  it.each([
+    ["an unknown vault", "nope", 404],
+    ["a repeated vault parameter", ["meridian-usdc", "nope"], 400],
+  ])("rejects %s", async (_name, vault, status) => {
+    const res = makeRes();
+    await adminHandler(
+      fakeReq({
+        query: { resource: "vault-state", vault },
+        method: "GET",
+        headers: {},
+      }),
+      res
+    );
+
+    expect(res.statusCode).toBe(status);
+    expect(fetchCoordinatorState).not.toHaveBeenCalled();
+  });
+
   it("returns 503 when the upstream rate limiter fails", async () => {
     vi.mocked(checkRateLimit).mockRejectedValueOnce(
       new Error("Upstash timeout")
