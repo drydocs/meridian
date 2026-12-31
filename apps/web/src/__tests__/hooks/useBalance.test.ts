@@ -1,10 +1,10 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { renderHook, waitFor } from "@testing-library/react";
-import { APP_NETWORK, USDC_ISSUER } from "@meridian/shared";
+import { APP_NETWORK, EURC_ISSUER, USDC_ISSUER } from "@meridian/shared";
 import {
   fetchSpendableBalance,
-  useUsdcBalance,
-} from "../../hooks/useUsdcBalance";
+  useAssetBalance,
+} from "../../hooks/useAssetBalance";
 import { fetchBalances } from "../../lib/horizonAccount";
 import { useWalletStore } from "../../store/wallet";
 
@@ -32,7 +32,7 @@ describe("fetchSpendableBalance", () => {
       ],
     } as unknown as Awaited<ReturnType<typeof fetchBalances>>);
 
-    const balance = await fetchSpendableBalance("GANYONE", "testnet");
+    const balance = await fetchSpendableBalance("GANYONE", "testnet", "USDC");
     expect(balance).toBe(80);
   });
 
@@ -49,7 +49,7 @@ describe("fetchSpendableBalance", () => {
       ],
     } as unknown as Awaited<ReturnType<typeof fetchBalances>>);
 
-    const balance = await fetchSpendableBalance("GANYONE", "testnet");
+    const balance = await fetchSpendableBalance("GANYONE", "testnet", "USDC");
     expect(balance).toBe(0);
   });
 
@@ -63,16 +63,49 @@ describe("fetchSpendableBalance", () => {
       ],
     } as unknown as Awaited<ReturnType<typeof fetchBalances>>);
 
-    const balance = await fetchSpendableBalance("GANYONE", "testnet");
+    const balance = await fetchSpendableBalance("GANYONE", "testnet", "USDC");
+    expect(balance).toBe(0);
+  });
+
+  it("reads the EURC line net of selling liabilities", async () => {
+    vi.mocked(fetchBalances).mockResolvedValueOnce({
+      balances: [
+        {
+          asset_type: "credit_alphanum4",
+          asset_code: "EURC",
+          asset_issuer: EURC_ISSUER.testnet,
+          balance: "100.5000000",
+          selling_liabilities: "20.5000000",
+        },
+      ],
+    } as unknown as Awaited<ReturnType<typeof fetchBalances>>);
+
+    const balance = await fetchSpendableBalance("GANYONE", "testnet", "EURC");
+    expect(balance).toBe(80);
+  });
+
+  it("returns 0 for EURC when the account only holds USDC", async () => {
+    vi.mocked(fetchBalances).mockResolvedValueOnce({
+      balances: [
+        {
+          asset_type: "credit_alphanum4",
+          asset_code: "USDC",
+          asset_issuer: TESTNET_ISSUER,
+          balance: "100.0000000",
+        },
+      ],
+    } as unknown as Awaited<ReturnType<typeof fetchBalances>>);
+
+    const balance = await fetchSpendableBalance("GANYONE", "testnet", "EURC");
     expect(balance).toBe(0);
   });
 
   it("throws when Horizon fetch fails", async () => {
     vi.mocked(fetchBalances).mockResolvedValueOnce(null);
 
-    await expect(fetchSpendableBalance("GANYONE", "testnet")).rejects.toThrow(
-      "Failed to fetch balance from Horizon"
-    );
+    await expect(
+      fetchSpendableBalance("GANYONE", "testnet", "USDC")
+    ).rejects.toThrow("Failed to fetch balance from Horizon");
   });
 
   it("returns undefined when no USDC issuer is configured for the network", async () => {
@@ -87,12 +120,12 @@ describe("fetchSpendableBalance", () => {
       ],
     } as unknown as Awaited<ReturnType<typeof fetchBalances>>);
 
-    const balance = await fetchSpendableBalance("GANYONE", "unknown");
+    const balance = await fetchSpendableBalance("GANYONE", "unknown", "USDC");
     expect(balance).toBeUndefined();
   });
 });
 
-describe("useUsdcBalance hook", () => {
+describe("useAssetBalance hook", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     useWalletStore.setState({
@@ -103,7 +136,7 @@ describe("useUsdcBalance hook", () => {
 
   it("returns undefined balance when no publicKey is present", async () => {
     useWalletStore.setState({ publicKey: null });
-    const { result } = renderHook(() => useUsdcBalance());
+    const { result } = renderHook(() => useAssetBalance("USDC"));
 
     await waitFor(() => {
       expect(result.current.balance).toBeUndefined();
@@ -128,7 +161,7 @@ describe("useUsdcBalance hook", () => {
       ],
     } as unknown as Awaited<ReturnType<typeof fetchBalances>>);
 
-    const { result } = renderHook(() => useUsdcBalance());
+    const { result } = renderHook(() => useAssetBalance("USDC"));
 
     await waitFor(() => {
       expect(result.current.balance).toBe(45);
@@ -144,7 +177,7 @@ describe("useUsdcBalance hook", () => {
   it("sets isError to true when fetch fails", async () => {
     vi.mocked(fetchBalances).mockRejectedValueOnce(new Error("Network error"));
 
-    const { result } = renderHook(() => useUsdcBalance());
+    const { result } = renderHook(() => useAssetBalance("USDC"));
 
     await waitFor(() => {
       expect(result.current.isError).toBe(true);
@@ -165,7 +198,7 @@ describe("useUsdcBalance hook", () => {
       ],
     } as unknown as Awaited<ReturnType<typeof fetchBalances>>);
 
-    const { result } = renderHook(() => useUsdcBalance());
+    const { result } = renderHook(() => useAssetBalance("USDC"));
 
     await waitFor(() => {
       expect(result.current.balance).toBe(50);

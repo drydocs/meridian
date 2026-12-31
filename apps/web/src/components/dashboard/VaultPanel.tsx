@@ -4,10 +4,10 @@ import { usePositions } from "../../hooks/usePositions";
 import { useVaultActions } from "../../hooks/useVaultActions";
 import { useWalletStore } from "../../store/wallet";
 import { useTransactionReviewStore } from "../../store/transactionReview";
-import { APP_NETWORK } from "@meridian/shared";
+import { APP_NETWORK, type SupportedStablecoin } from "@meridian/shared";
 import { useWalletConnect } from "../../hooks/useWalletConnect";
 import { useRiskDisclosure } from "../../hooks/useRiskDisclosure";
-import { useUsdcBalance } from "../../hooks/useUsdcBalance";
+import { useAssetBalance } from "../../hooks/useAssetBalance";
 import {
   getWalletConnectSessionTopic,
   getWalletMeta,
@@ -69,11 +69,16 @@ export function VaultPanel() {
     connected &&
     walletNetwork !== null &&
     walletNetwork !== APP_NETWORK.network;
+  // Route to the server's recommendation: the highest-APY vault Meridian can
+  // actually deposit into (excludes display-only protocols and risky pools).
+  const bestVault = vaults?.find((v) => v.id === data?.recommendedVaultId);
   const {
     balance: availableBalance,
     isError: balanceError,
     refetch: refetchBalance,
-  } = useUsdcBalance();
+  } = useAssetBalance(
+    (bestVault?.asset as SupportedStablecoin | undefined) ?? "USDC"
+  );
   const {
     handleConnect,
     cancelConnect,
@@ -153,9 +158,6 @@ export function VaultPanel() {
     e.preventDefault();
   }
 
-  // Route to the server's recommendation: the highest-APY vault Meridian can
-  // actually deposit into (excludes display-only protocols and risky pools).
-  const bestVault = vaults?.find((v) => v.id === data?.recommendedVaultId);
   // Deposits target the recommended vault.
   const position = bestVault
     ? positions.find((p) => p.vaultId === bestVault.id)
@@ -185,7 +187,7 @@ export function VaultPanel() {
     const ok = await deposit(
       amount,
       vault.id,
-      vault.asset,
+      vault.asset as SupportedStablecoin,
       undefined,
       hasAcceptedRiskDisclosure()
     );
@@ -249,7 +251,7 @@ export function VaultPanel() {
       await deposit(
         activity.amount,
         activity.vaultId,
-        activity.asset,
+        activity.asset as SupportedStablecoin,
         undefined,
         hasAcceptedRiskDisclosure()
       );
@@ -438,7 +440,7 @@ export function VaultPanel() {
               <PairingDialog uri={pairingUri} onCancel={cancelConnect} />
             )}
             <p className="text-sm text-gray-400 leading-relaxed">
-              {t("vaultPanel.connectUSDC")}
+              {t("vaultPanel.connectWallet")}
             </p>
             {connectStatus === "no-extension" ? (
               <a

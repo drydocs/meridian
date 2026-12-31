@@ -1,3 +1,5 @@
+import { BRAND_COLORS } from "@meridian/brand";
+
 export type GlyphKind = "settled" | "partial" | "offset" | "break";
 
 // A state is drawn with the Meridian mark's own geometry: arcs that share one
@@ -5,8 +7,8 @@ export type GlyphKind = "settled" | "partial" | "offset" | "break";
 // outer arc as a dotted trace, offset shifts two sets so they no longer share a
 // horizon (wallet and app disagree), and broken stops the outer arc short of
 // the baseline and leaves the dot hollow.
-const SETTLED = "#10b981";
-const ENTRY = "#3b82f6";
+const SETTLED = BRAND_COLORS.settled;
+const ENTRY = BRAND_COLORS.entry;
 const DRIFT = "#f5b544";
 const BREAK = "#f0686f";
 
