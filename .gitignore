@@ -18,6 +18,7 @@ packages/contracts/**/test_snapshots/
 apps/web/test-results/
 apps/web/playwright-report/
 apps/web/blob-report/
+apps/strategies/test-results/
 .vercel
 .env*
 
