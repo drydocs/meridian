@@ -7,6 +7,21 @@ import type {
   TreasurySummary,
   VaultEvent,
 } from "@meridian/stellar-sdk-helpers";
+import type {
+  AdminChallengeResponse,
+  AdminHistoryResponse,
+  AdminVerifyResponse,
+  KeeperHealthResponse,
+  PositionHistoryResponse,
+  PositionsResponse,
+  QuoteResponse,
+  SimulatedTransactionResponse,
+  TrustlineTransactionResponse,
+  UnsignedTransactionResponse,
+  VaultDetailResponse,
+  VaultListResponse,
+} from "@meridian/shared";
+import type { z } from "zod";
 import {
   reportError,
   scrubSensitiveText,
@@ -138,7 +153,42 @@ function httpErrorCategory(status: number): ApiErrorContext["category"] {
   return "http_error";
 }
 
-async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
+/**
+ * Parse and validate a response body against a Zod schema.
+ * Throws ApiRequestError with category http_server_error on failure.
+ */
+async function parseResponse<T>(
+  path: string,
+  method: string,
+  schema: z.ZodSchema<T>,
+  body: unknown
+): Promise<T> {
+  const result = schema.safeParse(body);
+  if (!result.success) {
+    const apiError = new ApiRequestError(
+      `Response validation failed: ${result.error.message}`,
+      {
+        method,
+        path: apiPath(path),
+        status: 200, // The HTTP request succeeded, but the body is malformed
+        category: "http_server_error",
+      }
+    );
+    reportError(apiError, { category: "api", api: apiError.context });
+    throw apiError;
+  }
+  return result.data;
+}
+
+// Schemas and Zod load with the first validated response, which keeps them out
+// of the initial bundle.
+type ResponseSchemas = typeof import("./responseSchemas");
+
+async function apiFetch<T>(
+  path: string,
+  init?: RequestInit,
+  selectSchema?: (schemas: ResponseSchemas) => z.ZodSchema<T>
+): Promise<T> {
   const method = (init?.method ?? "GET").toUpperCase();
   const headers = new Headers(init?.headers);
   headers.set("Content-Type", "application/json");
@@ -213,23 +263,37 @@ async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
     reportError(apiError, { category: "api", api: apiError.context });
     throw apiError;
   }
-  return res.json() as Promise<T>;
+
+  const json = await res.json();
+  if (selectSchema) {
+    const schemas = await import("./responseSchemas");
+    return parseResponse(path, method, selectSchema(schemas), json);
+  }
+  return json as T;
 }
 
 export const api = {
   getVaults: () =>
-    apiFetch<{
-      vaults: ApiVault[];
-      recommendedVaultId: string | null;
-      recommendedVaultIds: Record<string, string | null>;
-      updatedAt: string;
-      cached: boolean;
-    }>("/api/v1/vaults"),
+    apiFetch<VaultListResponse>(
+      "/api/v1/vaults",
+      undefined,
+      (s) => s.VaultListResponseSchema
+    ),
+
+  getVaultById: (vaultId: string) =>
+    apiFetch<VaultDetailResponse>(
+      `/api/v1/vaults/${encodeURIComponent(vaultId)}`,
+      undefined,
+      (s) => s.VaultDetailResponseSchema
+    ),
+
   getPositions: (publicKey: string) =>
-    apiFetch<{
-      positions: ApiPosition[];
-      incomplete?: boolean;
-    }>(`/api/v1/positions/${publicKey}`),
+    apiFetch<PositionsResponse>(
+      `/api/v1/positions/${publicKey}`,
+      undefined,
+      (s) => s.PositionsResponseSchema
+    ),
+
   getPositionHistory: (publicKey: string, days: number) =>
     apiFetch<{
       publicKey: string;
@@ -248,64 +312,101 @@ export const api = {
     min_shares_out?: string;
     riskAcknowledged: true;
   }) =>
-    apiFetch<{ xdr: string; fee: string; simulationResult: string }>(
+    apiFetch<SimulatedTransactionResponse>(
       "/api/v1/tx/deposit",
       {
         method: "POST",
         body: JSON.stringify(body),
-      }
+      },
+      (s) => s.SimulatedTransactionResponseSchema
     ),
+
   buildWithdraw: (body: {
     walletAddress: string;
     vaultId: string;
     shares: string;
     min_usdc_out?: string;
   }) =>
-    apiFetch<{ xdr: string; fee: string; simulationResult: string }>(
+    apiFetch<SimulatedTransactionResponse>(
       "/api/v1/tx/withdraw",
       {
         method: "POST",
         body: JSON.stringify(body),
-      }
+      },
+      (s) => s.SimulatedTransactionResponseSchema
     ),
+
   buildWithdrawAssets: (body: {
     walletAddress: string;
     vaultId: string;
     assets: string;
     max_shares_in?: string;
   }) =>
-    apiFetch<{ xdr: string; fee: string; simulationResult: string }>(
+    apiFetch<SimulatedTransactionResponse>(
       "/api/v1/tx/withdraw-assets",
       {
         method: "POST",
         body: JSON.stringify(body),
-      }
+      },
+      (s) => s.SimulatedTransactionResponseSchema
     ),
+
+  quoteDeposit: (body: {
+    walletAddress: string;
+    vaultId: string;
+    amount: string;
+  }) =>
+    apiFetch<QuoteResponse>(
+      "/api/v1/tx/quote",
+      {
+        method: "POST",
+        body: JSON.stringify({ action: "deposit", ...body }),
+      },
+      (s) => s.QuoteResponseSchema
+    ),
+
+  quoteWithdraw: (body: {
+    walletAddress: string;
+    vaultId: string;
+    shares: string;
+  }) =>
+    apiFetch<QuoteResponse>(
+      "/api/v1/tx/quote",
+      {
+        method: "POST",
+        body: JSON.stringify({ action: "withdraw", ...body }),
+      },
+      (s) => s.QuoteResponseSchema
+    ),
+
   quoteWithdrawAssets: (body: {
     walletAddress: string;
     vaultId: string;
     assets: string;
   }) =>
-    apiFetch<{
-      action: "withdraw_assets";
-      expectedShares: string;
-      expectedAssets: string;
-      recommendedMinimum: string;
-      recommendedMaximum: string;
-      slippageBps: number;
-    }>("/api/v1/tx/quote", {
-      method: "POST",
-      body: JSON.stringify({ action: "withdraw_assets", ...body }),
-    }),
+    apiFetch<QuoteResponse>(
+      "/api/v1/tx/quote",
+      {
+        method: "POST",
+        body: JSON.stringify({ action: "withdraw_assets", ...body }),
+      },
+      (s) => s.QuoteResponseSchema
+    ),
+
   buildSetPaused: (body: {
     walletAddress: string;
     vaultId: string;
     paused: boolean;
   }) =>
-    apiFetch<{ xdr: string; fee: string }>("/api/v1/tx/set-paused", {
-      method: "POST",
-      body: JSON.stringify(body),
-    }),
+    apiFetch<UnsignedTransactionResponse>(
+      "/api/v1/tx/set-paused",
+      {
+        method: "POST",
+        body: JSON.stringify(body),
+      },
+      (s) => s.UnsignedTransactionResponseSchema
+    ),
+
   submitTx: (body: { xdr: string }) =>
     apiFetch<{
       hash: string;
@@ -322,8 +423,10 @@ export const api = {
       hash: string;
     }>(`/api/v1/tx/${encodeURIComponent(hash)}`),
   getKeeperHealth: () =>
-    apiFetch<{ keepers: KeeperHealthEntry[]; checkedAt: string }>(
-      "/api/v1/keepers/health"
+    apiFetch<KeeperHealthResponse>(
+      "/api/v1/keepers/health",
+      undefined,
+      (s) => s.KeeperHealthResponseSchema
     ),
   getReadiness: () => apiFetch<{ status: string }>("/api/v1/health/ready"),
   getPublicVaultState: () => apiFetch<VaultState>("/api/v1/vaults?view=state"),
@@ -342,37 +445,36 @@ export const api = {
         : `/api/v1/admin/treasury?cursor=${encodeURIComponent(cursor)}`
     ),
   createAdminChallenge: (address: string) =>
-    apiFetch<{ challenge: string; expiresAt: number }>(
+    apiFetch<AdminChallengeResponse>(
       "/api/v1/admin/challenge",
       {
         method: "POST",
         body: JSON.stringify({ address }),
-      }
+      },
+      (s) => s.AdminChallengeResponseSchema
     ),
+
   verifyAdminChallenge: (body: {
     address: string;
     challenge: string;
     signature: string;
   }) =>
-    apiFetch<{ token: string; expiresAt: number }>("/api/v1/admin/verify", {
-      method: "POST",
-      body: JSON.stringify(body),
-    }),
+    apiFetch<AdminVerifyResponse>(
+      "/api/v1/admin/verify",
+      {
+        method: "POST",
+        body: JSON.stringify(body),
+      },
+      (s) => s.AdminVerifyResponseSchema
+    ),
+
   getAdminHistory: (vaultId: string) =>
-    apiFetch<{
-      vaultId: string;
-      contractId: string;
-      actions: Array<{
-        id: string;
-        type: string;
-        timestamp: string;
-        transactionHash: string;
-        sourceAccount: string;
-        summary: string;
-        details: Record<string, unknown>;
-      }>;
-      updatedAt: string;
-    }>(`/api/v1/admin/history?vaultId=${encodeURIComponent(vaultId)}`),
+    apiFetch<AdminHistoryResponse>(
+      `/api/v1/admin/history?vaultId=${encodeURIComponent(vaultId)}`,
+      undefined,
+      (s) => s.AdminHistoryResponseSchema
+    ),
+
   getPublicAdminHistory: (vaultId: string) =>
     apiFetch<{
       vaultId: string;

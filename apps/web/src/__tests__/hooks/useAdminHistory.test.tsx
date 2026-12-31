@@ -32,6 +32,7 @@ const RESPONSE: AdminHistory = {
   vaultId: "vault-1",
   contractId: "CABCDEF",
   actions: [ACTION],
+  nextCursor: null,
   updatedAt: "2026-01-01T00:00:00Z",
 };
 

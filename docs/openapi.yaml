@@ -1476,10 +1476,47 @@ components:
       type: object
       required:
         - id
+        - name
+        - protocol
+        - asset
+        - label
+        - apy
+        - tvl
+        - userBalance
+        - riskLevel
       properties:
         id:
           type: string
           example: meridian-usdc
+        name:
+          type: string
+        protocol:
+          type: string
+          enum:
+            - blend
+            - defindex
+            - meridian
+        asset:
+          type: string
+          example: USDC
+        label:
+          type: string
+        apy:
+          type: number
+        tvl:
+          type: number
+        userBalance:
+          type: number
+        riskLevel:
+          type: string
+          enum:
+            - safe
+            - caution
+            - risky
+        contractId:
+          type: string
+        assetId:
+          type: string
       additionalProperties: true
     VaultListResponse:
       type: object
@@ -1562,6 +1599,44 @@ components:
           description: Unsigned trustline transaction envelope XDR
     QuoteResponse:
       type: object
+      required:
+        - action
+        - fee
+        - ledger
+        - recommendedMinimum
+        - slippageBps
+      properties:
+        action:
+          type: string
+          enum:
+            - deposit
+            - withdraw
+            - withdraw_assets
+        expectedShares:
+          type: string
+          pattern: "^\\d+(\\.\\d{1,7})?$"
+          description: Expected vault shares, as a decimal string with up to 7 places
+        expectedAssets:
+          type: string
+          pattern: "^\\d+(\\.\\d{1,7})?$"
+          description: Expected asset amount, as a decimal string with up to 7 places
+        fee:
+          type: string
+          pattern: "^\\d+$"
+          description: Network fee in stroops, as a string
+        ledger:
+          type: integer
+          minimum: 0
+        recommendedMinimum:
+          type: string
+          pattern: "^\\d+(\\.\\d{1,7})?$"
+        recommendedMaximum:
+          type: string
+          pattern: "^\\d+(\\.\\d{1,7})?$"
+        slippageBps:
+          type: integer
+          minimum: 0
+          maximum: 10000
     SubmitRequest:
       type: object
       required:
