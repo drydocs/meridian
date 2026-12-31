@@ -1,0 +1,8 @@
+/* Canonical Meridian brand color tokens (apps/docs/overview/brand-guidelines.md). */
+:root {
+  --brand-night: #070d19;
+  --brand-deep: #0d1e35;
+  --brand-paper: #f0f4ff;
+  --brand-entry: #3b82f6;
+  --brand-settled: #10b981;
+}

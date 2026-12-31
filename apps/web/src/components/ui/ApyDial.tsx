@@ -1,3 +1,5 @@
+import { BRAND_COLORS } from "@meridian/brand";
+
 // The dial's outer arc fills up to this APY. A vault above it fills the arc.
 export const APY_DIAL_MAX = 15;
 
@@ -44,7 +46,7 @@ export function ApyDial({
       {fraction > 0 && (
         <path
           d={`M10 100 A90 90 0 0 1 ${point(90, fraction)}`}
-          stroke="#10b981"
+          stroke={BRAND_COLORS.settled}
           strokeWidth={7}
           strokeLinecap="round"
           data-testid="apy-dial-fill"
@@ -53,13 +55,13 @@ export function ApyDial({
       {fraction > 0 && (
         <path
           d={`M26 100 A74 74 0 0 1 ${point(74, fraction * 0.7)}`}
-          stroke="#3b82f6"
+          stroke={BRAND_COLORS.entry}
           strokeWidth={7}
           strokeLinecap="round"
           data-testid="apy-dial-entry"
         />
       )}
-      <circle cx="100" cy="92" r="9" fill="#10b981" />
+      <circle cx="100" cy="92" r="9" fill={BRAND_COLORS.settled} />
     </svg>
   );
 }
