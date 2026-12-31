@@ -250,6 +250,31 @@ describe("event-indexer", () => {
 });
 
 describe("event-indexer listEvents paging", () => {
+  it("reads only ledgers after afterLedger as a score range", async () => {
+    const fake = createFakeUpstash();
+    const events = pagingFixture();
+    const cutoff = events[30]!.ledgerSequence;
+    const expected = newestFirstIds(
+      events.filter((event) => event.ledgerSequence > cutoff)
+    );
+
+    for (const store of [
+      createInMemoryEventIndexStore(),
+      upstashStore(fake.fetchImpl),
+    ]) {
+      await seedStore(store, events);
+      const found = await store.listEvents("testnet", VAULT, {
+        afterLedger: cutoff,
+      });
+      expect(found.map((event) => event.id)).toEqual(expected);
+    }
+
+    const ranges = fake.requests
+      .filter((r) => r.args[0] === "ZREVRANGEBYSCORE")
+      .map((r) => r.args.slice(2, 4));
+    expect(ranges).toEqual([["+inf", `(${cutoff}`]]);
+  });
+
   function depositAt(
     ledgerSequence: number,
     id: string,
@@ -372,9 +397,16 @@ function executeRedis(state: FakeRedisState, args: unknown[]): unknown {
         number,
       ];
       const upper = max === "+inf" ? Number.POSITIVE_INFINITY : Number(max);
-      const lower = min === "-inf" ? Number.NEGATIVE_INFINITY : Number(min);
+      const exclusive = String(min).startsWith("(");
+      const lower =
+        min === "-inf"
+          ? Number.NEGATIVE_INFINITY
+          : Number(exclusive ? String(min).slice(1) : min);
       return newestMembers(state, key)
-        .filter(([, score]) => score <= upper && score >= lower)
+        .filter(
+          ([, score]) =>
+            score <= upper && (exclusive ? score > lower : score >= lower)
+        )
         .slice(offset, offset + count)
         .flatMap(([member, score]) => [member, String(score)]);
     }

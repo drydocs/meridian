@@ -389,3 +389,39 @@ describe("handleGetKeeperHealth eventIndex", () => {
     expect(body.eventIndex.healthy).toBe(false);
   });
 });
+
+describe("handleGetVaultEvents fromLedger", () => {
+  it("returns only later ledgers and combines with filters and the cursor", async () => {
+    const store = createInMemoryEventIndexStore();
+    for (const event of EVENTS) {
+      await store.putEvent(APP_NETWORK.network, VAULT, event);
+    }
+    const ids = async (query: Record<string, string>) => {
+      const result = await handleGetVaultEvents(
+        { vault: VAULT, fromLedger: "2001", ...query },
+        { store }
+      );
+      expect(result.status).toBe(200);
+      const body = result.body as {
+        events: IndexedVaultEvent[];
+        nextCursor: string | null;
+      };
+      return {
+        ids: body.events.map((e) => e.ledgerSequence),
+        nextCursor: body.nextCursor,
+      };
+    };
+
+    const first = await ids({ limit: "2" });
+    expect(first.ids).toEqual([2004, 2003]);
+    const second = await ids({ limit: "2", cursor: first.nextCursor! });
+    expect(second).toEqual({ ids: [2002], nextCursor: null });
+    expect((await ids({ account: ALICE })).ids).toEqual([2003]);
+    expect((await ids({ type: "deposit" })).ids).toEqual([2002]);
+  });
+
+  it.each(["0", "-1", "1.5", "abc", ""])("rejects %j", async (fromLedger) => {
+    const result = await handleGetVaultEvents({ vault: VAULT, fromLedger });
+    expect(result.status).toBe(400);
+  });
+});

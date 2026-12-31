@@ -51,7 +51,7 @@ paths:
         - Vaults
       responses:
         "200":
-          description: The vault list, or the state or history view
+          description: The vault list, or the state, history or events view
           content:
             application/json:
               schema:
@@ -59,6 +59,7 @@ paths:
                   - $ref: "#/components/schemas/VaultListResponse"
                   - $ref: "#/components/schemas/VaultStateResponse"
                   - $ref: "#/components/schemas/AdminHistoryResponse"
+                  - $ref: "#/components/schemas/VaultEventsResponse"
         "304":
           description: Not modified (matching If-None-Match)
         "400":
@@ -74,8 +75,9 @@ paths:
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
       description: >-
-        Returns the vault list. `view=state` returns the coordinator vault's operational state and
-        `view=history` returns its admin action history; both are public on-chain data.
+        Returns the vault list. `view=state` returns the coordinator vault's operational state,
+        `view=history` returns its admin action history and `view=events` returns its stored events
+        newest first; all are public on-chain data.
       parameters:
         - name: view
           in: query
@@ -86,6 +88,7 @@ paths:
             enum:
               - state
               - history
+              - events
         - name: vaultId
           in: query
           required: false
@@ -95,9 +98,56 @@ paths:
         - name: cursor
           in: query
           required: false
-          description: With view=history, the previous response's nextCursor.
+          description: With view=history or view=events, the previous response's nextCursor.
           schema:
             type: string
+        - name: vault
+          in: query
+          required: false
+          description: Required when view is events. A vault id or contract address.
+          schema:
+            type: string
+        - name: account
+          in: query
+          required: false
+          description: With view=events, return only events from this caller.
+          schema:
+            type: string
+        - name: type
+          in: query
+          required: false
+          description: With view=events, return only events of this type.
+          schema:
+            type: string
+            enum:
+              - deposit
+              - withdraw
+              - performance_fee
+              - paused
+              - admin_transfer
+              - admin_accept
+              - adapter_changed
+              - migration_started
+              - migration_completed
+              - rescue
+              - cap_changed
+              - migration_cancelled
+        - name: limit
+          in: query
+          required: false
+          description: With view=events, the maximum number of events to return.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+            default: 50
+        - name: fromLedger
+          in: query
+          required: false
+          description: With view=events, return only events in a ledger greater than this one.
+          schema:
+            type: integer
+            minimum: 1
   /api/v1/vaults/{vaultId}:
     get:
       operationId: getVaultById
@@ -1986,6 +2036,46 @@ components:
         nextCursor:
           type: string
           description: Present only when more events remain.
+    VaultEventsResponse:
+      type: object
+      required:
+        - vault
+        - events
+        - nextCursor
+        - truncated
+      properties:
+        vault:
+          type: string
+          description: The vault's contract address.
+        events:
+          type: array
+          items:
+            type: object
+            required:
+              - id
+              - ledgerSequence
+              - transactionHash
+              - type
+            properties:
+              id:
+                type: string
+              ledgerSequence:
+                type: integer
+              transactionHash:
+                type: string
+              timestamp:
+                type: string
+                format: date-time
+              type:
+                type: string
+            additionalProperties: true
+        nextCursor:
+          type:
+            - string
+            - "null"
+          description: Opaque cursor for the next page, or null on the last page.
+        truncated:
+          type: boolean
     AdminHistoryResponse:
       type: object
       required:
