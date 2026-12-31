@@ -312,6 +312,10 @@ export function mapError(
 
   // 2. MissingTrustlineError — dynamic asset list in message.
   if (isMissingTrustlineMessage(raw)) {
+    const asset = /^Missing (USDC|EURC) trustline/.exec(raw)?.[1];
+    if (asset) {
+      return { message: t("errors.missingAssetTrustline", { asset }) };
+    }
     return { message: t("errors.missingTrustline") };
   }
 
