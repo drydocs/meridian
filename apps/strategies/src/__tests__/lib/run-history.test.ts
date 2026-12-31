@@ -23,6 +23,7 @@ import {
   singleRunExportFilename,
 } from "../../lib/run-history";
 import { summarizeRiskMetrics } from "../../lib/risk-series";
+import { regimeMarket } from "../../lib/scenario-run";
 import type { ScenarioRun } from "../../lib/scenario-run";
 
 /** A run whose snapshots hold the given values, one day apart. */
@@ -42,6 +43,18 @@ function makeSeriesRun(...values: string[]): ScenarioRun {
 }
 
 type StoredRecord = Record<string, unknown>;
+
+/** The flat market an older build stored, with one model for every asset. */
+function flatMarket(market: ScenarioRun["market"]) {
+  const { startPrice, drift, volatility } = market.assets.USDC;
+  return {
+    regime: market.regime,
+    cashRateAnnual: market.cashRateAnnual,
+    startPrice,
+    drift,
+    volatility,
+  };
+}
 
 /** Edits the single stored record in place, as an older build left it. */
 function rewriteStoredRecord(edit: (record: StoredRecord) => StoredRecord) {
@@ -73,13 +86,7 @@ function makeRun(value: string): ScenarioRun {
   ];
   return {
     scenario: buildRegimeScenario("trending"),
-    market: {
-      regime: "trending",
-      startPrice: "1",
-      drift: "0",
-      volatility: "0",
-      cashRateAnnual: "0.05",
-    },
+    market: regimeMarket("trending", "0.05"),
     result: {
       strategyName: "buy-and-hold",
       initialCash,
@@ -181,7 +188,7 @@ describe("run history storage", () => {
     const stored = JSON.parse(
       localStorage.getItem(RUN_HISTORY_STORAGE_KEY) ?? "{}"
     ) as { version: number; records: unknown[] };
-    stored.records.push({ id: "from-newer-build", version: 3 });
+    stored.records.push({ id: "from-newer-build", version: 4 });
     localStorage.setItem(RUN_HISTORY_STORAGE_KEY, JSON.stringify(stored));
 
     saveRunHistory([valid, createRunRecord(makeRun("120"))]);
@@ -192,6 +199,71 @@ describe("run history storage", () => {
     expect(
       after.records.some((record) => record.id === "from-newer-build")
     ).toBe(true);
+  });
+
+  it("migrates a version 1 stored record on load and re-saves it as version 3", () => {
+    const record = createRunRecord(
+      makeRun("110"),
+      new Date("2025-01-03T00:00:00.000Z")
+    );
+    saveRunHistory([record]);
+    const stored = JSON.parse(
+      localStorage.getItem(RUN_HISTORY_STORAGE_KEY) ?? "{}"
+    ) as { version: number; records: Record<string, unknown>[] };
+    const v1Record = {
+      ...stored.records[0],
+      version: 1,
+      market: {
+        regime: "trending",
+        startPrice: "1.25",
+        drift: "0.001",
+        volatility: "0.02",
+        cashRateAnnual: "0.05",
+      },
+    };
+    localStorage.setItem(
+      RUN_HISTORY_STORAGE_KEY,
+      JSON.stringify({ version: 1, records: [v1Record] })
+    );
+
+    const loaded = loadRunHistory();
+
+    expect(loaded.dropped).toBe(false);
+    expect(loaded.records).toHaveLength(1);
+    expect(loaded.records[0]?.version).toBe(3);
+    expect(loaded.records[0]?.market.assets.USDC).toEqual({
+      startPrice: "1.25",
+      drift: "0.001",
+      volatility: "0.02",
+    });
+    expect(loaded.records[0]?.market.assets.EURC).toEqual({
+      startPrice: "1.25",
+      drift: "0.001",
+      volatility: "0.02",
+    });
+
+    saveRunHistory(loaded.records);
+
+    const resaved = JSON.parse(
+      localStorage.getItem(RUN_HISTORY_STORAGE_KEY) ?? "{}"
+    ) as { version: number; records: { version: number; id: string }[] };
+    expect(resaved.version).toBe(1);
+    expect(resaved.records).toHaveLength(1);
+    expect(resaved.records[0]?.version).toBe(3);
+    expect(resaved.records[0]?.id).toBe(record.id);
+  });
+
+  it("keeps the downsampled flag of a version 2 record", () => {
+    const record = createRunRecord(makeRun("110"));
+    saveRunHistory([record]);
+    rewriteStoredRecord((stored) => ({
+      ...stored,
+      version: 2,
+      market: flatMarket(record.market),
+      snapshotsDownsampled: true,
+    }));
+
+    expect(loadRunHistory().records[0]?.snapshotsDownsampled).toBe(true);
   });
 
   it("evicts the oldest runs and keeps the newest when storage is full", () => {
@@ -335,6 +407,7 @@ describe("run history storage", () => {
     const v1Record: Record<string, unknown> = {
       ...stored.records[0],
       version: 1,
+      market: flatMarket(record.market),
     };
     delete v1Record.snapshotsDownsampled;
     localStorage.setItem(
@@ -370,13 +443,7 @@ describe("run history storage", () => {
     const finalValue = snapshots[snapshots.length - 1]!.value;
     const largeRun: ScenarioRun = {
       scenario: buildRegimeScenario("trending"),
-      market: {
-        regime: "trending",
-        startPrice: "1",
-        drift: "0",
-        volatility: "0",
-        cashRateAnnual: "0.05",
-      },
+      market: regimeMarket("trending", "0.05"),
       result: {
         strategyName: "buy-and-hold",
         initialCash,
@@ -448,6 +515,7 @@ describe("run history risk metrics", () => {
     rewriteStoredRecord((stored) => ({
       ...stored,
       version: 1,
+      market: flatMarket(record.market),
       riskMetrics: {
         maxDrawdown: "0.100000000000000000",
         sharpeRatio: "0.500000000000000000",
@@ -461,10 +529,14 @@ describe("run history risk metrics", () => {
     expect(loaded.records).toEqual([record]);
   });
 
-  it("writes a migrated record back once, as version 2", () => {
+  it("writes a migrated record back once, as version 3", () => {
     const record = createRunRecord(makeSeriesRun(...SERIES));
     saveRunHistory([record]);
-    rewriteStoredRecord((stored) => ({ ...stored, version: 1 }));
+    rewriteStoredRecord((stored) => ({
+      ...stored,
+      version: 1,
+      market: flatMarket(record.market),
+    }));
 
     saveRunHistory(loadRunHistory().records);
 
@@ -472,7 +544,7 @@ describe("run history risk metrics", () => {
       localStorage.getItem(RUN_HISTORY_STORAGE_KEY) ?? "{}"
     ) as { records: StoredRecord[] };
     expect(records.map(({ id, version }) => ({ id, version }))).toEqual([
-      { id: record.id, version: 2 },
+      { id: record.id, version: 3 },
     ]);
   });
 
@@ -504,7 +576,7 @@ describe("run history risk metrics", () => {
         },
       }),
     ],
-  ])("skips a version 2 record whose summary %s", (_name, edit) => {
+  ])("skips a current record whose summary %s", (_name, edit) => {
     saveRunHistory([createRunRecord(makeSeriesRun(...SERIES))]);
     rewriteStoredRecord((stored) => ({
       ...stored,

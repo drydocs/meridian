@@ -10,6 +10,7 @@ import type {
   AssetSymbol,
   BacktestResult,
   BacktestSnapshot,
+  MarketRegime,
   Position,
   Scenario,
   VenuePosition,
@@ -20,7 +21,7 @@ import {
   serializeRunRiskMetrics,
 } from "./risk-series";
 import type { RunRiskMetrics } from "./risk-series";
-import type { ScenarioRun } from "./scenario-run";
+import type { AssetMarketModel, ScenarioRun } from "./scenario-run";
 
 /** Keep the 50 most recent completed simulation runs in browser storage. */
 export const MAX_RUN_HISTORY = 50;
@@ -33,11 +34,15 @@ export const MAX_RUN_HISTORY_IMPORT_BYTES = 5 * 1024 * 1024;
 /** Version of the stored envelope; each record carries its own version. */
 export const RUN_HISTORY_VERSION = 1;
 /**
- * Version 1 records stored three risk metrics measured differently from the
- * risk panel. They are still read, with the metrics recomputed on load.
+ * Version 1 records stored one flat market model and three risk metrics
+ * measured differently from the risk panel. They are still read, with the
+ * market applied to every asset and the metrics recomputed on load.
  */
 const LEGACY_RECORD_VERSION = 1;
-export const RUN_RECORD_VERSION = 2;
+/** Version 2 records stored one flat market model. They are still read. */
+const FLAT_MARKET_RECORD_VERSION = 2;
+/** Version 3 records store a market model for each asset. */
+export const RUN_RECORD_VERSION = 3;
 const FIXED_POINT_PATTERN = /^-?\d+(?:\.\d{1,7})?$/;
 const KNOWN_ASSETS = new Set<string>(KNOWN_ASSET_SYMBOLS);
 
@@ -113,7 +118,40 @@ function isAssetSymbol(value: unknown): value is AssetSymbol {
   return typeof value === "string" && KNOWN_ASSETS.has(value);
 }
 
+function isAssetMarketModel(value: unknown): value is AssetMarketModel {
+  return (
+    isObject(value) &&
+    isFixedPoint(value.startPrice) &&
+    isFixedPoint(value.drift) &&
+    isFixedPoint(value.volatility)
+  );
+}
+
 function isMarket(value: unknown): value is ScenarioRun["market"] {
+  if (
+    !isObject(value) ||
+    typeof value.regime !== "string" ||
+    !(MARKET_REGIMES as readonly string[]).includes(value.regime) ||
+    !isFixedPoint(value.cashRateAnnual) ||
+    !isObject(value.assets)
+  ) {
+    return false;
+  }
+  const assets = value.assets;
+  return KNOWN_ASSET_SYMBOLS.every((asset) =>
+    isAssetMarketModel(assets[asset])
+  );
+}
+
+interface FlatMarket {
+  readonly regime: MarketRegime;
+  readonly startPrice: string;
+  readonly drift: string;
+  readonly volatility: string;
+  readonly cashRateAnnual: string;
+}
+
+function isFlatMarket(value: unknown): value is FlatMarket {
   return (
     isObject(value) &&
     typeof value.regime === "string" &&
@@ -123,6 +161,22 @@ function isMarket(value: unknown): value is ScenarioRun["market"] {
     isFixedPoint(value.volatility) &&
     isFixedPoint(value.cashRateAnnual)
   );
+}
+
+function migrateFlatMarket(market: FlatMarket): ScenarioRun["market"] {
+  const model: AssetMarketModel = {
+    startPrice: market.startPrice,
+    drift: market.drift,
+    volatility: market.volatility,
+  };
+  const assets = Object.fromEntries(
+    KNOWN_ASSET_SYMBOLS.map((asset) => [asset, { ...model }])
+  ) as Record<AssetSymbol, AssetMarketModel>;
+  return {
+    regime: market.regime,
+    cashRateAnnual: market.cashRateAnnual,
+    assets,
+  };
 }
 
 function hydrateSnapshots(serialized: unknown): readonly BacktestSnapshot[] {
@@ -207,18 +261,31 @@ function hydrateSnapshots(serialized: unknown): readonly BacktestSnapshot[] {
 }
 
 function isReadableVersion(version: unknown): boolean {
-  return version === RUN_RECORD_VERSION || version === LEGACY_RECORD_VERSION;
+  return (
+    version === RUN_RECORD_VERSION ||
+    version === FLAT_MARKET_RECORD_VERSION ||
+    version === LEGACY_RECORD_VERSION
+  );
 }
 
 export function deserializeRecord(value: unknown): RunRecord | null {
   if (!isObject(value) || !isReadableVersion(value.version)) return null;
+
+  let market: ScenarioRun["market"];
+  if (value.version === RUN_RECORD_VERSION) {
+    if (!isMarket(value.market)) return null;
+    market = value.market;
+  } else {
+    if (!isFlatMarket(value.market)) return null;
+    market = migrateFlatMarket(value.market);
+  }
+
   if (
     typeof value.id !== "string" ||
     value.id.length === 0 ||
     typeof value.createdAt !== "string" ||
     !Number.isFinite(Date.parse(value.createdAt)) ||
-    !isObject(value.result) ||
-    !isMarket(value.market)
+    !isObject(value.result)
   ) {
     return null;
   }
@@ -227,7 +294,7 @@ export function deserializeRecord(value: unknown): RunRecord | null {
   // absent flag reads as false rather than dropping the record.
   let snapshotsDownsampled = false;
   if (
-    value.version === RUN_RECORD_VERSION &&
+    value.version !== LEGACY_RECORD_VERSION &&
     value.snapshotsDownsampled !== undefined
   ) {
     if (typeof value.snapshotsDownsampled !== "boolean") {
@@ -290,7 +357,7 @@ export function deserializeRecord(value: unknown): RunRecord | null {
     id: value.id,
     createdAt: value.createdAt,
     scenario,
-    market: value.market,
+    market,
     result: hydrated,
     riskMetrics,
     snapshotsDownsampled,

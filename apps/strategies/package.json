@@ -15,6 +15,7 @@
     "test:e2e:update": "playwright test --update-snapshots"
   },
   "dependencies": {
+    "@meridian/brand": "workspace:*",
     "@meridian/strategies": "workspace:*",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",

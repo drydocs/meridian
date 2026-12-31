@@ -5,6 +5,7 @@ import type { BacktestSnapshot } from "@meridian/strategies";
 import { RiskMetricsPanel } from "../../components/RiskMetricsPanel";
 import { createRunRecord } from "../../lib/run-history";
 import type { RunRecord } from "../../lib/run-history";
+import { regimeMarket } from "../../lib/scenario-run";
 import { ComparisonView } from "../../views/ComparisonView";
 
 function makeRecord(
@@ -29,13 +30,7 @@ function makeRecord(
       ...scenario,
       strategy: { id: "buy-and-hold", version: "1.0.0", params },
     },
-    market: {
-      regime: "trending",
-      startPrice: "1",
-      drift: "0",
-      volatility: "0",
-      cashRateAnnual: "0.05",
-    },
+    market: regimeMarket("trending", "0.05"),
     result: {
       strategyName: "buy-and-hold",
       // Differs from the first snapshot, as it does after opening costs. The

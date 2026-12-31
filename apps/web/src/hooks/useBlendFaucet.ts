@@ -1,4 +1,4 @@
-import { USDC_ISSUER } from "@meridian/shared";
+import { USDC_ISSUER, type SupportedStablecoin } from "@meridian/shared";
 import { fetchBalances } from "../lib/horizonAccount";
 import { useSignAndSubmit } from "./useSignAndSubmit";
 import { useToastStore } from "../store/toast";
@@ -13,6 +13,14 @@ const BLEND_FAUCET_URL =
   "https://ewqw4hx7oa.execute-api.us-east-1.amazonaws.com/getAssets";
 
 const BLEND_FAUCET_TIMEOUT_MS = 15_000;
+
+/** The Blend faucet only hands out test USDC. */
+export function faucetAvailableFor(
+  asset: SupportedStablecoin,
+  network: string
+): boolean {
+  return asset === "USDC" && network === "testnet";
+}
 
 // Throws when Horizon can't be read (network error, timeout, a non-OK answer,
 // an unreadable body). That is not the same as "the wallet is funded", so it

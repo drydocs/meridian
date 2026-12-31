@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="apps/web/public/brand/logo-mark.svg" alt="Meridian"/>
+  <img src="packages/brand/assets/logo-mark.svg" alt="Meridian"/>
 </p>
 
 # Meridian
