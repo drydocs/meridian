@@ -1,3 +1,5 @@
+@import "@meridian/brand/tokens.css";
+
 *,
 *::before,
 *::after {
@@ -7,15 +9,7 @@
 :root {
   color-scheme: dark;
 
-  /* Brand color tokens (apps/docs/overview/brand-guidelines.md).
-     Night, Deep, Paper, Entry, Settled. */
-  --brand-night: #070d19;
-  --brand-deep: #0d1e35;
-  --brand-paper: #f0f4ff;
-  --brand-entry: #3b82f6;
-  --brand-settled: #10b981;
-
-  /* UI tokens derived from brand palette */
+  /* UI tokens derived from @meridian/brand palette */
   --color-bg: var(--brand-night);
   --color-surface: var(--brand-deep);
   --color-text: var(--brand-paper);

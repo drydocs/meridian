@@ -11,6 +11,9 @@
     "build": "pnpm generate:api-reference && vitepress build",
     "preview": "vitepress preview"
   },
+  "dependencies": {
+    "@meridian/brand": "workspace:*"
+  },
   "devDependencies": {
     "vitepress": "^1.6.3",
     "yaml": "^2.9.1"

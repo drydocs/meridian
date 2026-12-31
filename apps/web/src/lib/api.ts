@@ -1,3 +1,4 @@
+import type { SupportedStablecoin } from "@meridian/shared";
 import type {
   ApiVault,
   GovernanceMigration,
@@ -294,22 +295,16 @@ export const api = {
     ),
 
   getPositionHistory: (publicKey: string, days: number) =>
-    apiFetch<PositionHistoryResponse>(
-      `/api/v1/positions/${publicKey}/history?days=${days}`,
-      undefined,
-      (s) => s.PositionHistoryResponseSchema
-    ),
-
-  addTrustline: (walletAddress: string) =>
-    apiFetch<TrustlineTransactionResponse>(
-      "/api/v1/tx/add-trustline",
-      {
-        method: "POST",
-        body: JSON.stringify({ walletAddress }),
-      },
-      (s) => s.TrustlineTransactionResponseSchema
-    ),
-
+    apiFetch<{
+      publicKey: string;
+      days: number;
+      snapshots: PositionSnapshot[];
+    }>(`/api/v1/positions/${publicKey}/history?days=${days}`),
+  addTrustline: (walletAddress: string, asset?: SupportedStablecoin) =>
+    apiFetch<{ xdr: string }>("/api/v1/tx/add-trustline", {
+      method: "POST",
+      body: JSON.stringify({ walletAddress, asset }),
+    }),
   buildDeposit: (body: {
     walletAddress: string;
     vaultId: string;

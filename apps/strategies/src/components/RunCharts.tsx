@@ -10,6 +10,7 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
+import { BRAND_COLORS } from "@meridian/brand";
 import type { FixedPointDecimal } from "@meridian/strategies";
 import {
   deriveRunChartSeries,
@@ -40,8 +41,8 @@ const TOOLTIP_LABEL_STYLE = {
   marginBottom: 4,
 };
 
-const COLOR_ENTRY = "#3b82f6";
-const COLOR_SETTLED = "#10b981";
+const COLOR_ENTRY = BRAND_COLORS.entry;
+const COLOR_SETTLED = BRAND_COLORS.settled;
 const COLOR_DRAWDOWN = "#fca5a5";
 
 export interface ChartEmptyStateProps {
