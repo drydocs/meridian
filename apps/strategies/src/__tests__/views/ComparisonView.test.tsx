@@ -42,6 +42,7 @@ function makeRecord(
       totalInterest: zero,
       totalFunding: zero,
       totalFees: zero,
+      liquidations: [],
     },
   });
 }

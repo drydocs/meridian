@@ -13,7 +13,10 @@ import type {
 import { FixedPointDecimal } from "../types";
 import type { AssetSymbol } from "../types";
 import { runBacktest, serializeSnapshots } from "./runner";
-import type { BacktestResult } from "./runner";
+import type { BacktestResult, LiquidationConfig } from "./runner";
+import { LiquidationParameterModel } from "../models/liquidation-parameter";
+import type { LeveragedPosition } from "../liquidation";
+import { Decimal } from "../decimal";
 
 const USDC: AssetSymbol = "USDC";
 const EURC: AssetSymbol = "EURC";
@@ -657,5 +660,403 @@ describe("runBacktest", () => {
     });
 
     expect(result.finalValue.toString()).toBe("1100");
+  });
+});
+
+describe("runBacktest with liquidation", () => {
+  const USDC: AssetSymbol = "USDC";
+  const ETH: AssetSymbol = "ETH";
+  const START = 1_700_000_000_000;
+
+  const amount = (value: string) => FixedPointDecimal.fromString(value);
+
+  const hourly = (steps: number) =>
+    new SimulationClock({
+      start: START,
+      end: START + steps * ONE_HOUR_MS,
+      stepMs: ONE_HOUR_MS,
+    });
+
+  // Liquidation model: 80% threshold, 5% penalty
+  const liquidationModel = new LiquidationParameterModel(
+    Decimal.fromString("0.5"), // max LTV
+    Decimal.fromString("0.8"), // liquidation threshold
+    Decimal.fromString("0.05") // penalty
+  );
+
+  /**
+   * Strategy that opens a leveraged position: long ETH collateral, short USDC debt.
+   * The adapter extracts this as a LeveragedPosition for the liquidation engine.
+   */
+  function leveragedStrategy(
+    getPositions: (portfolio: any, _prices: any) => readonly LeveragedPosition[]
+  ): { strategy: Strategy<null>; liquidationConfig: LiquidationConfig } {
+    const strategy: Strategy<null> = {
+      name: "leveraged",
+      init: () => undefined,
+      step: () => undefined,
+      rebalance: (context) => {
+        if (context.market.timestamp === START) {
+          // Buy 10 ETH at 2000 (collateral)
+          // Borrow 10000 USDC (debt) - represented as short USDC position
+          return [
+            { asset: ETH, size: amount("10"), reason: "buy collateral" },
+            { asset: USDC, size: amount("-10000"), reason: "borrow debt" },
+          ];
+        }
+        return [];
+      },
+      close: () => [],
+    };
+
+    const liquidationConfig: LiquidationConfig = {
+      model: liquidationModel,
+      getPositions,
+    };
+
+    return { strategy, liquidationConfig };
+  }
+
+  /** Negate a FixedPointDecimal (since there's no .negate() method). */
+  const neg = (value: FixedPointDecimal): FixedPointDecimal =>
+    FixedPointDecimal.fromStroops(-value.toStroops());
+
+  it("liquidates an underwater position and records the event", () => {
+    // ETH price drops from 2000 to 1500, making the position underwater
+    // Collateral: 10 ETH * 1500 = 15000
+    // Debt: 10000 USDC
+    // Health factor: 15000 * 0.8 / 10000 = 1.2 (still safe)
+    // Need price to drop further: at 1250, HF = 10000 * 0.8 / 10000 = 1.0 (boundary)
+    // At 1200, HF = 9600 / 10000 = 0.96 (liquidatable)
+    const ethFeed = BacktestPriceFeed.create({
+      USDC: [
+        { timestamp: START, price: "1" },
+        { timestamp: START + ONE_HOUR_MS, price: "1" },
+        { timestamp: START + 2 * ONE_HOUR_MS, price: "1" },
+      ],
+      ETH: [
+        { timestamp: START, price: "2000" },
+        { timestamp: START + ONE_HOUR_MS, price: "1200" }, // Price crash triggers liquidation
+        { timestamp: START + 2 * ONE_HOUR_MS, price: "1200" },
+      ],
+    });
+
+    const getPositions = (portfolio: any, _prices: any): readonly LeveragedPosition[] => {
+      const ethPos = portfolio.getPosition(ETH);
+      const usdcPos = portfolio.getPosition(USDC);
+      if (!ethPos || !usdcPos) return [];
+      // Long ETH is collateral, short USDC is debt
+      return [
+        {
+          id: "pos-1",
+          collateralAsset: ETH,
+          collateralAmount: ethPos.size, // positive = long
+          debtAsset: USDC,
+          debtAmount: neg(usdcPos.size), // negative = short, so negate to get positive debt
+        },
+      ];
+    };
+
+    const { strategy, liquidationConfig } = leveragedStrategy(getPositions);
+
+    const result = runBacktest({
+      clock: hourly(2),
+      assets: [USDC, ETH],
+      prices: ethFeed,
+      strategy,
+      strategyConfig: null,
+      initialCash: amount("10000"),
+      liquidation: liquidationConfig,
+    });
+
+    // Should have one liquidation event
+    expect(result.liquidations).toHaveLength(1);
+    const event = result.liquidations[0]!;
+    expect(event.positionId).toBe("pos-1");
+    expect(event.timestamp).toBe(START + ONE_HOUR_MS);
+    expect(event.debtCleared.toString()).toBe("10000");
+    // Collateral seized should cover debt + 5% penalty = 10500 USDC worth
+    // At ETH price 1200, that's 10500 / 1200 = 8.75 ETH
+    expect(event.collateralSeized.toString()).toBe("8.75");
+    // Realized loss should be 0 since collateral covers debt + penalty
+    expect(event.realizedLoss.toString()).toBe("0");
+    expect(event.healthFactor.toString()).toBe("0.96");
+
+    // Portfolio should have reduced ETH position (10 - 8.75 = 1.25 ETH remaining)
+    // and no USDC debt (short position closed)
+    const finalEthPos = result.snapshots[2]?.positions.find((p) => p.asset === ETH);
+    const finalUsdcPos = result.snapshots[2]?.positions.find((p) => p.asset === USDC);
+    expect(finalEthPos?.size.toString()).toBe("1.25");
+    expect(finalUsdcPos).toBeUndefined(); // Debt fully cleared
+  });
+
+  it("does not liquidate a healthy position", () => {
+    // ETH price drops but stays above liquidation threshold
+    const ethFeed = BacktestPriceFeed.create({
+      USDC: [
+        { timestamp: START, price: "1" },
+        { timestamp: START + ONE_HOUR_MS, price: "1" },
+        { timestamp: START + 2 * ONE_HOUR_MS, price: "1" },
+      ],
+      ETH: [
+        { timestamp: START, price: "2000" },
+        { timestamp: START + ONE_HOUR_MS, price: "1500" }, // HF = 1.2, safe
+        { timestamp: START + 2 * ONE_HOUR_MS, price: "1500" },
+      ],
+    });
+
+    const getPositions = (portfolio: any, _prices: any): readonly LeveragedPosition[] => {
+      const ethPos = portfolio.getPosition(ETH);
+      const usdcPos = portfolio.getPosition(USDC);
+      if (!ethPos || !usdcPos) return [];
+      return [
+        {
+          id: "pos-1",
+          collateralAsset: ETH,
+          collateralAmount: ethPos.size,
+          debtAsset: USDC,
+          debtAmount: neg(usdcPos.size),
+        },
+      ];
+    };
+
+    const { strategy, liquidationConfig } = leveragedStrategy(getPositions);
+
+    const result = runBacktest({
+      clock: hourly(2),
+      assets: [USDC, ETH],
+      prices: ethFeed,
+      strategy,
+      strategyConfig: null,
+      initialCash: amount("10000"),
+      liquidation: liquidationConfig,
+    });
+
+    // No liquidations should occur
+    expect(result.liquidations).toHaveLength(0);
+
+    // Position should remain unchanged
+    const finalEthPos = result.snapshots[2]?.positions.find((p) => p.asset === ETH);
+    const finalUsdcPos = result.snapshots[2]?.positions.find((p) => p.asset === USDC);
+    expect(finalEthPos?.size.toString()).toBe("10");
+    expect(finalUsdcPos?.size.toString()).toBe("-10000");
+  });
+
+  it("behaves identically to no-liquidation run when liquidation config is omitted", () => {
+    // Same price path as the liquidating test, but no liquidation config
+    const ethFeed = BacktestPriceFeed.create({
+      USDC: [
+        { timestamp: START, price: "1" },
+        { timestamp: START + ONE_HOUR_MS, price: "1" },
+        { timestamp: START + 2 * ONE_HOUR_MS, price: "1" },
+      ],
+      ETH: [
+        { timestamp: START, price: "2000" },
+        { timestamp: START + ONE_HOUR_MS, price: "1200" },
+        { timestamp: START + 2 * ONE_HOUR_MS, price: "1200" },
+      ],
+    });
+
+    const strategy: Strategy<null> = {
+      name: "leveraged-no-liquidation",
+      init: () => undefined,
+      step: () => undefined,
+      rebalance: (context) => {
+        if (context.market.timestamp === START) {
+          return [
+            { asset: ETH, size: amount("10"), reason: "buy collateral" },
+            { asset: USDC, size: amount("-10000"), reason: "borrow debt" },
+          ];
+        }
+        return [];
+      },
+      close: () => [],
+    };
+
+    const result = runBacktest({
+      clock: hourly(2),
+      assets: [USDC, ETH],
+      prices: ethFeed,
+      strategy,
+      strategyConfig: null,
+      initialCash: amount("10000"),
+      // No liquidation config
+    });
+
+    // No liquidations field should be empty array
+    expect(result.liquidations).toHaveLength(0);
+
+    // Position should remain unchanged (no liquidation applied)
+    const finalEthPos = result.snapshots[2]?.positions.find((p) => p.asset === ETH);
+    const finalUsdcPos = result.snapshots[2]?.positions.find((p) => p.asset === USDC);
+    expect(finalEthPos?.size.toString()).toBe("10");
+    expect(finalUsdcPos?.size.toString()).toBe("-10000");
+
+    // Final value should reflect the underwater position
+    // 10 ETH * 1200 - 10000 USDC = 12000 - 10000 = 2000 equity + 10000 cash = 12000? Wait...
+    // Actually initial cash 10000, bought 10 ETH (20000), borrowed 10000 USDC
+    // Net cash: 10000 - 20000 + 10000 = 0
+    // At tick 1: 10 ETH * 1200 = 12000, debt 10000, equity = 2000
+    expect(result.snapshots[1]?.value.toString()).toBe("2000");
+  });
+
+  it("accumulates liquidation events across multiple ticks", () => {
+    // Two positions, one liquidates at tick 1, another at tick 2
+    const ethFeed = BacktestPriceFeed.create({
+      USDC: [
+        { timestamp: START, price: "1" },
+        { timestamp: START + ONE_HOUR_MS, price: "1" },
+        { timestamp: START + 2 * ONE_HOUR_MS, price: "1" },
+        { timestamp: START + 3 * ONE_HOUR_MS, price: "1" },
+      ],
+      ETH: [
+        { timestamp: START, price: "2000" },
+        { timestamp: START + ONE_HOUR_MS, price: "1200" }, // Position 1 liquidates
+        { timestamp: START + 2 * ONE_HOUR_MS, price: "1000" }, // Position 2 liquidates
+        { timestamp: START + 3 * ONE_HOUR_MS, price: "1000" },
+      ],
+    });
+
+    const strategy: Strategy<null> = {
+      name: "multi-liquidation",
+      init: () => undefined,
+      step: () => undefined,
+      rebalance: (context) => {
+        if (context.market.timestamp === START) {
+          return [
+            { asset: ETH, size: amount("10"), reason: "pos1 collateral" },
+            { asset: USDC, size: amount("-10000"), reason: "pos1 debt" },
+            // Position 2: 7 ETH collateral, 6000 USDC debt
+            // At ETH=1200: HF = 7*1200*0.8/6000 = 1.12 (safe)
+            // At ETH=1000: HF = 7*1000*0.8/6000 = 0.933 (liquidatable)
+            { asset: ETH, size: amount("7"), reason: "pos2 collateral", memberId: "pos2" },
+            { asset: USDC, size: amount("-6000"), reason: "pos2 debt", memberId: "pos2" },
+          ];
+        }
+        return [];
+      },
+      close: () => [],
+    };
+
+    const getPositions = (portfolio: any, _prices: any): readonly LeveragedPosition[] => {
+      const positions: LeveragedPosition[] = [];
+      // Position 1 (no memberId)
+      const ethPos1 = portfolio.getPosition(ETH);
+      const usdcPos1 = portfolio.getPosition(USDC);
+      if (ethPos1 && usdcPos1) {
+        positions.push({
+          id: "pos-1",
+          collateralAsset: ETH,
+          collateralAmount: ethPos1.size,
+          debtAsset: USDC,
+          debtAmount: neg(usdcPos1.size),
+        });
+      }
+      // Position 2 (memberId: "pos2")
+      const ethPos2 = portfolio.getPosition(ETH, "pos2");
+      const usdcPos2 = portfolio.getPosition(USDC, "pos2");
+      if (ethPos2 && usdcPos2) {
+        positions.push({
+          id: "pos-2",
+          collateralAsset: ETH,
+          collateralAmount: ethPos2.size,
+          debtAsset: USDC,
+          debtAmount: neg(usdcPos2.size),
+          memberId: "pos2",
+        });
+      }
+      return positions;
+    };
+
+    const liquidationConfig: LiquidationConfig = {
+      model: liquidationModel,
+      getPositions,
+    };
+
+    const result = runBacktest({
+      clock: hourly(3),
+      assets: [USDC, ETH],
+      prices: ethFeed,
+      strategy,
+      strategyConfig: null,
+      initialCash: amount("20000"),
+      liquidation: liquidationConfig,
+    });
+
+    // Should have two liquidation events at different timestamps
+    expect(result.liquidations).toHaveLength(2);
+    expect(result.liquidations[0]!.positionId).toBe("pos-1");
+    expect(result.liquidations[0]!.timestamp).toBe(START + ONE_HOUR_MS);
+    expect(result.liquidations[1]!.positionId).toBe("pos-2");
+    expect(result.liquidations[1]!.timestamp).toBe(START + 2 * ONE_HOUR_MS);
+  });
+
+  it("records realized loss when collateral cannot cover debt and penalty", () => {
+    // Severe crash: ETH drops to 500
+    // Collateral: 10 ETH * 500 = 5000
+    // Debt: 10000 USDC
+    // Required: 10000 * 1.05 = 10500
+    // Shortfall: 10500 - 5000 = 5500 realized loss
+    const ethFeed = BacktestPriceFeed.create({
+      USDC: [
+        { timestamp: START, price: "1" },
+        { timestamp: START + ONE_HOUR_MS, price: "1" },
+      ],
+      ETH: [
+        { timestamp: START, price: "2000" },
+        { timestamp: START + ONE_HOUR_MS, price: "500" },
+      ],
+    });
+
+    const getPositions = (portfolio: any, _prices: any): readonly LeveragedPosition[] => {
+      const ethPos = portfolio.getPosition(ETH);
+      const usdcPos = portfolio.getPosition(USDC);
+      if (!ethPos || !usdcPos) return [];
+      return [
+        {
+          id: "pos-1",
+          collateralAsset: ETH,
+          collateralAmount: ethPos.size,
+          debtAsset: USDC,
+          debtAmount: neg(usdcPos.size),
+        },
+      ];
+    };
+
+    const { strategy, liquidationConfig } = leveragedStrategy(getPositions);
+
+    const result = runBacktest({
+      clock: hourly(1),
+      assets: [USDC, ETH],
+      prices: ethFeed,
+      strategy,
+      strategyConfig: null,
+      initialCash: amount("10000"),
+      liquidation: liquidationConfig,
+    });
+
+    expect(result.liquidations).toHaveLength(1);
+    const event = result.liquidations[0]!;
+    // All 10 ETH seized (5000 value), debt 10000, penalty 500
+    // Realized loss = 10000 - 5000 = 5000 (debt not covered)
+    // Wait, the penalty is on top of debt: required = 10500, collateral = 5000
+    // So realized loss = 10500 - 5000 = 5500? No, realized loss is debt - seized value
+    // Looking at liquidation.ts: realizedLoss = capped && debtValue.gt(seizedValue) ? debtValue.sub(seizedValue) : 0
+    // So realized loss = 10000 - 5000 = 5000
+    expect(event.collateralSeized.toString()).toBe("10");
+    expect(event.realizedLoss.toString()).toBe("5000");
+    expect(event.debtCleared.toString()).toBe("10000");
+
+    // Portfolio should have no ETH and no USDC debt
+    const finalEthPos = result.snapshots[1]?.positions.find((p) => p.asset === ETH);
+    const finalUsdcPos = result.snapshots[1]?.positions.find((p) => p.asset === USDC);
+    expect(finalEthPos).toBeUndefined();
+    expect(finalUsdcPos).toBeUndefined();
+    // Cash should reflect the loss: initial 10000 - 20000 (buy ETH) + 10000 (borrow) - 5000 (realized loss) = -5000? 
+    // Actually the portfolio accounting: 
+    // Tick 0: cash = 10000 - 20000 + 10000 = 0
+    // Tick 1 liquidation: sell 10 ETH at 500 = +5000 cash, buy 10000 USDC at 1 = -10000 cash
+    // Net cash change = -5000, so cash = -5000
+    expect(result.snapshots[1]?.cash.toString()).toBe("-5000");
   });
 });

@@ -96,6 +96,7 @@ function makeRun(value: string): ScenarioRun {
       totalInterest: FixedPointDecimal.fromString("0"),
       totalFunding: FixedPointDecimal.fromString("0"),
       totalFees: FixedPointDecimal.fromString("0"),
+      liquidations: [],
     },
   };
 }
@@ -452,6 +453,7 @@ describe("run history storage", () => {
         totalInterest: FixedPointDecimal.fromString("0"),
         totalFunding: FixedPointDecimal.fromString("0"),
         totalFees: FixedPointDecimal.fromString("0"),
+        liquidations: [],
       },
     };
 

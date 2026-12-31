@@ -341,6 +341,8 @@ export function deserializeRecord(value: unknown): RunRecord | null {
     totalInterest: FixedPointDecimal.fromString(result.totalInterest),
     totalFunding: FixedPointDecimal.fromString(result.totalFunding),
     totalFees: FixedPointDecimal.fromString(result.totalFees),
+    // App scenarios configure no liquidation, so a saved run has no events.
+    liquidations: [],
   };
   const riskMetrics =
     value.version === LEGACY_RECORD_VERSION
