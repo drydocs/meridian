@@ -3,14 +3,18 @@ name = "meridian-integration-tests"
 version = "0.1.0"
 edition = "2021"
 publish = false
-description = "Cross-contract integration tests: real vault + real mUSDC + real Blend adapter + a controllable mock Blend pool."
+description = "Cross-contract integration tests: real vault + real mUSDC + real Blend/DeFindex adapters + controllable mock venues."
 
 [lib]
 crate-type = ["rlib"]
+
+[dependencies]
+soroban-sdk = { version = "22.0.0", features = ["alloc"] }
 
 [dev-dependencies]
 soroban-sdk = { version = "22.0.0", features = ["testutils", "alloc"] }
 meridian-vault = { path = "../vault", version = "0.1.0" }
 meridian-musdc-token = { path = "../musdc-token", version = "0.1.0" }
 meridian-blend-adapter = { path = "../blend-adapter", version = "0.1.0" }
+meridian-defindex-adapter = { path = "../defindex-adapter", version = "0.1.0" }
 meridian-mock-blend-pool = { path = "../mock-blend-pool", version = "0.1.0" }

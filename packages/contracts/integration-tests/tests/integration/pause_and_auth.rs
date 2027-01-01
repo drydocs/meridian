@@ -30,7 +30,7 @@ fn pause_blocks_deposits_but_never_withdrawals_or_transfers() {
         &[MockAuthInvoke {
             contract: &f.usdc,
             fn_name: "transfer",
-            args: (bob.clone(), f.venue.adapter.address.clone(), usdc(10)).into_val(&f.env),
+            args: (bob.clone(), f.venue.adapter_address().clone(), usdc(10)).into_val(&f.env),
             sub_invokes: &[],
         }],
     );
@@ -109,7 +109,7 @@ fn a_deposit_that_omits_the_usdc_transfer_authorization_is_rejected() {
     );
     assert!(f.vault.try_deposit(&alice, &usdc(100), &0).is_err());
     assert_eq!(f.usdc_balance(&alice), usdc(100));
-    assert_eq!(f.venue.pool.collateral(), 0);
+    assert_eq!(f.venue.blend_pool().collateral(), 0);
 }
 
 #[test]
@@ -171,21 +171,25 @@ fn only_the_vault_can_drive_the_adapter() {
     // vault, whose authorization `require_vault_auth` checks.
     f.authorize(
         &mallory,
-        &f.venue.adapter.address,
+        f.venue.adapter_address(),
         "withdraw",
         (usdc(1), mallory.clone()),
         &[],
     );
-    assert!(f.venue.adapter.try_withdraw(&usdc(1), &mallory).is_err());
+    assert!(f
+        .venue
+        .blend_adapter()
+        .try_withdraw(&usdc(1), &mallory)
+        .is_err());
 
     f.authorize(
         &mallory,
-        &f.venue.adapter.address,
+        f.venue.adapter_address(),
         "deposit",
         (usdc(1),),
         &[],
     );
-    assert!(f.venue.adapter.try_deposit(&usdc(1)).is_err());
+    assert!(f.venue.blend_adapter().try_deposit(&usdc(1)).is_err());
 }
 
 #[test]

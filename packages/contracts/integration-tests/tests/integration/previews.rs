@@ -153,7 +153,7 @@ fn preview_calls_do_not_mutate_state_or_balances() {
     let usdc_balance_before = f.usdc_balance(&alice);
     let musdc_balance_before = f.musdc_balance(&alice);
     let total_shares_before = f.vault.get_total_shares();
-    let pool_collateral_before = f.venue.pool.collateral();
+    let pool_collateral_before = f.venue.blend_pool().collateral();
 
     // Call previews multiple times
     let _ = f.vault.preview_deposit(&usdc(50));
@@ -163,5 +163,5 @@ fn preview_calls_do_not_mutate_state_or_balances() {
     assert_eq!(f.usdc_balance(&alice), usdc_balance_before);
     assert_eq!(f.musdc_balance(&alice), musdc_balance_before);
     assert_eq!(f.vault.get_total_shares(), total_shares_before);
-    assert_eq!(f.venue.pool.collateral(), pool_collateral_before);
+    assert_eq!(f.venue.blend_pool().collateral(), pool_collateral_before);
 }
