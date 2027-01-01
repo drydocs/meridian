@@ -1,0 +1,155 @@
+{
+  "requestUrl": "https://horizon.stellar.org/trade_aggregations?base_asset_type=native&counter_asset_type=credit_alphanum4&counter_asset_code=USDC&counter_asset_issuer=GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN&start_time=1796083200000&end_time=1796515200000&resolution=86400000&order=asc&limit=200",
+  "response": {
+    "_links": {
+      "self": {
+        "href": "https://horizon.stellar.org/trade_aggregations?base_asset_type=native&counter_asset_type=credit_alphanum4&counter_asset_code=USDC&counter_asset_issuer=GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN&start_time=1796083200000&end_time=1796515200000&resolution=86400000&order=asc&limit=200"
+      },
+      "next": {
+        "href": "https://horizon.stellar.org/trade_aggregations?base_asset_type=native&counter_asset_code=USDC&counter_asset_issuer=GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN&counter_asset_type=credit_alphanum4&end_time=1796515200000&limit=200&order=asc&resolution=86400000&start_time=1796515200000"
+      },
+      "prev": {
+        "href": ""
+      }
+    },
+    "_embedded": {
+      "records": [
+        {
+          "timestamp": "1796083200000",
+          "trade_count": "57197",
+          "base_volume": "8246220.8532302",
+          "counter_volume": "1033209.0550956",
+          "avg": "0.1252949",
+          "high": "0.1270831",
+          "high_r": {
+            "n": "5016254063",
+            "d": "39472244825"
+          },
+          "low": "0.1229355",
+          "low_r": {
+            "n": "10000000",
+            "d": "81343469"
+          },
+          "open": "0.1241344",
+          "open_r": {
+            "n": "10000000",
+            "d": "80557839"
+          },
+          "close": "0.1235145",
+          "close_r": {
+            "n": "123514478",
+            "d": "1000000000"
+          }
+        },
+        {
+          "timestamp": "1796169600000",
+          "trade_count": "33525",
+          "base_volume": "5650796.1390302",
+          "counter_volume": "693240.0889846",
+          "avg": "0.1226801",
+          "high": "0.1243953",
+          "high_r": {
+            "n": "5015752362",
+            "d": "40321071352"
+          },
+          "low": "0.1206413",
+          "low_r": {
+            "n": "500000",
+            "d": "4144517"
+          },
+          "open": "0.1234141",
+          "open_r": {
+            "n": "149323322",
+            "d": "1209937161"
+          },
+          "close": "0.1209075",
+          "close_r": {
+            "n": "52524472",
+            "d": "434418675"
+          }
+        },
+        {
+          "timestamp": "1796256000000",
+          "trade_count": "89907",
+          "base_volume": "28296569.8186693",
+          "counter_volume": "3273082.1975422",
+          "avg": "0.1156706",
+          "high": "0.1214809",
+          "high_r": {
+            "n": "1214809",
+            "d": "10000000"
+          },
+          "low": "0.1100000",
+          "low_r": {
+            "n": "11",
+            "d": "100"
+          },
+          "open": "0.1209075",
+          "open_r": {
+            "n": "52524472",
+            "d": "434418675"
+          },
+          "close": "0.1166942",
+          "close_r": {
+            "n": "104275942",
+            "d": "893582719"
+          }
+        },
+        {
+          "timestamp": "1796342400000",
+          "trade_count": "92740",
+          "base_volume": "34026838.5501275",
+          "counter_volume": "3716545.3568055",
+          "avg": "0.1092239",
+          "high": "0.1185000",
+          "high_r": {
+            "n": "118500",
+            "d": "1000000"
+          },
+          "low": "0.0980186",
+          "low_r": {
+            "n": "490093",
+            "d": "5000000"
+          },
+          "open": "0.1167480",
+          "open_r": {
+            "n": "116748",
+            "d": "1000000"
+          },
+          "close": "0.1034643",
+          "close_r": {
+            "n": "59543507",
+            "d": "575498110"
+          }
+        },
+        {
+          "timestamp": "1796428800000",
+          "trade_count": "97724",
+          "base_volume": "56010761.9037977",
+          "counter_volume": "5969563.0790300",
+          "avg": "0.1065789",
+          "high": "0.1183259",
+          "high_r": {
+            "n": "68651113",
+            "d": "580186909"
+          },
+          "low": "0.1006029",
+          "low_r": {
+            "n": "7771605001",
+            "d": "77250288754"
+          },
+          "open": "0.1034643",
+          "open_r": {
+            "n": "59543507",
+            "d": "575498110"
+          },
+          "close": "0.1172740",
+          "close_r": {
+            "n": "117274",
+            "d": "1000000"
+          }
+        }
+      ]
+    }
+  }
+}

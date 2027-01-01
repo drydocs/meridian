@@ -1,0 +1,68 @@
+{
+  "requestUrl": "https://yields.llama.fi/chart/ecf788e3-d2ef-4fdd-9ece-8a2d96226ddf",
+  "response": {
+    "status": "success",
+    "data": [
+      {
+        "timestamp": "2026-12-12T23:01:19.192Z",
+        "tvlUsd": 9230029,
+        "apy": 2.38883,
+        "apyBase": 2.38883,
+        "apyReward": null,
+        "il7d": null,
+        "apyBase7d": null,
+        "pricePerShare": null
+      },
+      {
+        "timestamp": "2026-12-13T23:01:01.089Z",
+        "tvlUsd": 9177509,
+        "apy": 2.29376,
+        "apyBase": 2.29376,
+        "apyReward": null,
+        "il7d": null,
+        "apyBase7d": null,
+        "pricePerShare": null
+      },
+      {
+        "timestamp": "2026-12-14T23:01:02.908Z",
+        "tvlUsd": 9103311,
+        "apy": 2.20407,
+        "apyBase": 2.20407,
+        "apyReward": null,
+        "il7d": null,
+        "apyBase7d": null,
+        "pricePerShare": null
+      },
+      {
+        "timestamp": "2026-12-15T23:01:16.170Z",
+        "tvlUsd": 21067671,
+        "apy": 0.00174,
+        "apyBase": 0.00174,
+        "apyReward": null,
+        "il7d": null,
+        "apyBase7d": null,
+        "pricePerShare": null
+      },
+      {
+        "timestamp": "2026-12-16T23:02:21.569Z",
+        "tvlUsd": 18379534,
+        "apy": 0.00161,
+        "apyBase": 0.00161,
+        "apyReward": null,
+        "il7d": null,
+        "apyBase7d": null,
+        "pricePerShare": null
+      },
+      {
+        "timestamp": "2026-12-17T09:01:14.355Z",
+        "tvlUsd": 15998439,
+        "apy": 0.00166,
+        "apyBase": 0.00166,
+        "apyReward": null,
+        "il7d": null,
+        "apyBase7d": null,
+        "pricePerShare": null
+      }
+    ]
+  }
+}

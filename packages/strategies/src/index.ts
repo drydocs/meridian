@@ -54,3 +54,10 @@ export * from "./composition/constraint-engine";
 
 export * from "./scenario-sources";
 export * from "./execute-scenario";
+export {
+  type HistoryRequest,
+  type HistoryPoint,
+  type HistoryFetch,
+} from "./history/client";
+export * from "./history/horizon-history";
+export * from "./history/defillama-history";
